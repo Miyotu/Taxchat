@@ -4,6 +4,11 @@
   <img src="client/assets/images/logo.png" alt="taxchat Logo" width="120">
   <h3>Modern Masaüstü Sohbet Uygulaması</h3>
   <p>Electron + Node.js + MariaDB ile geliştirilmiş profesyonel iletişim platformu</p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+    <a href="SECURITY.md"><img src="https://img.shields.io/badge/security-policy-green.svg" alt="Security Policy"></a>
+    <a href="CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/code%20of%20conduct-Contributor%20Covenant-5e0d73.svg" alt="Code of Conduct"></a>
+  </p>
 </div>
 
 ## 🚀 Özellikler
@@ -55,7 +60,7 @@
 
 ### 1. Projeyi Klonlayın
 ```bash
-git clone https://github.com/username/taxchat.git
+git clone https://github.com/Miyotu/taxchat.git
 cd taxchat
 ```
 
@@ -265,6 +270,11 @@ Sunucu öncelikle gömülü `server/public/client` paketini kullanır. Gerekirse
 ## 📝 Lisans
 
 Bu proje MIT lisansı altında lisanslanmıştır. Daha fazla bilgi için [LICENSE](LICENSE) dosyasına bakın.
+
+## 🤝 Topluluk ve Güvenlik
+
+- Güvenlik açıklarını herkese açık issue açmadan [güvenlik politikası](SECURITY.md) üzerinden bildirin.
+- Katılım sağlamadan önce [davranış kurallarını](CODE_OF_CONDUCT.md) inceleyin.
 
 ## 👨‍💻 Geliştirici
 
