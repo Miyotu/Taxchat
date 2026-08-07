@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://hcaptcha.com https://*.hcaptcha.com https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.aethrowire.com http://localhost:* https://*.hcaptcha.com; frame-src https://hcaptcha.com https://*.hcaptcha.com;">
+    <title>AethroWire - Hesap Oluştur</title>
+    <script>
+        if (window.location.protocol !== 'file:' && document.cookie.split(';').some(function (part) {
+            return part.trim() === 'aethrowire_age_blocked=1';
+        })) {
+            window.location.replace('/age-restricted');
+        }
+    </script>
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20260726.7" id="theme-style">
+    <link rel="stylesheet" href="../css/main.css?v=20260726.7">
+    <link rel="stylesheet" href="../css/auth.css?v=20260726.8">
+    <style id="register-critical-styles">
+        [hidden] { display: none !important; }
+        .auth-card.auth-card-register { width: min(680px, calc(100vw - 32px)); max-width: 680px; padding: 26px 32px 22px; }
+        .register-header { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 20px; }
+        .register-header > div { text-align: left; }
+        .auth-brand-logo { width: 48px; height: 48px; object-fit: contain; border-radius: 12px; }
+        .register-progress { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
+        .register-progress li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; color: var(--color-text-tertiary, #777); font-size: 12px; }
+        .register-progress li::before { content: ''; position: absolute; top: 13px; right: calc(50% + 17px); width: calc(100% - 26px); height: 2px; background: var(--color-border, #2b2b2b); }
+        .register-progress li:first-child::before { display: none; }
+        .register-progress li span { position: relative; z-index: 1; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--color-border, #2b2b2b); border-radius: 50%; background: var(--color-bg-secondary, #101010); font-weight: 700; }
+        .register-progress li.active, .register-progress li.completed { color: var(--color-primary, #5865f2); }
+        .register-progress li.active span, .register-progress li.completed span { border-color: var(--color-primary, #5865f2); background: var(--color-primary, #5865f2); color: #fff; }
+        .register-progress li.completed::before, .register-progress li.active::before { background: var(--color-primary, #5865f2); }
+        .register-step { display: none !important; }
+        .register-step.active:not([hidden]) { display: flex !important; flex-direction: column; gap: 16px; }
+        @media (max-width: 600px) {
+            .auth-card.auth-card-register { width: min(520px, calc(100vw - 24px)); padding: 20px; }
+            .register-progress small { display: none; }
+            .register-header { align-items: flex-start; justify-content: flex-start; }
+        }
+    </style>
+</head>
+<body>
+    <div class="title-bar">
+        <div class="title-bar-drag">
+            <img src="../../assets/images/logo.png" alt="AethroWire" class="title-bar-icon">
+            <span class="title-bar-text">AethroWire</span>
+        </div>
+        <div class="title-bar-controls">
+            <button class="title-bar-btn minimize" id="minimize-btn" aria-label="Küçült">
+                <svg width="12" height="12" viewBox="0 0 12 12"><rect fill="currentColor" width="10" height="1" x="1" y="6"/></svg>
+            </button>
+            <button class="title-bar-btn maximize" id="maximize-btn" aria-label="Büyüt">
+                <svg width="12" height="12" viewBox="0 0 12 12"><rect stroke="currentColor" fill="none" width="9" height="9" x="1.5" y="1.5"/></svg>
+            </button>
+            <button class="title-bar-btn close" id="close-btn" aria-label="Kapat">
+                <svg width="12" height="12" viewBox="0 0 12 12"><path fill="currentColor" d="M1 1 L11 11 M1 11 L11 1" stroke="currentColor" stroke-width="1.5"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="auth-container register-auth-container">
+        <div class="auth-card auth-card-register">
+            <div class="auth-header register-header">
+                <img class="auth-brand-logo" src="../../assets/images/logo.png" alt="AethroWire logosu">
+                <div>
+                    <h1>Hesap Oluştur</h1>
+                    <p id="register-step-description">Önce e-posta adresinizi doğrulayalım.</p>
+                </div>
+            </div>
+
+            <ol class="register-progress" aria-label="Kayıt adımları">
+                <li class="active" data-progress-step="1"><span>1</span><small>E-posta</small></li>
+                <li data-progress-step="2"><span>2</span><small>Kod</small></li>
+                <li data-progress-step="3"><span>3</span><small>Şifre</small></li>
+                <li data-progress-step="4"><span>4</span><small>Profil</small></li>
+                <li data-progress-step="5"><span>5</span><small>Avatar</small></li>
+            </ol>
+
+            <form class="auth-form register-wizard" id="register-form" novalidate>
+                <section class="register-step active" data-register-step="1" aria-labelledby="email-step-title">
+                    <div class="step-heading">
+                        <h2 id="email-step-title">E-posta adresiniz</h2>
+                        <p>Doğrulama kodunu bu adrese göndereceğiz.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="email">E-posta</label>
+                        <div class="input-wrapper">
+                            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                            <input type="email" id="email" name="email" placeholder="ornek@email.com" autocomplete="email" maxlength="100" required>
+                        </div>
+                    </div>
+                    <div class="form-options register-terms-row">
+                        <label class="checkbox-wrapper">
+                            <input type="checkbox" id="terms" name="terms" required>
+                            <span class="checkmark"></span>
+                            <span><a href="/terms" id="terms-link" target="_blank" rel="noopener noreferrer">Kullanım şartlarını</a> okudum ve kabul ediyorum.</span>
+                        </label>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" id="request-email-code-btn">Devam Et</button>
+                </section>
+
+                <section class="register-step" data-register-step="2" aria-labelledby="code-step-title" hidden>
+                    <div class="step-heading">
+                        <h2 id="code-step-title">E-postanızı kontrol edin</h2>
+                        <p><strong id="register-email-summary"></strong> adresine gönderdiğimiz 6 haneli kodu girin.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="registration-code">Doğrulama kodu</label>
+                        <input class="verification-code-input" type="text" id="registration-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+                    </div>
+                    <div class="register-inline-actions">
+                        <button type="button" class="text-button" id="change-register-email-btn">E-postayı değiştir</button>
+                        <button type="button" class="text-button" id="resend-register-code-btn">Kodu yeniden gönder</button>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" id="verify-email-btn">
+                        <span class="btn-text">Kodu Doğrula</span>
+                        <span class="btn-loader hidden"><svg class="spinner" viewBox="0 0 24 24"><circle class="spinner-circle" cx="12" cy="12" r="10"/></svg></span>
+                    </button>
+                </section>
+
+                <section class="register-step" data-register-step="3" aria-labelledby="password-step-title" hidden>
+                    <div class="step-heading">
+                        <h2 id="password-step-title">Güçlü bir şifre oluşturun</h2>
+                        <p>Şifrenizi iki kez yazarak onaylayın.</p>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="password">Şifre</label>
+                            <div class="input-wrapper">
+                                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <input type="password" id="password" name="password" placeholder="••••••••" autocomplete="new-password" minlength="6" required>
+                                <button type="button" class="password-toggle" id="toggle-password" aria-label="Şifreyi göster">
+                                    <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                    <svg class="eye-closed hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                </button>
+                            </div>
+                            <div class="password-strength" id="password-strength"><div class="strength-bar"><span class="strength-segment"></span><span class="strength-segment"></span><span class="strength-segment"></span><span class="strength-segment"></span></div><span class="strength-text"></span></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="confirmPassword">Şifre tekrar</label>
+                            <div class="input-wrapper">
+                                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <input type="password" id="confirmPassword" name="confirmPassword" placeholder="••••••••" autocomplete="new-password" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wizard-actions"><button type="button" class="btn btn-secondary" data-register-back="2">Geri</button><button type="button" class="btn btn-primary" id="password-next-btn">Devam Et</button></div>
+                </section>
+
+                <section class="register-step" data-register-step="4" aria-labelledby="profile-step-title" hidden>
+                    <div class="step-heading">
+                        <h2 id="profile-step-title">Sizi nasıl tanıyalım?</h2>
+                        <p>Kullanıcı adınızı, görünen adınızı ve doğum tarihinizi tamamlayın.</p>
+                    </div>
+                    <div class="form-row register-profile-name-row">
+                        <div class="form-group">
+                            <label for="username">Kullanıcı adı</label>
+                            <input type="text" id="username" name="username" placeholder="kullaniciadi" autocomplete="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9]+" aria-describedby="username-feedback" required>
+                            <p class="field-feedback hidden" id="username-feedback" aria-live="polite"></p>
+                        </div>
+                        <div class="form-group">
+                            <label for="displayName">Görünen ad</label>
+                            <input type="text" id="displayName" name="displayName" placeholder="Görünen adınız" maxlength="100" required>
+                        </div>
+                    </div>
+                    <div class="register-birthdate-field">
+                        <div class="register-birthdate-copy">
+                            <span class="register-birthdate-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+                            </span>
+                            <div>
+                                <label for="birthDate">Doğum tarihi</label>
+                                <span>Hesap oluşturmak için en az 16 yaşında olmalısınız.</span>
+                            </div>
+                        </div>
+                        <input type="date" id="birthDate" name="birthDate" autocomplete="bday" min="1900-01-01" required>
+                    </div>
+                    <div class="wizard-actions"><button type="button" class="btn btn-secondary" data-register-back="3">Geri</button><button type="button" class="btn btn-primary" id="profile-next-btn">Devam Et</button></div>
+                </section>
+
+                <section class="register-step" data-register-step="5" aria-labelledby="avatar-step-title" hidden>
+                    <div class="step-heading">
+                        <h2 id="avatar-step-title">Bir avatar seçin</h2>
+                        <p>İsterseniz bu adımı atlayıp daha sonra ayarlardan ekleyebilirsiniz.</p>
+                    </div>
+                    <div class="avatar-picker">
+                        <img id="register-avatar-preview" src="../../assets/images/default-avatar.svg" alt="Avatar önizlemesi">
+                        <div>
+                            <label class="btn btn-secondary avatar-file-label" for="register-avatar-input">Fotoğraf Seç</label>
+                            <input class="visually-hidden" type="file" id="register-avatar-input" accept="image/png,image/jpeg,image/webp,image/gif">
+                            <p>PNG, JPG, WEBP veya GIF · En fazla 10 MB</p>
+                        </div>
+                    </div>
+                    <div class="wizard-actions"><button type="button" class="btn btn-secondary" data-register-back="4">Geri</button><button type="submit" class="btn btn-primary" id="register-btn"><span class="btn-text">Hesabı Oluştur</span><span class="btn-loader hidden"><svg class="spinner" viewBox="0 0 24 24"><circle class="spinner-circle" cx="12" cy="12" r="10"/></svg></span></button></div>
+                    <button type="submit" class="text-button skip-avatar-btn" id="skip-avatar-btn">Şimdilik atla</button>
+                </section>
+
+                <div class="form-error hidden" id="error-message" role="alert"></div>
+            </form>
+
+            <div class="auth-footer register-footer"><p>Zaten hesabınız var mı? <a href="#" id="goto-login">Giriş Yapın</a></p></div>
+        </div>
+
+        <div class="auth-decoration"><div class="decoration-circle circle-1"></div><div class="decoration-circle circle-2"></div><div class="decoration-circle circle-3"></div></div>
+    </div>
+
+    <div class="modal-overlay hidden" id="register-captcha-modal" role="dialog" aria-modal="true" aria-labelledby="captcha-modal-title">
+        <div class="auth-card modal-card captcha-modal-card">
+            <button type="button" class="modal-close" id="close-register-captcha" aria-label="Kapat">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+            <div class="auth-header compact-modal-header">
+                <h1 id="captcha-modal-title">İnsan olduğunuzu doğrulayın</h1>
+                <p>Kodu göndermeden önce kısa bir güvenlik kontrolü yapacağız.</p>
+            </div>
+            <div class="form-group captcha-group hidden" id="register-captcha-group">
+                <div class="hcaptcha-wrapper" id="register-captcha-widget"></div>
+            </div>
+            <div class="form-error hidden" id="register-captcha-error" role="alert"></div>
+            <div class="captcha-modal-actions">
+                <button type="button" class="btn btn-secondary" id="cancel-register-captcha">Vazgeç</button>
+                <button type="button" class="btn btn-primary" id="send-email-code-btn"><span class="btn-text">Kodu Gönder</span><span class="btn-loader hidden"><svg class="spinner" viewBox="0 0 24 24"><circle class="spinner-circle" cx="12" cy="12" r="10"/></svg></span></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/web-bridge.js?v=20260725.3"></script>
+    <script src="../js/auth.js?v=20260726.8"></script>
+</body>
+</html>

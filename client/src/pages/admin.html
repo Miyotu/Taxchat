@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' https://cdn.socket.io https://kit.fontawesome.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.aethrowire.com http://localhost:*; media-src 'self' blob: https://api.aethrowire.com http://localhost:*; font-src 'self' data: https://ka-f.fontawesome.com https://use.fontawesome.com;">
+    <title>AethroWire Admin</title>
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20260726.5" id="theme-style">
+    <link rel="stylesheet" href="../css/main.css?v=20260726.5">
+    <link rel="stylesheet" href="../css/components.css">
+    <link rel="stylesheet" href="../css/admin.css?v=20260726.5">
+</head>
+<body>
+    <div class="title-bar">
+        <div class="title-bar-drag">
+            <img src="../../assets/images/logo.png" alt="Logo" class="title-bar-icon">
+            <span class="title-bar-text">AethroWire Admin</span>
+        </div>
+        <div class="title-bar-controls">
+            <button class="title-bar-btn minimize" id="minimize-btn">
+                <svg width="12" height="12" viewBox="0 0 12 12">
+                    <rect fill="currentColor" width="10" height="1" x="1" y="6"/>
+                </svg>
+            </button>
+            <button class="title-bar-btn maximize" id="maximize-btn">
+                <svg width="12" height="12" viewBox="0 0 12 12">
+                    <rect stroke="currentColor" fill="none" width="9" height="9" x="1.5" y="1.5"/>
+                </svg>
+            </button>
+            <button class="title-bar-btn close" id="close-btn">
+                <svg width="12" height="12" viewBox="0 0 12 12">
+                    <path fill="currentColor" d="M1 1 L11 11 M1 11 L11 1" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="admin-shell">
+        <aside class="admin-sidebar">
+            <div class="admin-brand">
+                <div class="admin-brand-dot"></div>
+                <div>
+                    <h1>Kontrol Merkezi</h1>
+                    <p>Gerçek zamanlı yönetim</p>
+                </div>
+            </div>
+            <div class="admin-sidebar-status">
+                <div class="sidebar-pill">
+                    <i class="fas fa-satellite-dish"></i>
+                    Canlı panel
+                </div>
+                <div class="sidebar-pill muted-pill">
+                    <i class="fas fa-shield-alt"></i>
+                    Staff + admin akışları
+                </div>
+            </div>
+            <div class="admin-sidebar-group-label">Ana bölümler</div>
+            <nav class="admin-nav">
+                <button class="admin-nav-item active" data-section="dashboard"><i class="fas fa-chart-line"></i> Dashboard</button>
+                <button class="admin-nav-item" data-section="users"><i class="fas fa-users"></i> Kullanıcılar</button>
+                <button class="admin-nav-item" data-section="reports"><i class="fas fa-flag"></i> Raporlar</button>
+                <button class="admin-nav-item" data-section="groups"><i class="fas fa-layer-group"></i> Gruplar</button>
+                <button class="admin-nav-item" data-section="moderation"><i class="fas fa-gavel"></i> Moderasyon</button>
+                <button class="admin-nav-item" data-section="media"><i class="fas fa-photo-video"></i> Medya</button>
+                <button class="admin-nav-item" data-section="ip-history"><i class="fas fa-network-wired"></i> IP Geçmişi</button>
+                <button class="admin-nav-item" data-section="warnings"><i class="fas fa-bell"></i> Uyarılar</button>
+                <button class="admin-nav-item" data-section="notifications"><i class="fas fa-bullhorn"></i> Bildirimler</button>
+                <button class="admin-nav-item" data-section="rewards"><i class="fas fa-award"></i> Ödüller</button>
+                <button class="admin-nav-item" data-section="achievements"><i class="fas fa-trophy"></i> Başarımlar</button>
+                <button class="admin-nav-item" data-section="content-filters"><i class="fas fa-filter"></i> İçerik Filtreleri</button>
+                <button class="admin-nav-item" data-section="system"><i class="fas fa-sliders-h"></i> Sistem</button>
+                <button class="admin-nav-item" data-section="feature-flags"><i class="fas fa-toggle-on"></i> Feature Flags</button>
+                <button class="admin-nav-item" data-section="audit"><i class="fas fa-clipboard-list"></i> Audit Log</button>
+            </nav>
+            <div class="admin-sidebar-footer">
+                <button class="admin-theme-toggle" id="admin-theme-toggle" type="button" aria-label="Tema değiştir">
+                    <span class="theme-toggle-label"><i class="fas fa-moon" id="admin-theme-icon"></i> Tema</span>
+                    <span class="theme-toggle-state" id="admin-theme-state">Koyu</span>
+                </button>
+                <button class="btn btn-secondary" id="back-to-app">Uygulamaya Dön</button>
+            </div>
+        </aside>
+
+        <main class="admin-main">
+            <section class="admin-section active" id="dashboard">
+                <div class="section-header">
+                    <div>
+                        <span class="section-eyebrow">Kontrol merkezi</span>
+                        <h2>Dashboard</h2>
+                        <p class="section-subtitle">Kullanıcı, oturum, rapor ve risk sinyallerini tek görünümden izle.</p>
+                    </div>
+                    <div class="section-actions">
+                        <button class="btn btn-secondary" id="refresh-dashboard">Yenile</button>
+                    </div>
+                </div>
+                <div class="dashboard-hero">
+                    <div class="dashboard-hero-copy">
+                        <span class="dashboard-status-pill">
+                            <i class="fas fa-circle"></i>
+                            Operasyon görünümü
+                        </span>
+                        <h3>Canlı operasyon görünümü</h3>
+                        <p>Yoğun alanlara hızlı atla, sorunlu akışları öne çek ve yönetim araçlarını tek panelde daha rahat kullan.</p>
+                    </div>
+                    <div class="dashboard-quick-links">
+                        <button class="dashboard-link-card" data-open-section="reports">
+                            <span class="dashboard-link-icon"><i class="fas fa-flag"></i></span>
+                            <strong>Raporlara git</strong>
+                            <span>Bekleyen şikayetleri hızlıca aç.</span>
+                        </button>
+                        <button class="dashboard-link-card" data-open-section="moderation">
+                            <span class="dashboard-link-icon"><i class="fas fa-gavel"></i></span>
+                            <strong>Moderasyonu aç</strong>
+                            <span>Mesaj akışını ve silinen içerikleri incele.</span>
+                        </button>
+                        <button class="dashboard-link-card" data-open-section="rewards">
+                            <span class="dashboard-link-icon"><i class="fas fa-award"></i></span>
+                            <strong>Ödüller alanı</strong>
+                            <span>Rozet, premium ve ifade kütüphanesine geç.</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="stats-grid" id="stats-grid">
+                    <div class="stat-card">
+                        <p>Toplam Kullanıcı</p>
+                        <h3 id="stat-total-users">-</h3>
+                    </div>
+                    <div class="stat-card">
+                        <p>Aktif Kullanıcı</p>
+                        <h3 id="stat-active-users">-</h3>
+                    </div>
+                    <div class="stat-card">
+                        <p>Aktif Oturum</p>
+                        <h3 id="stat-active-sessions">-</h3>
+                    </div>
+                    <div class="stat-card">
+                        <p>Toplam Sohbet</p>
+                        <h3 id="stat-total-conversations">-</h3>
+                    </div>
+                    <div class="stat-card">
+                        <p>Toplam Mesaj</p>
+                        <h3 id="stat-total-messages">-</h3>
+                    </div>
+                    <div class="stat-card danger">
+                        <p>Bekleyen Rapor</p>
+                        <h3 id="stat-open-reports">-</h3>
+                    </div>
+                </div>
+                <div class="admin-card dashboard-chart-card">
+                    <div class="section-header">
+                        <div>
+                            <h3 id="dashboard-chart-title">Trend Analizi</h3>
+                            <p class="section-subtitle compact" id="dashboard-chart-description">Secili metrik icin grafik verisi yukleniyor.</p>
+                        </div>
+                        <div class="section-actions compact-filters">
+                            <select id="dashboard-metric"></select>
+                            <select id="dashboard-range"></select>
+                            <button class="btn btn-secondary" id="refresh-dashboard-trend">Grafigi Yenile</button>
+                        </div>
+                    </div>
+                    <div class="dashboard-chart-layout">
+                        <div class="dashboard-chart-stage">
+                            <div class="dashboard-chart-surface">
+                                <svg id="dashboard-chart-svg" viewBox="0 0 760 260" preserveAspectRatio="none" aria-hidden="true"></svg>
+                                <div class="dashboard-chart-empty hidden" id="dashboard-chart-empty">Bu aralikta gosterilecek veri yok.</div>
+                            </div>
+                            <div class="dashboard-chart-axis" id="dashboard-chart-axis"></div>
+                        </div>
+                        <div class="dashboard-summary-grid" id="dashboard-summary-grid"></div>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <h3>Sağlık Durumu</h3>
+                    <div class="health-grid">
+                        <div>
+                            <span class="health-label">WS Bağlantı</span>
+                            <strong id="health-ws">Takip ediliyor</strong>
+                        </div>
+                        <div>
+                            <span class="health-label">DB Gecikme</span>
+                            <strong id="health-db">Takip ediliyor</strong>
+                        </div>
+                        <div>
+                            <span class="health-label">Ortalama Ping</span>
+                            <strong id="health-ping">Takip ediliyor</strong>
+                        </div>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="section-header">
+                        <h3>Şüpheli Aktivite</h3>
+                        <div class="section-actions">
+                            <input type="number" id="suspicious-min-risk" min="0" max="100" value="40">
+                            <button class="btn btn-secondary" id="refresh-suspicious">Yenile</button>
+                        </div>
+                    </div>
+                    <table class="admin-table" id="suspicious-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Kullanıcı</th>
+                                <th>Risk</th>
+                                <th>IP</th>
+                                <th>Cihaz</th>
+                                <th>Başarısız</th>
+                                <th>Kilit</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="users">
+                <div class="section-header">
+                    <h2>Kullanıcı Yönetimi</h2>
+                    <div class="section-actions">
+                        <input type="text" id="user-search" placeholder="Kullanıcı ara (username/email)">
+                        <button class="btn btn-secondary" id="refresh-users">Yenile</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="users-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Kullanıcı</th>
+                                <th>Rol</th>
+                                <th>Durum</th>
+                                <th>Risk</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="reports">
+                <div class="section-header">
+                    <h2>Rapor Yönetimi</h2>
+                    <div class="section-actions">
+                        <select id="report-status-filter">
+                            <option value="">Tümü</option>
+                            <option value="open">Açık</option>
+                            <option value="reviewing">İnceleniyor</option>
+                            <option value="resolved">Çözüldü</option>
+                            <option value="rejected">Reddedildi</option>
+                        </select>
+                        <button class="btn btn-secondary" id="refresh-reports">Yenile</button>
+                        <button class="btn btn-secondary" id="export-reports-csv">Export CSV</button>
+                        <button class="btn btn-primary" id="export-reports-pdf">Export PDF</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="reports-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Şikayetçi</th>
+                                <th>Hedef</th>
+                                <th>Neden</th>
+                                <th>Durum</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="groups">
+                <div class="section-header">
+                    <h2>Gruplar</h2>
+                    <div class="section-actions">
+                        <button class="btn btn-secondary" id="refresh-groups">Yenile</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="groups-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Ad</th>
+                                <th>Üye</th>
+                                <th>Durum</th>
+                                <th>Oluşturan</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="moderation">
+                <div class="section-header">
+                    <div>
+                        <span class="section-eyebrow">Moderasyon</span>
+                        <h2>İçerik Moderasyonu</h2>
+                        <p class="section-subtitle">Son mesajları, silinen kayıtları ve düzenleme geçmişini tek akışta incele.</p>
+                    </div>
+                    <div class="section-actions compact-filters">
+                        <input type="text" id="moderation-user-id" placeholder="Kullanıcı ID">
+                        <input type="text" id="moderation-conversation-id" placeholder="Sohbet ID">
+                        <select id="moderation-message-type">
+                            <option value="">Tum tipler</option>
+                            <option value="text">Text</option>
+                            <option value="image">Image</option>
+                            <option value="video">Video</option>
+                            <option value="audio">Audio</option>
+                            <option value="file">File</option>
+                            <option value="sticker">Sticker</option>
+                            <option value="gif">Gif</option>
+                            <option value="poll">Poll</option>
+                            <option value="system">System</option>
+                        </select>
+                        <select id="moderation-limit">
+                            <option value="50">Son 50</option>
+                            <option value="100" selected>Son 100</option>
+                            <option value="200">Son 200</option>
+                            <option value="300">Son 300</option>
+                        </select>
+                        <label class="admin-inline-check">
+                            <input type="checkbox" id="moderation-include-deleted">
+                            Silinenleri göster
+                        </label>
+                        <label class="admin-inline-check">
+                            <input type="checkbox" id="moderation-only-deleted">
+                            Sadece silinenler
+                        </label>
+                        <button class="btn btn-secondary" id="load-messages">Mesajları Getir</button>
+                        <button class="btn btn-secondary" id="reset-moderation-filters">Filtreleri Temizle</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="admin-callout">
+                        Moderasyon araması boş kalırsa tablo açıklayıcı bir boş durum gösterir. `Silinenleri göster` mevcut kayıtları genişletir, `Sadece silinenler` yalnızca kaldırılmış içerikleri listeler.
+                    </div>
+                    <div class="moderation-summary-grid" id="moderation-summary-grid">
+                        <div class="moderation-summary-card">
+                            <p>Eslenen kayıt</p>
+                            <strong id="moderation-total-count">-</strong>
+                            <span>Filtreye uyan toplam satir</span>
+                        </div>
+                        <div class="moderation-summary-card">
+                            <p>Silinen mesaj</p>
+                            <strong id="moderation-deleted-count">-</strong>
+                            <span>Kaldirilmis icerik sayisi</span>
+                        </div>
+                        <div class="moderation-summary-card">
+                            <p>Medya / sistem</p>
+                            <strong id="moderation-nontext-count">-</strong>
+                            <span>Text disi kayitlar</span>
+                        </div>
+                        <div class="moderation-summary-card">
+                            <p>Benzersiz gonderen</p>
+                            <strong id="moderation-sender-count">-</strong>
+                            <span>Secili listede gorunen kullanici</span>
+                        </div>
+                    </div>
+                    <table class="admin-table" id="messages-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Baglam</th>
+                                <th>Gonderen</th>
+                                <th>İçerik</th>
+                                <th>Durum</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="media">
+                <div class="section-header">
+                    <h2>Medya İnceleme</h2>
+                    <div class="section-actions">
+                        <select id="media-type-filter">
+                            <option value="">Tümü</option>
+                            <option value="image">Görsel</option>
+                            <option value="video">Video</option>
+                            <option value="file">Dosya</option>
+                            <option value="audio">Ses</option>
+                            <option value="sticker">Sticker</option>
+                        </select>
+                        <select id="media-status-filter">
+                            <option value="">Tümü</option>
+                            <option value="flagged">Flagli</option>
+                        </select>
+                        <button class="btn btn-secondary" id="refresh-media">Yenile</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="media-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tür</th>
+                                <th>Gönderen</th>
+                                <th>Dosya</th>
+                                <th>Flag</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="ip-history">
+                <div class="section-header">
+                    <h2>IP / Cihaz Geçmişi</h2>
+                    <div class="section-actions compact-filters">
+                        <input type="text" id="ip-history-user-id" placeholder="Kullanıcı ID">
+                        <input type="text" id="ip-history-ip" placeholder="IP">
+                        <input type="text" id="ip-history-device-id" placeholder="Device ID">
+                        <label class="admin-inline-check">
+                            <input type="checkbox" id="ip-history-active-only">
+                            Sadece aktif
+                        </label>
+                        <input type="date" id="ip-history-from">
+                        <input type="date" id="ip-history-to">
+                        <button class="btn btn-secondary" id="refresh-ip-history">Yenile</button>
+                        <button class="btn btn-primary" id="export-ip-history">Export CSV</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="admin-callout">
+                        Aynı kullanıcıdaki tekrar eden IP oturumları tek satırda birleştirilir. Satır altında oturum sayısı ve son görülme zamanı gösterilir.
+                    </div>
+                    <table class="admin-table" id="ip-history-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>User</th>
+                                <th>IP</th>
+                                <th>Cihaz</th>
+                                <th>Uygulama</th>
+                                <th>Aktif</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="admin-card">
+                    <h3>Cihaz/IP Blokla</h3>
+                    <div class="admin-form-grid">
+                        <div class="admin-form-field">
+                            <label for="block-user-id">Kullanıcı ID</label>
+                            <input type="text" id="block-user-id" placeholder="Örn: 12">
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="block-ip">IP (opsiyonel)</label>
+                            <input type="text" id="block-ip" placeholder="1.2.3.4">
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="block-device-id">Device ID (opsiyonel)</label>
+                            <input type="text" id="block-device-id" placeholder="device-uuid">
+                        </div>
+                        <div class="admin-form-field admin-form-span">
+                            <label for="block-label">Not (opsiyonel)</label>
+                            <input type="text" id="block-label" placeholder="Sebep">
+                        </div>
+                    </div>
+                    <div class="admin-form-actions">
+                        <button class="btn btn-primary" id="block-device-btn">Blok Ekle</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="admin-section" id="warnings">
+                <div class="section-header">
+                    <h2>Kullanıcı Uyarıları</h2>
+                    <div class="section-actions">
+                        <input type="text" id="warning-user-id" placeholder="Kullanıcı ID">
+                        <button class="btn btn-primary" id="create-warning">Uyarı Gönder</button>
+                        <button class="btn btn-secondary" id="refresh-warnings">Yenile</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="warnings-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Kullanıcı</th>
+                                <th>Başlık</th>
+                                <th>Seviye</th>
+                                <th>Durum</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="notifications">
+                <div class="section-header">
+                    <h2>Bildirim & Duyuru</h2>
+                </div>
+                <div class="admin-card">
+                    <div class="admin-form-grid">
+                        <div class="admin-form-field">
+                            <label for="notification-user-id">Kullanıcı ID (opsiyonel)</label>
+                            <input type="text" id="notification-user-id" placeholder="Örn: 12">
+                        </div>
+                        <div class="admin-form-field admin-form-inline">
+                            <input type="checkbox" id="notification-broadcast">
+                            <label for="notification-broadcast">Tüm kullanıcılara gönder</label>
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="notification-title">Başlık</label>
+                            <input type="text" id="notification-title" placeholder="Duyuru başlığı">
+                        </div>
+                        <div class="admin-form-field admin-form-span">
+                            <label for="notification-body">Mesaj</label>
+                            <textarea id="notification-body" rows="4" placeholder="Duyuru içeriği"></textarea>
+                        </div>
+                    </div>
+                    <div class="admin-form-actions">
+                        <button class="btn btn-primary" id="send-notification">Gönder</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="section-header">
+                        <h3>Duyuru Listesi</h3>
+                        <div class="section-actions">
+                            <button class="btn btn-secondary" id="refresh-announcements">Yenile</button>
+                        </div>
+                    </div>
+                    <table class="admin-table" id="announcements-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Başlık</th>
+                                <th>Toplam</th>
+                                <th>Okundu</th>
+                                <th>Tarih</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="rewards">
+                <div class="section-header">
+                    <div>
+                        <span class="section-eyebrow">Ödüller</span>
+                        <h2>Rozetler, Premium ve İfadeler</h2>
+                        <p class="section-subtitle">Prestij alanlarını üç ayrı akışa böldüm; rozet, premium ve topluluk ifadeleri artık birbirine karışmıyor.</p>
+                    </div>
+                </div>
+                <div class="admin-anchor-nav">
+                    <button class="admin-anchor-pill" data-scroll-target="badge-management">Rozetler</button>
+                    <button class="admin-anchor-pill" data-scroll-target="premium-management">Premium</button>
+                    <button class="admin-anchor-pill" data-scroll-target="expression-management">İfadeler</button>
+                </div>
+                <div class="admin-subsection" id="badge-management">
+                    <div class="admin-subsection-header">
+                        <div>
+                            <h3>Rozet Yönetimi</h3>
+                            <p>Kullanıcı doğrulama durumunu, özel rozet metnini ve görsel rozet tasarımını birlikte düzenle.</p>
+                        </div>
+                        <span class="admin-subsection-tag">Profil prestiji</span>
+                    </div>
+                    <div class="admin-card-grid two-up">
+                        <div class="admin-card feature-card">
+                            <h3>Rozet / Doğrulama</h3>
+                            <div class="admin-callout">
+                                Görsel yüklemediğinde klasik metin rozeti çalışmaya devam eder. PNG, WEBP veya GIF yerine statik görseller için PNG / WEBP tercih et.
+                            </div>
+                            <div class="admin-form-grid">
+                                <div class="admin-form-field">
+                                    <label for="badge-user-id">Kullanıcı ID (opsiyonel)</label>
+                                    <input type="text" id="badge-user-id" placeholder="Örn: 12">
+                                </div>
+                                <div class="admin-form-field">
+                                    <label for="badge-username">Username / Email</label>
+                                    <input type="text" id="badge-username" placeholder="Örn: ahmet">
+                                </div>
+                                <div class="admin-form-field">
+                                    <label for="badge-label">Rozet Adı</label>
+                                    <input type="text" id="badge-label" placeholder="Topluluk Destekçisi">
+                                </div>
+                                <div class="admin-form-field">
+                                    <label for="badge-color">Rozet Rengi</label>
+                                    <input type="text" id="badge-color" placeholder="#45d1b3">
+                                </div>
+                                <div class="admin-form-field admin-form-span">
+                                    <label for="badge-image-file">Rozet Görseli</label>
+                                    <input type="file" id="badge-image-file" accept="image/*">
+                                </div>
+                                <div class="admin-form-field admin-form-inline">
+                                    <input type="checkbox" id="badge-verified">
+                                    <label for="badge-verified">Doğrulama Rozeti</label>
+                                </div>
+                                <div class="admin-form-field admin-form-inline">
+                                    <input type="checkbox" id="badge-remove-image">
+                                    <label for="badge-remove-image">Mevcut görsel rozeti kaldır</label>
+                                </div>
+                            </div>
+                            <div class="admin-form-actions">
+                                <button class="btn btn-primary" id="save-badge">Rozeti Kaydet</button>
+                            </div>
+                        </div>
+                        <div class="admin-card feature-card">
+                            <h3>Rozet Önizleme</h3>
+                            <div class="badge-preview-card">
+                                <div class="badge-preview-avatar">TC</div>
+                                <div class="badge-preview-content">
+                                    <strong>Örnek profil görünümü</strong>
+                                    <p class="muted" id="badge-preview-helper">Seçtiğin metin, renk ve görsel burada birlikte önizlenir.</p>
+                                    <div class="badge-preview-row" id="badge-preview-badge"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="admin-subsection" id="premium-management">
+                    <div class="admin-subsection-header">
+                        <div>
+                            <h3>Premium Yönetimi</h3>
+                            <p>Abonelik verme, uzatma, aktif kullanıcıları izleme ve redeem kodlarını tek premium alanında tut.</p>
+                        </div>
+                        <span class="admin-subsection-tag">Abonelik akışı</span>
+                    </div>
+                    <div class="admin-card">
+                        <h3>Premium Yönetimi</h3>
+                        <div class="admin-callout">
+                            Kullanıcıya plan verildiğinde mevcut aktif premium süresinin üstüne eklenir. Aynı alandan plan yükseltmesi de yapılabilir.
+                        </div>
+                        <div class="admin-form-grid">
+                            <div class="admin-form-field">
+                                <label for="premium-username">Username / Email</label>
+                                <input type="text" id="premium-username" placeholder="Örn: ahmet">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="premium-plan">Plan</label>
+                                <select id="premium-plan">
+                                    <option value="basic">basic</option>
+                                    <option value="pro">pro</option>
+                                    <option value="ultimate">ultimate</option>
+                                </select>
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="premium-duration-days">Süre (gün)</label>
+                                <input type="number" id="premium-duration-days" min="1" value="30" placeholder="30">
+                            </div>
+                        </div>
+                        <div class="admin-form-actions">
+                            <button class="btn btn-primary" id="premium-give">Premium Ver / Uzat</button>
+                            <button class="btn btn-secondary" id="premium-remove">Premium Al</button>
+                            <button class="btn btn-secondary" id="refresh-premium-subscriptions">Listeyi Yenile</button>
+                        </div>
+                    </div>
+                    <div class="admin-card">
+                        <div class="section-header">
+                            <h3>Aktif Premium Kullanıcıları</h3>
+                            <div class="section-actions">
+                                <span class="muted" id="premium-subscriptions-summary">Yükleniyor...</span>
+                            </div>
+                        </div>
+                        <table class="admin-table" id="premium-subscriptions-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Kullanıcı</th>
+                                    <th>Plan</th>
+                                    <th>Başlangıç</th>
+                                    <th>Bitiş</th>
+                                    <th>Kalan</th>
+                                    <th>Aksiyon</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <div class="admin-card">
+                        <h3>Premium Kod Oluştur</h3>
+                        <div class="admin-callout-grid">
+                            <div class="admin-callout">
+                                Kod alanını boş bırakırsan sistem rastgele bir kod üretir.
+                            </div>
+                            <div class="admin-callout">
+                                İstersen aynı karttan özel kod tanımlayabilir ve sonradan listeden düzenleyebilirsin.
+                            </div>
+                        </div>
+                        <div class="admin-form-grid">
+                            <div class="admin-form-field">
+                                <label for="premium-code-plan">Plan</label>
+                                <select id="premium-code-plan">
+                                    <option value="basic">basic</option>
+                                    <option value="pro">pro</option>
+                                    <option value="ultimate">ultimate</option>
+                                </select>
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="premium-code-duration">Süre (gün)</label>
+                                <input type="number" id="premium-code-duration" min="1" value="30" placeholder="30">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="premium-code-max-redemptions">Maks. kullanım</label>
+                                <input type="number" id="premium-code-max-redemptions" min="1" value="1" placeholder="1">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="premium-code-expires-at">Kod son kullanma</label>
+                                <input type="date" id="premium-code-expires-at">
+                            </div>
+                            <div class="admin-form-field admin-form-span">
+                                <label for="premium-code-value">Kod (opsiyonel)</label>
+                                <input type="text" id="premium-code-value" placeholder="Boş bırak veya özel kod yaz">
+                            </div>
+                            <div class="admin-form-field admin-form-span">
+                                <label for="premium-code-note">Not (opsiyonel)</label>
+                                <input type="text" id="premium-code-note" placeholder="Kampanya, ekip içi not vb.">
+                            </div>
+                        </div>
+                        <div class="admin-form-actions">
+                            <button class="btn btn-secondary" id="premium-code-generate">Random Kod Doldur</button>
+                            <button class="btn btn-primary" id="premium-code-create">Kod Oluştur</button>
+                            <button class="btn btn-secondary" id="refresh-premium-codes">Kodları Yenile</button>
+                        </div>
+                    </div>
+                    <div class="admin-card">
+                        <div class="section-header">
+                            <h3>Premium Kod Listesi</h3>
+                            <div class="section-actions">
+                                <span class="muted" id="premium-codes-summary">Yükleniyor...</span>
+                            </div>
+                        </div>
+                        <table class="admin-table" id="premium-codes-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Kod</th>
+                                    <th>Plan</th>
+                                    <th>Süre</th>
+                                    <th>Kullanım</th>
+                                    <th>Durum</th>
+                                    <th>Aksiyon</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="admin-subsection" id="expression-management">
+                    <div class="admin-subsection-header">
+                        <div>
+                            <h3>İfade Kütüphanesi</h3>
+                            <p>Topluluğa özel emoji ve sticker varlıklarını tek başlık altında düzenle.</p>
+                        </div>
+                        <span class="admin-subsection-tag">Topluluk içeriği</span>
+                    </div>
+                    <div class="admin-card">
+                        <h3>Özel Emoji Kütüphanesi</h3>
+                        <div class="admin-form-grid">
+                            <div class="admin-form-field">
+                                <label for="custom-emoji-name">Görünen ad</label>
+                                <input type="text" id="custom-emoji-name" placeholder="Örn: Parti Kedisi">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-emoji-shortcode">Shortcode</label>
+                                <input type="text" id="custom-emoji-shortcode" placeholder="parti_kedisi">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-emoji-unicode">Unicode emoji (opsiyonel)</label>
+                                <input type="text" id="custom-emoji-unicode" placeholder="🥳">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-emoji-category">Kategori</label>
+                                <input type="text" id="custom-emoji-category" placeholder="Topluluk">
+                            </div>
+                            <div class="admin-form-field admin-form-span">
+                                <label for="custom-emoji-file">Özel emoji görseli (opsiyonel)</label>
+                                <input type="file" id="custom-emoji-file" accept="image/*">
+                            </div>
+                        </div>
+                        <div class="admin-form-actions">
+                            <button class="btn btn-primary" id="add-custom-emoji">Emoji Ekle</button>
+                        </div>
+                        <div class="library-list" id="custom-emoji-list"></div>
+                    </div>
+                    <div class="admin-card">
+                        <h3>Özel Sticker Kütüphanesi</h3>
+                        <div class="admin-form-grid">
+                            <div class="admin-form-field">
+                                <label for="custom-sticker-pack">Paket adı</label>
+                                <input type="text" id="custom-sticker-pack" placeholder="Topluluk Paketi">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-sticker-icon">Paket ikonu</label>
+                                <input type="text" id="custom-sticker-icon" placeholder="✨">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-sticker-name">Sticker adı</label>
+                                <input type="text" id="custom-sticker-name" placeholder="Parlayan Kedi">
+                            </div>
+                            <div class="admin-form-field">
+                                <label for="custom-sticker-emoji">Yedek emoji (opsiyonel)</label>
+                                <input type="text" id="custom-sticker-emoji" placeholder="😺">
+                            </div>
+                            <div class="admin-form-field admin-form-span">
+                                <label for="custom-sticker-file">Sticker görseli</label>
+                                <input type="file" id="custom-sticker-file" accept="image/*">
+                            </div>
+                        </div>
+                        <div class="admin-form-actions">
+                            <button class="btn btn-primary" id="add-custom-sticker">Sticker Ekle</button>
+                        </div>
+                        <div class="library-list" id="custom-sticker-list"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="admin-section" id="achievements">
+                <div class="section-header">
+                    <div>
+                        <span class="section-eyebrow">Profil prestiji</span>
+                        <h2>Basarim Yonetimi</h2>
+                        <p class="section-subtitle">Kullanicilarin profiline dusen otomatik basarimlari tanimla, gorsel ekle ve aktifligini yonet.</p>
+                    </div>
+                    <div class="section-actions">
+                        <button class="btn btn-secondary" id="refresh-achievements">Yenile</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="admin-callout-grid">
+                        <div class="admin-callout">
+                            Aktivite su an mesaj sayisi, ilk mesaj, grup olusturma, sesli sure ve uygulamada kalma uzerinden hesaplanir.
+                        </div>
+                        <div class="admin-callout">
+                            Kullanicilar ayarlar ekraninda kazandiklari basarimlardan en fazla 3 tanesini vitrine koyabilir.
+                        </div>
+                    </div>
+                    <div class="admin-form-grid">
+                        <div class="admin-form-field">
+                            <label for="achievement-name">Basarim Adi</label>
+                            <input type="text" id="achievement-name" placeholder="Bitmeyen Akis">
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="achievement-slug">Slug (opsiyonel)</label>
+                            <input type="text" id="achievement-slug" placeholder="bitmeyen-akis">
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="achievement-activity">Aktivite</label>
+                            <select id="achievement-activity">
+                                <option value="first_message">Ilk mesaj</option>
+                                <option value="messages_sent">Mesaj gonderme</option>
+                                <option value="groups_created">Grup olusturma</option>
+                                <option value="voice_minutes">Sesli sure</option>
+                                <option value="app_minutes">Uygulamada kalma</option>
+                            </select>
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="achievement-threshold">Esik Degeri</label>
+                            <input type="number" id="achievement-threshold" min="1" value="1" placeholder="100">
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="achievement-rarity">Nadirlik</label>
+                            <select id="achievement-rarity">
+                                <option value="common">Common</option>
+                                <option value="rare">Rare</option>
+                                <option value="epic">Epic</option>
+                                <option value="legendary">Legendary</option>
+                            </select>
+                        </div>
+                        <div class="admin-form-field">
+                            <label for="achievement-color">Vurgu Rengi</label>
+                            <input type="text" id="achievement-color" placeholder="#45d1b3">
+                        </div>
+                        <div class="admin-form-field admin-form-span">
+                            <label for="achievement-description">Aciklama</label>
+                            <textarea id="achievement-description" rows="3" placeholder="1000 mesaj gonder."></textarea>
+                        </div>
+                        <div class="admin-form-field admin-form-span">
+                            <label for="achievement-image-file">Basarim Gorseli</label>
+                            <input type="file" id="achievement-image-file" accept="image/*">
+                        </div>
+                    </div>
+                    <div class="admin-form-actions">
+                        <button class="btn btn-primary" id="save-achievement">Basarim Ekle</button>
+                        <button class="btn btn-secondary hidden" id="reset-achievement-form">Duzenlemeyi Iptal Et</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="section-header">
+                        <h3>Basarim Listesi</h3>
+                        <div class="section-actions">
+                            <span class="muted" id="achievement-summary">Yukleniyor...</span>
+                        </div>
+                    </div>
+                    <table class="admin-table" id="achievements-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Basarim</th>
+                                <th>Aktivite</th>
+                                <th>Esik</th>
+                                <th>Kazanan</th>
+                                <th>Durum</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="content-filters">
+                <div class="section-header">
+                    <h2>İçerik Filtreleri</h2>
+                    <div class="section-actions compact-filters">
+                        <input type="text" id="filter-pattern" placeholder="Kelime veya regex">
+                        <select id="filter-type">
+                            <option value="keyword">Kelime</option>
+                            <option value="regex">Regex</option>
+                        </select>
+                        <select id="filter-action">
+                            <option value="flag">Flag</option>
+                            <option value="block">Block</option>
+                        </select>
+                        <label class="admin-inline-check">
+                            <input type="checkbox" id="filter-case-sensitive">
+                            Büyük/küçük harf duyarlı
+                        </label>
+                        <button class="btn btn-primary" id="add-filter">Filtre Ekle</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <div class="admin-callout-grid">
+                        <div class="admin-callout">
+                            <strong>Flag</strong> eşleşen mesajı engellemez; audit log'a inceleme sinyali düşer.
+                        </div>
+                        <div class="admin-callout">
+                            <strong>Block</strong> eşleşen mesajın gönderimini istemciye hata dönerek durdurur.
+                        </div>
+                    </div>
+                    <table class="admin-table" id="filters-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Pattern</th>
+                                <th>Tip</th>
+                                <th>Aksiyon</th>
+                                <th>Durum</th>
+                                <th>Aksiyon</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="system">
+                <div class="section-header">
+                    <h2>Sistem Ayarları</h2>
+                    <div class="section-actions">
+                        <input type="text" id="system-setting-key" placeholder="Setting key">
+                        <input type="text" id="system-setting-value" placeholder="Değer">
+                        <select id="system-setting-type">
+                            <option value="string">String</option>
+                            <option value="number">Number</option>
+                            <option value="boolean">Boolean</option>
+                            <option value="json">JSON</option>
+                        </select>
+                        <button class="btn btn-primary" id="save-system-setting">Kaydet</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="system-settings-table">
+                        <thead>
+                            <tr>
+                                <th>Anahtar</th>
+                                <th>Değer</th>
+                                <th>Tip</th>
+                                <th>Açıklama</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="feature-flags">
+                <div class="section-header">
+                    <h2>Feature Flags</h2>
+                    <div class="section-actions">
+                        <input type="text" id="flag-key" placeholder="Flag key">
+                        <select id="flag-enabled">
+                            <option value="true">Enabled</option>
+                            <option value="false">Disabled</option>
+                        </select>
+                        <input type="text" id="flag-desc" placeholder="Açıklama">
+                        <button class="btn btn-primary" id="save-flag">Kaydet</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="flags-table">
+                        <thead>
+                            <tr>
+                                <th>Flag</th>
+                                <th>Durum</th>
+                                <th>Açıklama</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="audit">
+                <div class="section-header">
+                    <h2>Audit Log</h2>
+                    <div class="section-actions">
+                        <input type="text" id="audit-user-id" placeholder="User ID">
+                        <input type="text" id="audit-action" placeholder="Action">
+                        <button class="btn btn-secondary" id="refresh-audit">Yenile</button>
+                        <button class="btn btn-secondary" id="export-audit-csv">Export CSV</button>
+                        <button class="btn btn-primary" id="export-audit-pdf">Export PDF</button>
+                    </div>
+                </div>
+                <div class="admin-card">
+                    <table class="admin-table" id="audit-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>User</th>
+                                <th>Aksiyon</th>
+                                <th>Tarih</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div class="admin-modal hidden" id="user-detail-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card">
+            <div class="modal-header">
+                <h3 id="user-detail-title">Kullanıcı Detayı</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="user-detail-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body" id="user-detail-body"></div>
+        </div>
+    </div>
+
+    <div class="admin-modal hidden" id="group-members-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card">
+            <div class="modal-header">
+                <h3>Grup Üyeleri</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="group-members-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body" id="group-members-body"></div>
+        </div>
+    </div>
+
+    <div class="admin-modal hidden" id="message-edit-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card">
+            <div class="modal-header">
+                <h3>Mesaj Düzenleme Geçmişi</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="message-edit-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body" id="message-edit-body"></div>
+        </div>
+    </div>
+
+    <div class="admin-modal hidden" id="announcement-reads-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card">
+            <div class="modal-header">
+                <h3>Duyuru Okunma Listesi</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="announcement-reads-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body" id="announcement-reads-body"></div>
+        </div>
+    </div>
+
+    <div class="admin-modal hidden" id="media-preview-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card media-preview-modal-card">
+            <div class="modal-header">
+                <h3 id="media-preview-title">Medya Önizleme</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="media-preview-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body" id="media-preview-body"></div>
+        </div>
+    </div>
+
+    <div class="admin-modal hidden" id="admin-input-modal">
+        <div class="admin-modal-backdrop"></div>
+        <div class="admin-modal-card">
+            <div class="modal-header">
+                <h3 id="admin-input-title">İşlem</h3>
+                <button class="btn btn-icon modal-close" data-modal-close="admin-input-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="admin-modal-body">
+                <div class="admin-form-grid" id="admin-input-fields"></div>
+            </div>
+            <div class="admin-form-actions">
+                <button class="btn btn-secondary" id="admin-input-cancel">Vazgeç</button>
+                <button class="btn btn-primary" id="admin-input-confirm">Onayla</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/web-bridge.js"></script>
+    <script src="../js/admin-theme.js"></script>
+    <script src="../js/admin.js"></script>
+</body>
+</html>

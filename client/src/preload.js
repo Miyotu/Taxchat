@@ -1,0 +1,70 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+// API'leri renderer process'e expose et
+contextBridge.exposeInMainWorld('electronAPI', {
+    // Store işlemleri
+    store: {
+        get: (key) => ipcRenderer.invoke('get-store-value', key),
+        set: (key, value) => ipcRenderer.invoke('set-store-value', key, value),
+        delete: (key) => ipcRenderer.invoke('delete-store-value', key)
+    },
+
+    // Pencere kontrolleri
+    window: {
+        minimize: () => ipcRenderer.send('minimize-window'),
+        maximize: () => ipcRenderer.send('maximize-window'),
+        close: () => ipcRenderer.send('close-window')
+    },
+
+    // Navigasyon
+    navigate: (page) => ipcRenderer.send('navigate-to', page),
+
+    // Bildirim
+    notify: (options) => ipcRenderer.send('show-notification', options),
+
+    // Logout
+    logout: () => ipcRenderer.send('logout'),
+
+    // External link
+    openExternal: (url) => ipcRenderer.send('open-external', url),
+
+    // Auto-Updater
+    updater: {
+        checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+        downloadUpdate: () => ipcRenderer.invoke('download-update'),
+        installUpdate: () => ipcRenderer.invoke('install-update'),
+        getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+        onUpdateStatus: (callback) => {
+            ipcRenderer.on('update-status', (event, data) => callback(data));
+        },
+        removeUpdateListener: () => {
+            ipcRenderer.removeAllListeners('update-status');
+        }
+    },
+
+    // Event listeners
+    on: (channel, callback) => {
+        const validChannels = ['navigate', 'notification-clicked', 'theme-changed', 'update-status'];
+        if (validChannels.includes(channel)) {
+            ipcRenderer.on(channel, (event, ...args) => callback(...args));
+        }
+    },
+
+    // Event listener kaldır
+    removeAllListeners: (channel) => {
+        const validChannels = ['navigate', 'notification-clicked', 'theme-changed', 'update-status'];
+        if (validChannels.includes(channel)) {
+            ipcRenderer.removeAllListeners(channel);
+        }
+    },
+
+    // Ekran paylaşımı
+    getDesktopSources: () => ipcRenderer.invoke('get-desktop-sources'),
+
+    // Medya izinleri
+    checkMediaPermissions: () => ipcRenderer.invoke('check-media-permissions'),
+    requestMediaAccess: (mediaType) => ipcRenderer.invoke('request-media-access', mediaType)
+});
+
+// Platform bilgisi
+contextBridge.exposeInMainWorld('platform', process.platform);

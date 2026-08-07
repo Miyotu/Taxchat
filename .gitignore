@@ -1,0 +1,72 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Environment
+.env
+.env.local
+.env.*.local
+admin.md
+plan.md
+progress.md
+ses.md
+settingsfeaturesflag.md
+settingssystem.md
+PROJECT_IDENTITY.md
+SECURITY_AUDIT.md
+
+
+# Build outputs
+dist/
+build/
+out/
+*.zip
+memory-bank/
+security/
+.mimocode/
+.agents/
+%BK%/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Uploads
+uploads/
+!uploads/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+coverage/
+.nyc_output/
+
+# Electron
+release/
+*.dmg
+*.exe
+*.AppImage
+*.deb
+*.rpm
+
+# Database
+*.sql.bak
+*.dump
+
+# Misc
+*.pem
+*.key
+*.cert
+.cache/
+tmp/
+temp/

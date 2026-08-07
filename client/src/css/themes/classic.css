@@ -1,0 +1,97 @@
+/* Classic Theme - Eski Mor/Lacivert Tema */
+:root {
+    /* Primary Colors */
+    --color-primary: #7c3aed;
+    --color-primary-hover: #6d28d9;
+    --color-primary-light: rgba(124, 58, 237, 0.1);
+    --color-primary-dark: #5b21b6;
+
+    /* Background Colors */
+    --color-bg-primary: #0f0f1a;
+    --color-bg-secondary: #1a1a2e;
+    --color-bg-tertiary: #252542;
+    --color-bg-hover: #2d2d4a;
+    --color-bg-active: #3d3d5c;
+
+    /* Text Colors */
+    --color-text-primary: #ffffff;
+    --color-text-secondary: #a0a0b0;
+    --color-text-tertiary: #6b6b80;
+    --color-text-inverse: #0f0f1a;
+
+    /* Border Colors */
+    --color-border: #2d2d4a;
+    --color-border-light: #3d3d5c;
+    --color-border-focus: #7c3aed;
+
+    /* Status Colors */
+    --color-success: #22c55e;
+    --color-warning: #f59e0b;
+    --color-error: #ef4444;
+    --color-info: #3b82f6;
+
+    /* Message Colors */
+    --color-msg-sent: #7c3aed;
+    --color-msg-received: #252542;
+    --color-msg-sent-text: #ffffff;
+    --color-msg-received-text: #ffffff;
+
+    /* Status Indicator */
+    --color-online: #22c55e;
+    --color-offline: #6b6b80;
+    --color-away: #f59e0b;
+    --color-busy: #ef4444;
+
+    /* Scrollbar */
+    --scrollbar-bg: #1a1a2e;
+    --scrollbar-thumb: #3d3d5c;
+    --scrollbar-thumb-hover: #4d4d6c;
+
+    /* Shadows */
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+    --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+
+    /* Border Radius */
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-full: 9999px;
+
+    /* Transitions */
+    --transition-fast: 150ms ease;
+    --transition-normal: 250ms ease;
+    --transition-slow: 350ms ease;
+
+    /* Font Sizes */
+    --font-xs: 0.75rem;
+    --font-sm: 0.875rem;
+    --font-base: 1rem;
+    --font-lg: 1.125rem;
+    --font-xl: 1.25rem;
+    --font-2xl: 1.5rem;
+    --font-3xl: 1.875rem;
+
+    /* Spacing */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+
+    /* Layout */
+    --sidebar-width: 320px;
+    --title-bar-height: 32px;
+    --header-height: 64px;
+    --input-height: 64px;
+
+    /* Customizable Settings */
+    --base-font-size: 15px;
+    --message-border-radius: 18px;
+}

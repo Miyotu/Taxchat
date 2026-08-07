@@ -1,0 +1,82 @@
+/* Alloy Theme - Steel Black */
+:root {
+    --color-primary: #78a8ff;
+    --color-primary-hover: #5d8fe8;
+    --color-primary-light: rgba(120, 168, 255, 0.14);
+    --color-primary-dark: #3e66be;
+
+    --color-bg-primary: #191a1b;
+    --color-bg-secondary: #1f2122;
+    --color-bg-tertiary: #26282a;
+    --color-bg-hover: #2d3033;
+    --color-bg-active: #373b3f;
+
+    --color-text-primary: #f4f6fb;
+    --color-text-secondary: #bbc2cf;
+    --color-text-tertiary: #808896;
+    --color-text-inverse: #111215;
+
+    --color-border: #2c3035;
+    --color-border-light: #363b42;
+    --color-border-focus: #78a8ff;
+
+    --color-success: #48c78e;
+    --color-warning: #f3b35c;
+    --color-error: #ff7676;
+    --color-info: #78a8ff;
+
+    --color-msg-sent: #4b7ad4;
+    --color-msg-received: #232629;
+    --color-msg-sent-text: #ffffff;
+    --color-msg-received-text: #f4f6fb;
+
+    --color-online: #48c78e;
+    --color-offline: #7b8491;
+    --color-away: #f3b35c;
+    --color-busy: #ff7676;
+
+    --scrollbar-bg: #1f2122;
+    --scrollbar-thumb: #343940;
+    --scrollbar-thumb-hover: #444b54;
+
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.36);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.44);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.52);
+    --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-full: 9999px;
+
+    --transition-fast: 150ms ease;
+    --transition-normal: 250ms ease;
+    --transition-slow: 350ms ease;
+
+    --font-xs: 0.75rem;
+    --font-sm: 0.875rem;
+    --font-base: 1rem;
+    --font-lg: 1.125rem;
+    --font-xl: 1.25rem;
+    --font-2xl: 1.5rem;
+    --font-3xl: 1.875rem;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+
+    --sidebar-width: 320px;
+    --title-bar-height: 32px;
+    --header-height: 64px;
+    --input-height: 64px;
+
+    --base-font-size: 15px;
+    --message-border-radius: 18px;
+}

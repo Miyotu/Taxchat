@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+    <title>AethroWire - Yaş Sınırı</title>
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20260726.7" id="theme-style">
+    <link rel="stylesheet" href="../css/main.css?v=20260726.7">
+    <link rel="stylesheet" href="../css/auth.css?v=20260726.8">
+</head>
+<body>
+    <div class="title-bar">
+        <div class="title-bar-drag">
+            <img src="../../assets/images/logo.png" alt="Logo" class="title-bar-icon">
+            <span class="title-bar-text">AethroWire</span>
+        </div>
+        <div class="title-bar-controls">
+            <button class="title-bar-btn minimize" id="minimize-btn" aria-label="Küçült"><svg width="12" height="12" viewBox="0 0 12 12"><rect fill="currentColor" width="10" height="1" x="1" y="6"/></svg></button>
+            <button class="title-bar-btn maximize" id="maximize-btn" aria-label="Büyüt"><svg width="12" height="12" viewBox="0 0 12 12"><rect stroke="currentColor" fill="none" width="9" height="9" x="1.5" y="1.5"/></svg></button>
+            <button class="title-bar-btn close" id="close-btn" aria-label="Kapat"><svg width="12" height="12" viewBox="0 0 12 12"><path fill="currentColor" d="M1 1 L11 11 M1 11 L11 1" stroke="currentColor" stroke-width="1.5"/></svg></button>
+        </div>
+    </div>
+    <main class="auth-container">
+        <section class="auth-card age-restricted-card" aria-labelledby="age-restricted-title">
+            <img class="auth-brand-logo" src="../../assets/images/logo.png" alt="AethroWire logosu">
+            <p class="age-restricted-eyebrow">YAŞ SINIRI</p>
+            <h1 id="age-restricted-title">Yaşın henüz uygun değil</h1>
+            <p>AethroWire hesabı oluşturabilmek için en az 16 yaşında olmalısın.</p>
+            <div class="age-restricted-note">Bu cihazda kayıt ekranı, site çerezleri ve uygulama verileri temizlenene kadar kullanılamaz.</div>
+        </section>
+    </main>
+    <script src="../js/web-bridge.js?v=20260726.7"></script>
+    <script>
+        document.getElementById('minimize-btn')?.addEventListener('click', () => window.electronAPI.window.minimize());
+        document.getElementById('maximize-btn')?.addEventListener('click', () => window.electronAPI.window.maximize());
+        document.getElementById('close-btn')?.addEventListener('click', () => window.electronAPI.window.close());
+        (async function verifyBlock() {
+            const cookieBlocked = window.location.protocol !== 'file:' && document.cookie.split(';').some((part) => part.trim() === 'aethrowire_age_blocked=1');
+            const storedBlocked = window.location.protocol === 'file:' ? await window.electronAPI.store.get('ageBlocked') : false;
+            if (!cookieBlocked && storedBlocked !== true) window.electronAPI.navigate('register');
+        })();
+    </script>
+</body>
+</html>
