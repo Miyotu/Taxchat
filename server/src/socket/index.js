@@ -6,6 +6,7 @@ const chatHandler = require('./chatHandler');
 const callHandler = require('./callHandler');
 const statusHandler = require('./statusHandler');
 const voiceHandler = require('./voiceHandler');
+const serverHandler = require('./serverHandler');
 
 let io;
 
@@ -132,6 +133,7 @@ const initSocket = (server) => {
         callHandler(io, socket);
         statusHandler(io, socket);
         voiceHandler(io, socket);
+        serverHandler(io, socket);
 
         // Handle disconnection
         socket.on('disconnect', (reason) => {

@@ -1,10 +1,10 @@
 /* Dark Theme - Pure Black */
 :root {
-    /* Primary Colors - AethroWire Violet */
-    --color-primary: #a855f7;
-    --color-primary-hover: #c026d3;
-    --color-primary-light: rgba(168, 85, 247, 0.13);
-    --color-primary-dark: #7e22ce;
+    /* Primary Colors */
+    --color-primary: #2f9e74;
+    --color-primary-hover: #278664;
+    --color-primary-light: rgba(47, 158, 116, 0.16);
+    --color-primary-dark: #1f6d4c;
 
     /* Background Colors - Pure Black */
     --color-bg-primary: #000000;
@@ -22,16 +22,16 @@
     /* Border Colors */
     --color-border: #1f1f1f;
     --color-border-light: #2a2a2a;
-    --color-border-focus: #a855f7;
+    --color-border-focus: #2f9e74;
 
     /* Status Colors */
     --color-success: #3ba55c;
     --color-warning: #faa61a;
     --color-error: #ed4245;
-    --color-info: #a855f7;
+    --color-info: #4c8dff;
 
     /* Message Colors */
-    --color-msg-sent: #7e22ce;
+    --color-msg-sent: #1f6d4c;
     --color-msg-received: #1a1a1a;
     --color-msg-sent-text: #ffffff;
     --color-msg-received-text: #ffffff;

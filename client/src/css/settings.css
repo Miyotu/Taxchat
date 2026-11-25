@@ -186,7 +186,7 @@
     width: 32px;
     height: 32px;
     padding: 0;
-    background: linear-gradient(135deg, var(--button-brand-start), var(--button-brand-end));
+    background: var(--color-primary);
     border: 3px solid var(--color-bg-secondary);
     border-radius: 10px 3px 10px 3px;
     color: white;
@@ -395,7 +395,7 @@
     padding: var(--space-2) var(--space-3);
     border: 1px solid rgba(244, 114, 182, 0.34);
     border-radius: var(--button-wire-radius);
-    background: linear-gradient(135deg, var(--button-brand-start), var(--button-brand-mid) 52%, var(--button-brand-end));
+    background: var(--color-primary);
     color: white;
     font-weight: 650;
     cursor: pointer;
@@ -566,8 +566,17 @@
     z-index: 1;
 }
 
+.profile-showcase-avatar-wrap {
+    position: relative;
+    width: 96px;
+    height: 96px;
+    flex: 0 0 96px;
+}
+
 .profile-showcase-head .avatar {
     position: relative;
+    width: 100%;
+    height: 100%;
     padding: 0;
     border: 4px solid var(--color-bg-secondary);
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
@@ -575,9 +584,17 @@
     overflow: hidden;
 }
 
+.profile-showcase-head .avatar img {
+    border-radius: 50%;
+}
+
 .profile-showcase-avatar-upload {
     background: var(--color-bg-tertiary);
     color: inherit;
+}
+
+.profile-showcase-avatar-overlay {
+    border-radius: 50%;
 }
 
 .profile-showcase-meta {
@@ -1980,10 +1997,10 @@ body.monthly-billing .annual-savings {
 }
 
 #profile-section {
-    --profile-panel-bg: color-mix(in srgb, var(--color-bg-secondary) 94%, var(--color-primary) 6%);
-    --profile-panel-raised: color-mix(in srgb, var(--color-bg-tertiary) 88%, var(--color-primary) 12%);
-    --profile-panel-border: color-mix(in srgb, var(--color-border) 82%, var(--color-primary) 18%);
-    --profile-soft-accent: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    --profile-panel-bg: #1b1b1b;
+    --profile-panel-raised: #242424;
+    --profile-panel-border: #2a2a2a;
+    --profile-soft-accent: #2a2a2a;
     min-width: 0;
 }
 
@@ -2033,10 +2050,8 @@ body.monthly-billing .annual-savings {
 .profile-password-panel,
 .profile-settings-savebar {
     border: 1px solid var(--profile-panel-border);
-    background:
-        linear-gradient(145deg, color-mix(in srgb, var(--color-primary) 4%, transparent), transparent 44%),
-        var(--profile-panel-bg);
-    box-shadow: var(--shadow-sm);
+    background: var(--profile-panel-bg);
+    box-shadow: none;
 }
 
 .profile-showcase-panel,
@@ -2093,7 +2108,7 @@ body.monthly-billing .annual-savings {
     flex: 0 0 22px;
     align-items: center;
     justify-content: center;
-    color: var(--color-primary);
+    color: #c8c8c8;
 }
 
 .profile-panel-icon svg {
@@ -2125,9 +2140,9 @@ body.monthly-billing .annual-savings {
 
 .profile-preview-btn:hover,
 .profile-preview-btn:focus-visible {
-    border-color: var(--color-primary);
-    background: var(--profile-soft-accent);
-    color: var(--color-primary);
+    border-color: #3a3a3a;
+    background: #2a2a2a;
+    color: #f3f3f3;
 }
 
 .profile-preview-btn svg {
@@ -2143,12 +2158,10 @@ body.monthly-billing .annual-savings {
     position: relative;
     min-height: 250px;
     overflow: hidden;
-    border: 1px solid var(--profile-panel-border);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
-    background:
-        radial-gradient(circle at 82% 12%, color-mix(in srgb, var(--color-primary) 15%, transparent), transparent 32%),
-        linear-gradient(180deg, var(--profile-panel-raised), var(--color-bg-primary));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 5%, transparent), var(--shadow-md);
+    background: var(--color-bg-secondary);
+    box-shadow: none;
 }
 
 #profile-section .profile-showcase-banner {
@@ -2166,10 +2179,7 @@ body.monthly-billing .annual-savings {
 }
 
 #profile-section .profile-showcase-banner-fallback {
-    background:
-        radial-gradient(ellipse at 68% 64%, color-mix(in srgb, var(--color-primary) 42%, transparent), transparent 34%),
-        radial-gradient(ellipse at 12% 88%, color-mix(in srgb, var(--color-primary-hover) 30%, transparent), transparent 42%),
-        linear-gradient(135deg, var(--profile-panel-raised), color-mix(in srgb, var(--color-bg-primary) 82%, var(--color-primary) 18%));
+    background: var(--color-bg-tertiary);
     opacity: 1;
 }
 
@@ -2184,7 +2194,7 @@ body.monthly-billing .annual-savings {
     gap: 9px;
     margin-top: -66px;
     padding: 0 var(--space-6) var(--space-5);
-    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--color-bg-primary) 93%, transparent) 76px);
+    background: transparent;
 }
 
 #profile-section .profile-showcase-head {
@@ -2195,8 +2205,7 @@ body.monthly-billing .annual-savings {
 }
 
 #profile-section .profile-showcase-head .avatar {
-    width: 96px;
-    height: 96px;
+    overflow: hidden;
     border: 3px solid var(--profile-panel-border);
     background: var(--color-bg-primary);
     box-shadow: 0 12px 28px color-mix(in srgb, #000 34%, transparent);
@@ -2220,14 +2229,16 @@ body.monthly-billing .annual-savings {
 
 .profile-showcase-status {
     position: absolute;
-    right: 5px;
-    bottom: 7px;
-    width: 17px;
-    height: 17px;
-    border: 3px solid var(--color-bg-primary);
+    right: 6px;
+    bottom: 6px;
+    z-index: 3;
+    width: 16px;
+    height: 16px;
+    border: 3px solid var(--profile-panel-bg, #1b1b1b);
     border-radius: 50%;
     background: var(--color-online);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-online) 45%, transparent);
+    box-shadow: none;
+    pointer-events: none;
 }
 
 #profile-section .profile-showcase-bio,
@@ -2314,8 +2325,8 @@ body.monthly-billing .annual-savings {
 .profile-settings-panel textarea,
 .profile-password-form input,
 .profile-link-row input {
-    border-color: var(--profile-panel-border);
-    background: color-mix(in srgb, var(--color-bg-primary) 78%, transparent);
+    border-color: #343434;
+    background: #242424;
 }
 
 .profile-settings-panel input:focus,
@@ -2476,18 +2487,18 @@ body.monthly-billing .annual-savings {
     justify-content: center;
     gap: 8px;
     padding: 9px 12px;
-    border: 1px dashed color-mix(in srgb, var(--color-primary) 52%, var(--profile-panel-border));
+    border: 1px dashed #3a3a3a;
     border-radius: var(--radius-md);
-    background: var(--profile-soft-accent);
-    color: var(--color-primary);
+    background: #242424;
+    color: #f3f3f3;
     font-size: var(--font-sm);
     font-weight: 700;
 }
 
 .profile-add-link-btn:hover,
 .profile-add-link-btn:focus-visible {
-    border-color: var(--color-primary);
-    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+    border-color: #4a4a4a;
+    background: #2a2a2a;
 }
 
 .profile-settings-savebar {
@@ -4114,4 +4125,706 @@ body.theme-sage .settings-content select {
     #notifications-section > .notification-settings-card {
         padding: 14px;
     }
+}
+
+html.settings-embed,
+html.settings-embed body {
+    background: #111111;
+}
+
+html.settings-embed .title-bar {
+    display: none;
+}
+
+html.settings-embed .settings-container {
+    height: 100vh;
+    background: #111111;
+}
+
+html.settings-embed .settings-sidebar {
+    width: 232px;
+    padding: 22px 12px 16px;
+    background: #161616;
+    border-right: 1px solid #242424;
+}
+
+html.settings-embed .back-btn {
+    margin: 0 8px 18px;
+    color: #9a9a9a;
+}
+
+html.settings-embed .settings-nav {
+    gap: 2px;
+}
+
+html.settings-embed .settings-nav-item {
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    color: #c8c8c8;
+}
+
+html.settings-embed .settings-nav-item.active {
+    background: #24352e;
+    color: #e8fff4;
+}
+
+html.settings-embed .settings-content {
+    padding: 28px 36px 32px;
+    background: #111111;
+}
+
+html.settings-embed .settings-section:not(#profile-section) {
+    max-width: 760px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) h2 {
+    margin-bottom: 4px;
+    font-size: 28px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+}
+
+html.settings-embed .settings-dashboard-header p,
+html.settings-embed .appearance-section-header p,
+html.settings-embed .settings-card-description {
+    color: #8d8d8d;
+    font-size: 14px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0 0 22px;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 {
+    order: -1;
+    margin: 0 0 8px;
+    padding: 0 2px;
+    background: transparent;
+    border: 0;
+    color: #8d8d8d;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > *:not(h3) {
+    margin: 0;
+    padding: 14px 16px;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-bottom: 0;
+    border-radius: 0;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + *,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):first-child {
+    border-radius: 14px 14px 0 0;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):last-child {
+    border-bottom: 1px solid #2a2a2a;
+    border-radius: 0 0 14px 14px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):only-child,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :last-child {
+    border-radius: 14px;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-wrapper,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .notification-option-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: 64px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-wrapper > span:first-child,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group > label {
+    flex: 1;
+    margin: 0;
+    color: #f3f3f3;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-hint,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .settings-card-description {
+    display: block;
+    margin-top: 3px;
+    color: #8d8d8d;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-slider {
+    flex: 0 0 auto;
+    width: 42px;
+    height: 24px;
+    background: #3a3a3a;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-slider::before {
+    width: 18px;
+    height: 18px;
+    top: 3px;
+    left: 3px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:checked + .toggle-slider {
+    background: #3ecf8e;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:checked + .toggle-slider::before {
+    transform: translateX(18px);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group > label {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-hint {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group select,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group input:not([type="checkbox"]) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+}
+
+html.settings-embed .settings-divider {
+    display: none;
+}
+
+html.settings-embed .notification-card-heading {
+    padding: 0 2px 8px;
+    background: transparent;
+    border: 0;
+}
+
+html.settings-embed .notification-card-heading h3 {
+    margin: 0;
+    color: #8d8d8d;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+html.settings-embed .notification-card-icon {
+    display: none;
+}
+
+html.settings-embed .notification-option-grid {
+    padding: 0;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+html.settings-embed .notification-option-grid > .toggle-wrapper {
+    min-height: 68px;
+    padding: 14px 16px;
+    border: 0;
+    border-bottom: 1px solid #2a2a2a;
+    border-radius: 0;
+    background: transparent;
+}
+
+html.settings-embed .notification-option-grid > .toggle-wrapper:last-child {
+    border-bottom: 0;
+}
+
+html.settings-embed .notification-option-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+html.settings-embed .notification-option-copy strong {
+    color: #f3f3f3;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+html.settings-embed .notification-option-copy small {
+    color: #8d8d8d;
+    font-size: 12px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) select {
+    appearance: none;
+    flex: 0 0 auto;
+    min-width: 168px;
+    height: 36px;
+    margin-left: auto;
+    padding: 0 34px 0 12px;
+    border: 1px solid #343434;
+    border-radius: 10px;
+    background-color: #242424;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23bdbdbd' d='M1.4 0 6 4.6 10.6 0 12 1.4l-6 6-6-6z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    color: #f3f3f3;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-field-grid,
+html.settings-embed .settings-dashboard-section .dashboard-control-grid,
+html.settings-embed #notifications-section .notification-option-grid,
+html.settings-embed #notifications-section .notification-option-grid-3,
+html.settings-embed #notifications-section .notification-option-grid-4,
+html.settings-embed #notifications-section .notification-sound-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+html.settings-embed #notifications-section > .notification-settings-card {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+
+.appearance-header-actions,
+.settings-dashboard-actions,
+.appearance-subnav,
+#open-admin-panel-btn {
+    display: none;
+}
+
+.settings-nav-submenu {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 6px;
+}
+
+.settings-nav-submenu.is-open {
+    display: flex;
+}
+
+.settings-nav-subitem {
+    min-height: 34px;
+    margin-left: 28px;
+    padding: 6px 12px;
+    color: #bdbdbd;
+    font-size: 13px;
+}
+
+html.settings-embed #appearance-section {
+    max-width: none;
+}
+
+html.settings-embed #appearance-section .appearance-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+}
+
+html.settings-embed #appearance-section .appearance-preview-panel {
+    grid-column: 1 / -1;
+    position: static;
+}
+
+#appearance-section .appearance-control-card:not([data-preview-mode="theme"]),
+html.settings-embed #appearance-section .appearance-control-card:not([data-preview-mode="theme"]) {
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    box-shadow: none;
+}
+
+html.settings-embed #appearance-section .appearance-control-card:not([data-preview-mode="theme"]) > * {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+html.settings-embed .settings-dashboard-section > .settings-group {
+    height: auto;
+    overflow: visible;
+    background: transparent;
+    box-shadow: none;
+}
+
+html.settings-embed .settings-dashboard-section .dashboard-control-grid,
+html.settings-embed .dashboard-control-grid-3,
+html.settings-embed .dashboard-control-grid-4 {
+    display: flex !important;
+    flex-direction: column;
+    gap: 0 !important;
+    height: auto;
+    overflow: visible;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .form-group .range-input {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .form-group input[type="range"] {
+    position: static;
+    grid-column: auto;
+    grid-row: auto;
+    width: 100%;
+    margin: 0;
+}
+
+html.settings-embed .notification-dnd-card > .dnd-schedule {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-top: 0;
+    border-radius: 0 0 14px 14px;
+}
+
+html.settings-embed .dnd-schedule .form-group {
+    display: flex !important;
+    grid-template-columns: none;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 64px;
+    margin: 0;
+    padding: 14px 16px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #2a2a2a;
+    border-radius: 0;
+}
+
+html.settings-embed .dnd-schedule .form-group:last-child {
+    border-bottom: 0;
+}
+
+html.settings-embed .dnd-schedule input[type="time"] {
+    width: 148px;
+    height: 36px;
+    grid-column: auto;
+    grid-row: auto;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid #343434;
+    border-radius: 10px;
+    background: #242424;
+    color: #f3f3f3;
+}
+
+.themed-select {
+    position: relative;
+    margin-left: auto;
+}
+
+.themed-select-native {
+    display: none;
+}
+
+.themed-select-button,
+#check-update-btn,
+#deactivate-account-btn,
+#delete-account-btn {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid #343434;
+    border-radius: 10px;
+    background: #242424;
+    color: #f3f3f3;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.themed-select-button {
+    min-width: 168px;
+    text-align: left;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23bdbdbd' d='M1.4 0 6 4.6 10.6 0 12 1.4l-6 6-6-6z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 32px;
+}
+
+.themed-select-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    min-width: 180px;
+    padding: 6px;
+    border: 1px solid #343434;
+    border-radius: 12px;
+    background: #1b1b1b;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+
+.themed-select-option {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #f3f3f3;
+    text-align: left;
+    cursor: pointer;
+}
+
+.themed-select-option:hover,
+.themed-select-option.active {
+    background: #24352e;
+}
+
+#deactivate-account-btn,
+#delete-account-btn {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-content: center;
+    width: fit-content;
+    margin: 12px 16px;
+    background: #ed4245;
+    border-color: transparent;
+    color: #fff;
+    font-weight: 650;
+}
+
+#check-update-btn {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    margin: 12px 16px;
+    background: #2f9e74;
+    border-color: transparent;
+    color: #fff;
+    font-weight: 650;
+}
+
+html.settings-embed #notifications-section.settings-section > .notification-dnd-card.settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 22px 0 0;
+    padding: 0;
+    overflow: hidden;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-radius: 14px;
+    box-shadow: none;
+}
+
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-card-heading,
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-dnd-toggle.toggle-wrapper,
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .dnd-schedule {
+    margin: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-card-heading {
+    padding: 14px 16px;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-dnd-toggle.toggle-wrapper {
+    min-height: 68px;
+    padding: 12px 16px 14px;
+}
+
+html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .dnd-schedule:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0;
+    border-top: 1px solid #2a2a2a;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden),
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden),
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden),
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden) {
+    margin: 0;
+    border: 0;
+    border-bottom: 1px solid #2a2a2a;
+    border-left: 1px solid #2a2a2a;
+    border-right: 1px solid #2a2a2a;
+    border-radius: 0;
+    background: #1b1b1b;
+    box-shadow: none;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3,
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3,
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3,
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 {
+    display: block;
+    order: 0;
+    margin: 0;
+    padding: 16px 16px 0;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    color: #f3f3f3;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3::before,
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3::before,
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3::before,
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3::before {
+    content: none;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-card-description,
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-description,
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .form-hint,
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-card-description,
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-description,
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .form-hint,
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-card-description,
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-description,
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .form-hint,
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-card-description,
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .settings-description,
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + .form-hint {
+    margin: 0;
+    padding: 4px 16px 14px;
+    border-top: 0;
+    border-radius: 0;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))) {
+    border-bottom: 1px solid #2a2a2a;
+    border-radius: 0 0 14px 14px;
+}
+
+html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
+html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))) {
+    border-radius: 0 0 14px 14px;
+}
+
+html.settings-embed #notifications-section.settings-section:not(#profile-section) > .notification-settings-card.settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0 0 22px;
+    padding: 0;
+    overflow: hidden;
+    background: #1b1b1b;
+    border: 1px solid #2a2a2a;
+    border-radius: 14px;
+    box-shadow: none;
+}
+
+html.settings-embed #notifications-section.settings-section:not(#profile-section) > .notification-settings-card.settings-group > .notification-card-heading {
+    display: block;
+    margin: 0;
+    padding: 16px 16px 14px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid #2a2a2a;
+    border-radius: 0;
+}
+
+html.settings-embed #notifications-section .notification-card-heading h3 {
+    display: block;
+    margin: 0 0 4px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: #f3f3f3;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+html.settings-embed #notifications-section .notification-card-heading h3::before {
+    content: none;
+}
+
+html.settings-embed #notifications-section .notification-card-heading p {
+    margin: 0;
+    color: #8d8d8d;
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.4;
+    text-transform: none;
+}
+
+html.settings-embed #notifications-section .notification-option-grid,
+html.settings-embed #notifications-section .notification-sound-grid {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+html.settings-embed #appearance-section .appearance-control-card {
+    display: none !important;
+}
+
+html.settings-embed #appearance-section .appearance-control-card.is-active {
+    display: flex !important;
+    flex-direction: column;
+    gap: 12px;
+    height: auto;
+    overflow: visible;
+    margin: 0 0 12px;
+    padding: 16px;
+}
+
+html.settings-embed #appearance-section .appearance-control-card.is-active .form-group,
+html.settings-embed #appearance-section .appearance-control-card.is-active .toggle-wrapper {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    grid-template-columns: none;
 }

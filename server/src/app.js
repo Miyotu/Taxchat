@@ -50,9 +50,9 @@ app.use(helmet({
             connectSrc: ["'self'", "https:", "wss:", "ws:", 'https://cloudflareinsights.com'],
             fontSrc: ["'self'", "data:", "https:"],
             mediaSrc: ["'self'", 'blob:', 'https:'],
-            frameSrc: ['https://hcaptcha.com', 'https://*.hcaptcha.com'],
+            frameSrc: ["'self'", 'https://hcaptcha.com', 'https://*.hcaptcha.com'],
             objectSrc: ["'none'"],
-            frameAncestors: ["'none'"]
+            frameAncestors: ["'self'"]
         }
     } : false,
     hsts: enforceHttps ? {
@@ -131,6 +131,7 @@ const codeStaticOptions = {
 
 app.use('/web', express.static(webPath, codeStaticOptions));
 app.use('/assets', express.static(path.join(clientPath, 'assets'), staticOptions));
+app.get('/assets/icons/logo.png', (req, res) => res.redirect(301, '/assets/images/logo.png'));
 app.use('/css', express.static(path.join(clientPath, 'src/css'), codeStaticOptions));
 app.use('/js', express.static(path.join(clientPath, 'src/js'), codeStaticOptions));
 

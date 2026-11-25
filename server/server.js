@@ -13,7 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 loadSecrets();
 const app = require('./src/app');
 const { initSocket } = require('./src/socket');
-const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit } = require('./src/models');
+const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit, CommunityServer, ServerMember, ServerChannel, ServerMessage } = require('./src/models');
 const { seedDefaultAchievements } = require('./src/utils/achievements');
 const { assertMessageEncryptionReady } = require('./src/utils/messageEncryption');
 
@@ -45,6 +45,10 @@ async function startServer() {
             await UserAchievement.sync();
             await EmailChangeRequest.sync();
             await MessageEdit.sync();
+            await CommunityServer.sync();
+            await ServerMember.sync();
+            await ServerChannel.sync();
+            await ServerMessage.sync();
             const queryInterface = sequelize.getQueryInterface();
             const conversationColumns = await queryInterface.describeTable('conversations');
             const userColumns = await queryInterface.describeTable('users');

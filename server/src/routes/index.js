@@ -8,6 +8,7 @@ const groupRoutes = require('./groups');
 const premiumRoutes = require('./premium');
 const callRoutes = require('./calls');
 const adminRoutes = require('./admin');
+const serverRoutes = require('./servers');
 
 // API Routes
 router.use('/auth', authRoutes);
@@ -17,6 +18,7 @@ router.use('/groups', groupRoutes);
 router.use('/premium', premiumRoutes);
 router.use('/calls', callRoutes);
 router.use('/admin', adminRoutes);
+router.use('/servers', serverRoutes);
 
 // API Info
 router.get('/', (req, res) => {

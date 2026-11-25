@@ -1,10 +1,10 @@
 /* Light Theme */
 :root {
     /* Primary Colors */
-    --color-primary: #7c3aed;
-    --color-primary-hover: #6d28d9;
-    --color-primary-light: rgba(124, 58, 237, 0.1);
-    --color-primary-dark: #5b21b6;
+    --color-primary: #1f8a62;
+    --color-primary-hover: #187352;
+    --color-primary-light: rgba(31, 138, 98, 0.12);
+    --color-primary-dark: #146246;
 
     /* Background Colors */
     --color-bg-primary: #ffffff;
@@ -22,7 +22,7 @@
     /* Border Colors */
     --color-border: #dee2e6;
     --color-border-light: #e9ecef;
-    --color-border-focus: #7c3aed;
+    --color-border-focus: #1f8a62;
 
     /* Status Colors */
     --color-success: #22c55e;
@@ -31,7 +31,7 @@
     --color-info: #3b82f6;
 
     /* Message Colors */
-    --color-msg-sent: #7c3aed;
+    --color-msg-sent: #1f8a62;
     --color-msg-received: #e9ecef;
     --color-msg-sent-text: #ffffff;
     --color-msg-received-text: #1a1a2e;

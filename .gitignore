@@ -20,6 +20,7 @@ SECURITY_AUDIT.md
 dist/
 build/
 out/
+/server/public/client/
 *.zip
 memory-bank/
 security/

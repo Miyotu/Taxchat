@@ -47,51 +47,35 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-function getEmojiCodepoints(emoji) {
-    return Array.from(String(emoji || ''), (symbol) => symbol.codePointAt(0).toString(16));
+function getEmojiAssetCode(emoji) {
+    const raw = String(emoji || '');
+    if (!raw) return '';
+    const normalized = raw.includes('\u200d') ? raw : raw.replace(/\uFE0F/g, '');
+    return Array.from(normalized, (symbol) => symbol.codePointAt(0).toString(16)).join('-');
 }
 
-function getEmojiAssetCode(emoji, preserveVariationSelectors = true) {
-    const codepoints = getEmojiCodepoints(emoji);
-    if (!codepoints.length) return '';
-
-    if (preserveVariationSelectors) {
-        return codepoints.join('-');
-    }
-
-    return codepoints
-        .filter((point, index, points) => {
-            if (point !== 'fe0f') return true;
-            return points[index - 1] === '200d' || points[index + 1] === '200d';
-        })
-        .join('-');
-}
-
-function getEmojiAssetUrl(emoji, preserveVariationSelectors = true) {
-    const assetCode = getEmojiAssetCode(emoji, preserveVariationSelectors);
+function getEmojiAssetUrl(emoji) {
+    const assetCode = getEmojiAssetCode(emoji);
     return assetCode ? `${TWEMOJI_ASSET_BASE}/${assetCode}.svg` : '';
 }
 
 function renderUnicodeEmojiAsset(emoji, imageClassName) {
     const safeEmoji = escapeHtml(emoji);
-    const primaryAssetUrl = getEmojiAssetUrl(emoji, true);
-    const fallbackAssetUrl = getEmojiAssetUrl(emoji, false);
-    const hasAssetFallback = Boolean(fallbackAssetUrl && fallbackAssetUrl !== primaryAssetUrl);
+    const assetUrl = getEmojiAssetUrl(emoji);
 
-    if (!primaryAssetUrl) {
+    if (!assetUrl) {
         return `<span class="emoji-fallback-text" aria-hidden="true">${safeEmoji}</span>`;
     }
 
     return `
         <img
-            src="${primaryAssetUrl}"
+            src="${assetUrl}"
             alt=""
             class="${imageClassName}"
             draggable="false"
             loading="lazy"
             aria-hidden="true"
-            ${hasAssetFallback ? `data-fallback-src="${fallbackAssetUrl}"` : ''}
-            onerror="const fallbackSrc=this.dataset.fallbackSrc; if (fallbackSrc && this.src !== fallbackSrc) { this.src=fallbackSrc; delete this.dataset.fallbackSrc; return; } this.hidden=true; if (this.nextElementSibling) this.nextElementSibling.hidden=false;"
+            onerror="this.hidden=true; if (this.nextElementSibling) this.nextElementSibling.hidden=false;"
         >
         <span class="emoji-fallback-text" hidden aria-hidden="true">${safeEmoji}</span>
     `;

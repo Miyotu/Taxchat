@@ -378,7 +378,7 @@ async function setTheme(themeName, options = {}) {
     // Update CSS link - check for both id variants
     let themeLink = document.getElementById('theme-css') || document.getElementById('theme-style');
     if (themeLink) {
-        themeLink.href = `../css/themes/${themeName}.css?v=20260726.7`;
+        themeLink.href = `../css/themes/${themeName}.css?v=20261017.5`;
     }
 
     // Save to both stores for consistency
@@ -944,5 +944,7 @@ window.themeManager = {
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initTheme);
 } else {
-    initTheme();
+    window.__aethroThemeReady = initTheme().catch((error) => {
+        console.error('Theme init failed:', error);
+    });
 }

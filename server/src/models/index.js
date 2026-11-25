@@ -46,6 +46,10 @@ const MediaFlag = require('./MediaFlag');
 const Achievement = require('./Achievement');
 const UserAchievement = require('./UserAchievement');
 const EmailChangeRequest = require('./EmailChangeRequest');
+const CommunityServer = require('./CommunityServer');
+const ServerChannel = require('./ServerChannel');
+const ServerMember = require('./ServerMember');
+const ServerMessage = require('./ServerMessage');
 
 // Define associations
 // User associations
@@ -213,6 +217,17 @@ VoiceState.belongsTo(VoiceChannel, { foreignKey: 'channel_id' });
 User.hasOne(VoiceState, { foreignKey: 'user_id' }); // Bir kullanıcı sadece bir kanalda olabilir
 VoiceState.belongsTo(User, { foreignKey: 'user_id' });
 
+CommunityServer.hasMany(ServerChannel, { foreignKey: 'server_id' });
+ServerChannel.belongsTo(CommunityServer, { foreignKey: 'server_id' });
+CommunityServer.hasMany(ServerMember, { foreignKey: 'server_id' });
+ServerMember.belongsTo(CommunityServer, { foreignKey: 'server_id' });
+ServerMember.belongsTo(User, { foreignKey: 'user_id' });
+User.hasMany(ServerMember, { foreignKey: 'user_id' });
+ServerChannel.hasMany(ServerMessage, { foreignKey: 'channel_id' });
+ServerMessage.belongsTo(ServerChannel, { foreignKey: 'channel_id' });
+ServerMessage.belongsTo(User, { foreignKey: 'user_id' });
+User.hasMany(ServerMessage, { foreignKey: 'user_id' });
+
 User.hasMany(UserReport, { foreignKey: 'reporter_id', as: 'ReportsMade' });
 User.hasMany(UserReport, { foreignKey: 'target_user_id', as: 'ReportsReceived' });
 UserReport.belongsTo(User, { foreignKey: 'reporter_id', as: 'Reporter' });
@@ -283,5 +298,9 @@ module.exports = {
     MediaFlag,
     Achievement,
     UserAchievement,
-    EmailChangeRequest
+    EmailChangeRequest,
+    CommunityServer,
+    ServerChannel,
+    ServerMember,
+    ServerMessage
 };

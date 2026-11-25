@@ -3,11 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://api.giphy.com https://*.giphy.com https://ka-f.fontawesome.com https://kit.fontawesome.com https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.socket.io https://kit.fontawesome.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://ka-f.fontawesome.com; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:* https://*.giphy.com https://*.tenor.com https://giphy.com https://cdn.jsdelivr.net; media-src 'self' blob: https://api.aethrowire.com http://localhost:*; font-src 'self' data: https://ka-f.fontawesome.com https://use.fontawesome.com https://kit.fontawesome.com;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://api.giphy.com https://*.giphy.com https://ka-f.fontawesome.com https://kit.fontawesome.com https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.socket.io https://kit.fontawesome.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://ka-f.fontawesome.com; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:* https://*.giphy.com https://*.tenor.com https://giphy.com https://cdn.jsdelivr.net; media-src 'self' blob: https://api.aethrowire.com http://localhost:*; font-src 'self' data: https://ka-f.fontawesome.com https://use.fontawesome.com https://kit.fontawesome.com; frame-src 'self';">
     <title>AethroWire</title>
     <style>
-        html.web-session-pending { background: #080808; }
-        html.web-session-pending body { visibility: hidden !important; }
+        html.web-session-pending { background: #111111; }
     </style>
     <script>
         (function guardWebAppBeforePaint() {
@@ -19,13 +18,17 @@
             if (!hasSession) window.location.replace('/login');
         })();
     </script>
-    <link rel="stylesheet" href="../css/themes/dark.css?v=20260726.5" id="theme-style">
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20261017.5" id="theme-style">
     <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
-    <link rel="stylesheet" href="../css/main.css?v=20260726.5">
-    <link rel="stylesheet" href="../css/chat.css?v=20260726.5">
-    <link rel="stylesheet" href="../css/components.css?v=20260727.4">
+    <link rel="stylesheet" href="../css/main.css?v=20261017.1">
+    <link rel="stylesheet" href="../css/chat.css?v=20261018.13">
+    <link rel="stylesheet" href="../css/components.css?v=20261018.10">
 </head>
 <body>
+    <div class="app-boot" id="app-boot" role="status" aria-live="polite" aria-label="AethroWire yükleniyor">
+        <img src="../../assets/images/logo.png" alt="">
+        <span class="app-boot-spinner" aria-hidden="true"></span>
+    </div>
     <!-- Custom Title Bar -->
     <div class="title-bar">
         <div class="title-bar-drag">
@@ -53,44 +56,83 @@
 
     <!-- Main App Container -->
     <div class="app-container">
+        <nav class="app-rail" aria-label="Ana menü">
+            <div class="rail-avatar-wrap" id="user-profile">
+                <div class="avatar avatar-md" id="status-dropdown-trigger">
+                    <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="user-avatar" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22%232d2d44%22/><circle cx=%2250%22 cy=%2235%22 r=%2218%22 fill=%22%234a4a6a%22/><ellipse cx=%2250%22 cy=%2280%22 rx=%2230%22 ry=%2225%22 fill=%22%234a4a6a%22/></svg>'">
+                    <span class="status-indicator online" id="user-status-indicator"></span>
+                </div>
+                <div class="status-dropdown hidden" id="status-dropdown">
+                    <div class="status-option" data-status="online">
+                        <span class="status-indicator online"></span>
+                        <span>Çevrimiçi</span>
+                    </div>
+                    <div class="status-option" data-status="away">
+                        <span class="status-indicator away"></span>
+                        <span>Uzakta</span>
+                    </div>
+                    <div class="status-option" data-status="busy">
+                        <span class="status-indicator busy"></span>
+                        <span>Rahatsız Etmeyin</span>
+                    </div>
+                    <div class="status-option" data-status="offline">
+                        <span class="status-indicator offline"></span>
+                        <span>Görünmez</span>
+                    </div>
+                </div>
+            </div>
+            <button class="rail-btn active" id="rail-chats" type="button" title="Sohbetler">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+            </button>
+            <button class="rail-btn" id="rail-friends" type="button" title="Arkadaşlar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+            </button>
+            <button class="rail-btn" id="rail-add-person" type="button" title="Kişi ekle">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="8.5" cy="7" r="4"/>
+                    <line x1="20" y1="8" x2="20" y2="14"/>
+                    <line x1="23" y1="11" x2="17" y2="11"/>
+                </svg>
+            </button>
+            <button class="rail-btn" id="rail-servers" type="button" title="Sunucular">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>
+                </svg>
+            </button>
+            <button class="rail-btn" id="rail-groups" type="button" title="Gruplar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+            </button>
+            <div class="rail-spacer"></div>
+            <button class="rail-btn hidden" id="rail-admin" type="button" title="Admin paneli">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 3l8 4v5c0 5-3.5 9.5-8 10-4.5-.5-8-5-8-10V7l8-4z"/>
+                </svg>
+            </button>
+            <button class="rail-btn" id="settings-btn" type="button" title="Ayarlar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+            </button>
+        </nav>
         <!-- Sidebar -->
         <aside class="sidebar" id="chat-sidebar">
-            <!-- User Profile -->
             <div class="sidebar-header">
-                <div class="user-profile" id="user-profile">
-                    <div class="avatar avatar-md" id="status-dropdown-trigger" style="cursor: pointer;">
-                        <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="user-avatar" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22%232d2d44%22/><circle cx=%2250%22 cy=%2235%22 r=%2218%22 fill=%22%234a4a6a%22/><ellipse cx=%2250%22 cy=%2280%22 rx=%2230%22 ry=%2225%22 fill=%22%234a4a6a%22/></svg>'">
-                        <span class="status-indicator online" id="user-status-indicator"></span>
-                    </div>
-                    <div class="user-info">
-                        <span class="user-name" id="user-name">Kullanıcı</span>
-                        <span class="user-status" id="user-status-text" style="cursor: pointer;">Çevrimiçi</span>
-                    </div>
-                    <!-- Status Dropdown -->
-                    <div class="status-dropdown hidden" id="status-dropdown">
-                        <div class="status-option" data-status="online">
-                            <span class="status-indicator online"></span>
-                            <span>Çevrimiçi</span>
-                        </div>
-                        <div class="status-option" data-status="away">
-                            <span class="status-indicator away"></span>
-                            <span>Uzakta</span>
-                        </div>
-                        <div class="status-option" data-status="busy">
-                            <span class="status-indicator busy"></span>
-                            <span>Rahatsız Etmeyin</span>
-                        </div>
-                        <div class="status-option" data-status="offline">
-                            <span class="status-indicator offline"></span>
-                            <span>Görünmez</span>
-                        </div>
-                    </div>
-                    <button class="btn btn-icon" id="settings-btn" title="Ayarlar">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="12" cy="12" r="3"/>
-                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                        </svg>
-                    </button>
+                <h2 class="sidebar-heading" id="sidebar-heading">Sohbetler</h2>
+                <div class="user-info sidebar-user-meta">
+                    <span class="user-name" id="user-name">Kullanıcı</span>
+                    <span class="user-status" id="user-status-text">Çevrimiçi</span>
                 </div>
             </div>
 
@@ -215,6 +257,29 @@
                         <button class="btn btn-sm btn-primary" id="find-friends-btn">Arkadaş Bul</button>
                     </div>
                 </div>
+                <div class="server-panel hidden" id="server-panel">
+                    <div id="server-home">
+                        <button class="server-create-btn" id="create-server-btn" type="button">Sunucu oluştur</button>
+                        <form class="server-inline-form hidden" id="create-server-form">
+                            <input id="create-server-name" type="text" maxlength="100" placeholder="Sunucu adı" required>
+                            <button class="btn btn-sm btn-primary" type="submit">Oluştur</button>
+                        </form>
+                        <div class="server-list" id="server-list"></div>
+                    </div>
+                    <div class="server-channels hidden" id="server-channels">
+                        <button class="server-back-btn" id="server-back-btn" type="button">Sunucular</button>
+                        <div class="server-channel-head">
+                            <span id="server-channel-title">Sunucu</span>
+                            <button class="server-add-channel" id="create-channel-btn" type="button" title="Metin kanalı oluştur">+</button>
+                        </div>
+                        <form class="server-inline-form hidden" id="create-channel-form">
+                            <input id="create-channel-name" type="text" maxlength="100" placeholder="Kanal adı" required>
+                            <button class="btn btn-sm btn-primary" type="submit">Ekle</button>
+                        </form>
+                        <div class="server-channel-label">Metin kanalları</div>
+                        <div class="server-channel-list" id="server-channel-list"></div>
+                    </div>
+                </div>
             </div>
         </aside>
 
@@ -234,7 +299,7 @@
             <div class="chat-empty" id="chat-empty">
                 <div class="chat-empty-content">
                     <div class="chat-empty-brand" aria-label="AethroWire">
-                        <img class="chat-empty-logo-primary" src="../../assets/icons/logo.png" alt="AethroWire logosu">
+                        <img class="chat-empty-logo-primary" src="../../assets/images/logo.png" alt="AethroWire logosu">
                     </div>
                     <h2>AethroWire'a Hoş Geldiniz</h2>
                     <p>Başlamak için bir sohbet seçin veya yeni bir sohbet başlatın</p>
@@ -435,46 +500,68 @@
                         </button>
                     </div>
                     
-                    <div class="chat-input-actions">
-                        <button class="btn btn-icon" id="attachment-menu-btn" title="Ekle">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <line x1="12" y1="5" x2="12" y2="19"/>
-                                <line x1="5" y1="12" x2="19" y2="12"/>
-                            </svg>
-                        </button>
-                        <button class="btn btn-icon" id="expression-btn" title="İfadeler">
-                            <i class="fa-solid fa-face-laugh-beam"></i>
-                        </button>
-                        <button class="btn btn-icon" id="voice-note-btn" title="Sesli Mesaj">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <rect x="9" y="2" width="6" height="11" rx="3"/>
-                                <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
-                                <line x1="12" y1="19" x2="12" y2="22"/>
-                                <line x1="8" y1="22" x2="16" y2="22"/>
-                            </svg>
-                        </button>
-                    </div>
                     <div class="chat-input-wrapper">
                         <div class="voice-note-status hidden" id="voice-note-status">
                             <span class="voice-note-dot"></span>
                             <span class="voice-note-label">Ses kaydı alınıyor</span>
                             <strong id="voice-note-time">00:00</strong>
                         </div>
-                        <textarea class="chat-input" id="message-input" placeholder="Mesaj yazın..." rows="1"></textarea>
+                        <div class="chat-input-shell">
+                            <div class="chat-input-actions">
+                                <button class="btn btn-icon" id="attachment-menu-btn" title="Ekle" type="button">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <line x1="12" y1="5" x2="12" y2="19"/>
+                                        <line x1="5" y1="12" x2="19" y2="12"/>
+                                    </svg>
+                                </button>
+                                <button class="btn btn-icon" id="expression-btn" title="İfadeler" type="button">
+                                    <i class="fa-solid fa-face-laugh-beam"></i>
+                                </button>
+                                <button class="btn btn-icon" id="voice-note-btn" title="Sesli Mesaj" type="button">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <rect x="9" y="2" width="6" height="11" rx="3"/>
+                                        <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
+                                        <line x1="12" y1="19" x2="12" y2="22"/>
+                                        <line x1="8" y1="22" x2="16" y2="22"/>
+                                    </svg>
+                                </button>
+                            </div>
+                            <textarea class="chat-input" id="message-input" placeholder="Mesaj yazın..." rows="1"></textarea>
+                        </div>
                     </div>
-                    <button class="btn btn-primary btn-send" id="send-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="22" y1="2" x2="11" y2="13"/>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                        </svg>
-                    </button>
+                    <button class="btn btn-primary btn-send" id="send-btn" type="button" hidden aria-hidden="true"></button>
                 </footer>
 
                 <!-- File Upload Input (Hidden) -->
                 <input type="file" id="file-input" class="hidden" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar">
                 <input type="file" id="chat-wallpaper-input" class="hidden" accept="image/*">
             </div>
+            <section class="server-stage hidden" id="server-stage">
+                <div class="server-stage-empty" id="server-stage-empty">
+                    <h2>Bir sunucu seç</h2>
+                    <p>Soldan sunucu oluştur veya mevcut bir metin kanalını aç.</p>
+                </div>
+                <div class="server-stage-chat hidden" id="server-stage-chat">
+                    <header class="server-stage-header">
+                        <span>#</span>
+                        <h3 id="server-stage-title">genel</h3>
+                    </header>
+                    <div class="server-messages" id="server-messages"></div>
+                    <form class="server-composer" id="server-composer">
+                        <input id="server-message-input" type="text" maxlength="2000" placeholder="Mesaj yazın" autocomplete="off">
+                    </form>
+                </div>
+            </section>
         </main>
+
+        <aside class="server-members hidden" id="server-members">
+            <div class="server-members-header">Üyeler</div>
+            <div class="server-member-list" id="server-member-list"></div>
+            <form class="server-member-form" id="server-member-form">
+                <input id="server-member-username" type="text" maxlength="50" placeholder="Kullanıcı adı" autocomplete="off">
+                <button class="btn btn-sm btn-primary" type="submit">Ekle</button>
+            </form>
+        </aside>
 
         <div
             class="panel-resizer hidden"
@@ -1439,15 +1526,28 @@
         </ul>
     </div>
 
+    <div class="settings-modal-backdrop hidden" id="settings-modal">
+        <div class="settings-modal-window" role="dialog" aria-modal="true" aria-label="Ayarlar">
+            <button class="settings-modal-close" id="settings-modal-close" type="button" aria-label="Kapat">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+            <iframe id="settings-frame" title="Ayarlar"></iframe>
+        </div>
+    </div>
+
     <!-- Scripts -->
     <script src="../js/web-bridge.js?v=20260725.3"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script src="../js/theme.js?v=20260729.2"></script>
+    <script src="../js/theme.js?v=20261018.9"></script>
     <script src="../js/socket.js?v=20260807.1"></script>
-    <script src="../js/components/emoji-picker.js"></script>
+    <script src="../js/components/emoji-picker.js?v=20261018.13"></script>
     <script src="../js/components/gif-picker.js"></script>
     <script src="../js/components/sticker-picker.js"></script>
     <script src="../js/voice.js?v=20260725.3"></script>
-    <script src="../js/chat.js?v=20260727.4"></script>
+    <script src="../js/chat.js?v=20261018.13"></script>
+    <script src="../js/servers.js?v=20261018.13"></script>
 </body>
 </html>

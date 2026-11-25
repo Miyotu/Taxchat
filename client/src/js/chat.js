@@ -522,7 +522,22 @@ async function init() {
         console.log('Chat initialized successfully');
     } catch (error) {
         console.error('Init error:', error);
+    } finally {
+        finishAppBoot();
     }
+}
+
+function finishAppBoot() {
+    const themeReady = window.__aethroThemeReady || Promise.resolve();
+    const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
+    Promise.race([themeReady.catch(() => {}), timeout]).finally(() => {
+        try {
+            applyPanelWidths();
+        } catch (_error) {
+            // The splash still closes if the saved panel width cannot be restored.
+        }
+        document.documentElement.classList.add('app-ready');
+    });
 }
 
 // Initialize emoji, gif, sticker pickers
@@ -3017,9 +3032,40 @@ function setupEventListeners() {
         confirmExternalLink();
     });
 
-    // Settings button
     document.getElementById('settings-btn')?.addEventListener('click', () => {
-        window.electronAPI.navigate('settings');
+        openSettingsModal();
+    });
+
+    document.getElementById('settings-modal-close')?.addEventListener('click', closeSettingsModal);
+    document.getElementById('settings-modal')?.addEventListener('click', (event) => {
+        if (event.target?.id === 'settings-modal') closeSettingsModal();
+    });
+    window.addEventListener('message', async (event) => {
+        if (event.data?.type === 'aethro-settings-close') closeSettingsModal();
+        if (event.data?.type === 'aethro-theme' && window.themeManager?.setTheme) {
+            window.themeManager.setTheme(event.data.theme);
+        }
+        if (event.data?.type === 'aethro-admin') {
+            document.getElementById('rail-admin')?.classList.toggle('hidden', !event.data.visible);
+        }
+        if (event.data?.type === 'aethro-session-request') {
+            const frame = document.getElementById('settings-frame');
+            const user = await window.electronAPI?.store?.get('user');
+            const token = await window.electronAPI?.store?.get('token');
+            frame?.contentWindow?.postMessage({ type: 'aethro-session', user, token }, '*');
+        }
+    });
+
+    document.getElementById('rail-add-person')?.addEventListener('click', () => {
+        openNewChatModal('add-friend');
+    });
+    document.getElementById('rail-groups')?.addEventListener('click', () => {
+        switchTab('groups');
+    });
+    document.getElementById('rail-chats')?.addEventListener('click', () => switchTab('chats'));
+    document.getElementById('rail-friends')?.addEventListener('click', () => switchTab('friends'));
+    document.getElementById('rail-admin')?.addEventListener('click', () => {
+        window.electronAPI?.navigate('admin');
     });
 
     document.getElementById('user-name')?.addEventListener('click', (event) => {
@@ -3723,16 +3769,53 @@ function switchTab(tab) {
     document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === tab);
     });
+    document.getElementById('rail-chats')?.classList.toggle('active', tab === 'chats');
+    document.getElementById('rail-friends')?.classList.toggle('active', tab === 'friends');
+    document.getElementById('rail-groups')?.classList.toggle('active', tab === 'groups');
+    document.getElementById('rail-servers')?.classList.toggle('active', tab === 'servers');
+    const sidebarHeading = document.getElementById('sidebar-heading');
+    if (sidebarHeading) {
+        sidebarHeading.textContent = tab === 'friends' ? 'Arkadaşlar' : tab === 'groups' ? 'Gruplar' : tab === 'servers' ? 'Sunucular' : 'Sohbetler';
+    }
 
+    const serverMode = tab === 'servers';
     document.getElementById('chat-list')?.classList.toggle('hidden', tab !== 'chats');
     document.getElementById('group-list')?.classList.toggle('hidden', tab !== 'groups');
     document.getElementById('friends-list')?.classList.toggle('hidden', tab !== 'friends');
+    document.getElementById('server-panel')?.classList.toggle('hidden', !serverMode);
+    document.querySelector('.sidebar-search')?.classList.toggle('hidden', serverMode);
+    document.getElementById('server-stage')?.classList.toggle('hidden', !serverMode);
+    document.getElementById('server-members')?.classList.toggle('hidden', !serverMode);
+    if (serverMode) {
+        document.getElementById('chat-empty')?.classList.add('hidden');
+        document.getElementById('chat-active')?.classList.add('hidden');
+        window.loadCommunityServers?.();
+    } else {
+        document.getElementById('chat-empty')?.classList.toggle('hidden', !!currentConversation);
+        document.getElementById('chat-active')?.classList.toggle('hidden', !currentConversation);
+    }
     
     // Load friends and requests when switching to friends tab
     if (tab === 'friends') {
         loadFriends();
         loadFriendRequests();
     }
+}
+
+function settingsFrameUrl() {
+    if (window.location.protocol === 'file:') return 'settings.html?embed=1';
+    return '/settings?embed=1';
+}
+
+function openSettingsModal() {
+    const modal = document.getElementById('settings-modal');
+    const frame = document.getElementById('settings-frame');
+    if (frame && !frame.getAttribute('src')) frame.src = settingsFrameUrl();
+    modal?.classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+    document.getElementById('settings-modal')?.classList.add('hidden');
 }
 
 function openModal(modalId) {
@@ -9065,6 +9148,7 @@ async function checkAdminStatus() {
         if (data.success) {
             isAdmin = data.isAdmin;
             adminCommands = data.commands || [];
+            document.getElementById('rail-admin')?.classList.toggle('hidden', !isAdmin);
             console.log('Admin status:', isAdmin, 'Commands:', adminCommands.length);
         }
     } catch (error) {

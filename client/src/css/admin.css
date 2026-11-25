@@ -3,7 +3,6 @@
    - Sade, düz (flat), profesyonel. Ağır gradient/glow/blur yok.
    - Tüm renkler tema token'larından (dark.css / light.css) beslenir,
      böylece koyu ve açık tema otomatik desteklenir.
-   Eski tasarım: admin.legacy.css (ve git geçmişi).
    ========================================================================== */
 
 :root {

@@ -5,10 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' https://cdn.socket.io https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:*;">
     <title>AethroWire - Ayarlar</title>
-    <link rel="stylesheet" href="../css/themes/dark.css?v=20260726.7" id="theme-style">
-    <link rel="stylesheet" href="../css/main.css?v=20260726.7">
-    <link rel="stylesheet" href="../css/components.css?v=20260727.4">
-    <link rel="stylesheet" href="../css/settings.css?v=20260729.5">
+    <script>
+        if (location.search.indexOf('embed=1') !== -1) {
+            document.documentElement.classList.add('settings-embed');
+        }
+    </script>
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20261017.5" id="theme-style">
+    <link rel="stylesheet" href="../css/main.css?v=20261017.1">
+    <link rel="stylesheet" href="../css/components.css?v=20261018.10">
+    <link rel="stylesheet" href="../css/settings.css?v=20261018.12">
 </head>
 <body>
     <!-- Custom Title Bar -->
@@ -75,6 +80,13 @@
                     </svg>
                     <span>Görünüm</span>
                 </button>
+                <div class="settings-nav-submenu" id="appearance-nav-submenu">
+                    <button class="settings-nav-item settings-nav-subitem" type="button" data-section="appearance" data-appearance-tab="theme">Tema</button>
+                    <button class="settings-nav-item settings-nav-subitem" type="button" data-section="appearance" data-appearance-tab="messages">Mesajlar</button>
+                    <button class="settings-nav-item settings-nav-subitem" type="button" data-section="appearance" data-appearance-tab="layout">Yerleşim</button>
+                    <button class="settings-nav-item settings-nav-subitem" type="button" data-section="appearance" data-appearance-tab="accessibility">Erişilebilirlik</button>
+                    <button class="settings-nav-item settings-nav-subitem" type="button" data-section="appearance" data-appearance-tab="advanced">Gelişmiş</button>
+                </div>
                 <button class="settings-nav-item" data-section="notifications">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -1650,8 +1662,8 @@
 
     <script src="../js/web-bridge.js"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script src="../js/theme.js?v=20260729.3"></script>
+    <script src="../js/theme.js?v=20261017.5"></script>
     <script src="../js/socket.js?v=20260807.1"></script>
-    <script src="../js/settings.js?v=20260729.5"></script>
+    <script src="../js/settings.js?v=20261018.11"></script>
 </body>
 </html>

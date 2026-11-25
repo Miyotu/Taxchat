@@ -64,6 +64,7 @@ function createWindow() {
             nodeIntegration: false,
             contextIsolation: true,
             preload: path.join(__dirname, 'src/preload.js'),
+            nodeIntegrationInSubFrames: true,
             webSecurity: false // Allow external API connections
         },
         backgroundColor: '#1a1a2e',

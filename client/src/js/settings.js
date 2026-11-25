@@ -464,7 +464,17 @@ async function init() {
         captureSettingsDashboardDefaults();
         
         currentUser = await window.electronAPI.store.get('user');
+        if (!currentUser && settingsEmbedded) {
+            currentUser = await waitForEmbeddedSession();
+        }
         if (!currentUser) {
+            if (settingsEmbedded) {
+                const overlay = document.getElementById('settings-loading-overlay');
+                if (overlay) {
+                    overlay.innerHTML = '<p>Ayarlar açılamadı. Sayfayı yenileyip tekrar deneyin.</p>';
+                }
+                return;
+            }
             window.electronAPI.navigate('login');
             return;
         }
@@ -1200,9 +1210,9 @@ function renderProfileShowcase() {
             </button>
             <div class="profile-showcase-body">
                 <div class="profile-showcase-head">
+                    <div class="profile-showcase-avatar-wrap">
                     <button type="button" class="avatar avatar-xl profile-showcase-avatar-upload" data-profile-upload="avatar">
                         <img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(displayName)}">
-                        <span class="profile-showcase-status" title="Çevrimiçi"></span>
                         <span class="profile-showcase-avatar-overlay">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
                                 <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
@@ -1210,6 +1220,8 @@ function renderProfileShowcase() {
                             </svg>
                         </span>
                     </button>
+                    <span class="profile-showcase-status" title="Çevrimiçi"></span>
+                    </div>
                     <div class="profile-showcase-meta">
                         <h3>${escapeHtml(displayName)}</h3>
                         <p>@${escapeHtml(currentUser?.username || '')}</p>
@@ -1479,7 +1491,7 @@ function updateBioCounter() {
 function initTheme() {
     const themeLink = document.getElementById('theme-style');
     if (themeLink && currentSettings.theme) {
-        themeLink.href = `../css/themes/${currentSettings.theme}.css?v=20260726.7`;
+        themeLink.href = `../css/themes/${currentSettings.theme}.css?v=20261017.1`;
     }
 }
 
@@ -2063,11 +2075,19 @@ function setupEventListeners() {
     });
 
     document.getElementById('close-btn')?.addEventListener('click', () => {
+        if (settingsEmbedded) {
+            notifySettingsParent({ type: 'aethro-settings-close' });
+            return;
+        }
         window.electronAPI.window.close();
     });
 
     // Back button
     document.getElementById('back-btn')?.addEventListener('click', () => {
+        if (settingsEmbedded) {
+            notifySettingsParent({ type: 'aethro-settings-close' });
+            return;
+        }
         window.electronAPI.navigate('main');
     });
 
@@ -2078,9 +2098,12 @@ function setupEventListeners() {
     // Navigation items
     document.querySelectorAll('.settings-nav-item').forEach(item => {
         item.addEventListener('click', () => {
-            const section = item.dataset.section;
-            navigateToSection(section);
+            navigateToSection(item.dataset.section, item.dataset.appearanceTab);
         });
+    });
+    document.querySelectorAll('select').forEach((select) => {
+        if (select.closest('[data-preview-mode="theme"]')) return;
+        mountThemedSelect(select);
     });
 
     // ===== PROFILE SECTION =====
@@ -2754,13 +2777,61 @@ function setupEventListeners() {
 }
 
 // Navigate to section
-function navigateToSection(sectionId) {
-    currentSection = sectionId;
-
-    // Update nav active state
-    document.querySelectorAll('.settings-nav-item').forEach(item => {
-        item.classList.toggle('active', item.dataset.section === sectionId);
+function mountThemedSelect(select) {
+    if (!(select instanceof HTMLSelectElement) || select.dataset.themed === '1') return;
+    select.dataset.themed = '1';
+    select.classList.add('themed-select-native');
+    const wrap = document.createElement('div');
+    wrap.className = 'themed-select';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'themed-select-button';
+    const menu = document.createElement('div');
+    menu.className = 'themed-select-menu hidden';
+    const render = () => {
+        button.textContent = select.options[select.selectedIndex]?.textContent || '';
+        menu.replaceChildren();
+        Array.from(select.options).forEach((option) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'themed-select-option';
+            item.textContent = option.textContent;
+            item.classList.toggle('active', option.value === select.value);
+            item.addEventListener('click', (event) => {
+                event.stopPropagation();
+                select.value = option.value;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+                menu.classList.add('hidden');
+                render();
+            });
+            menu.appendChild(item);
+        });
+    };
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const willOpen = menu.classList.contains('hidden');
+        document.querySelectorAll('.themed-select-menu').forEach((openMenu) => openMenu.classList.add('hidden'));
+        menu.classList.toggle('hidden', !willOpen);
     });
+    document.addEventListener('click', () => menu.classList.add('hidden'));
+    select.addEventListener('change', render);
+    select.after(wrap);
+    wrap.append(button, menu);
+    render();
+}
+
+function navigateToSection(sectionId, appearanceTab) {
+    currentSection = sectionId;
+    const nextAppearanceTab = appearanceTab || (sectionId === 'appearance' ? activeAppearanceTab : '');
+
+    document.querySelectorAll('.settings-nav-item').forEach(item => {
+        if (item.dataset.appearanceTab) {
+            item.classList.toggle('active', sectionId === 'appearance' && item.dataset.appearanceTab === nextAppearanceTab);
+            return;
+        }
+        item.classList.toggle('active', item.dataset.section === sectionId && sectionId !== 'appearance');
+    });
+    document.getElementById('appearance-nav-submenu')?.classList.toggle('is-open', sectionId === 'appearance');
 
     // Hide all sections, show target
     document.querySelectorAll('.settings-section').forEach(section => {
@@ -2787,7 +2858,7 @@ function navigateToSection(sectionId) {
         loadPremiumSubscription();
     }
     if (sectionId === 'appearance') {
-        activateAppearanceTab(activeAppearanceTab, { updatePreview: false });
+        activateAppearanceTab(nextAppearanceTab, { updatePreview: false });
         renderAppearancePreview(activeAppearancePreviewMode);
     }
 }
@@ -3269,6 +3340,37 @@ async function handlePasswordChange(e) {
 }
 
 // Set theme
+const settingsEmbedded = new URLSearchParams(window.location.search).has('embed');
+
+function notifySettingsParent(message) {
+    if (window.parent && window.parent !== window) {
+        window.parent.postMessage(message, '*');
+    }
+}
+
+function waitForEmbeddedSession() {
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = async (data) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('message', onMessage);
+            clearTimeout(timer);
+            if (data?.user) {
+                await window.electronAPI?.store?.set('user', data.user);
+                if (data.token) await window.electronAPI?.store?.set('token', data.token);
+            }
+            resolve(data?.user || null);
+        };
+        const onMessage = (event) => {
+            if (event.data?.type === 'aethro-session') finish(event.data);
+        };
+        const timer = setTimeout(() => finish(null), 2000);
+        window.addEventListener('message', onMessage);
+        notifySettingsParent({ type: 'aethro-session-request' });
+    });
+}
+
 function setTheme(theme) {
     currentSettings.theme = theme;
 
@@ -3278,7 +3380,7 @@ function setTheme(theme) {
         // Update CSS link
         const themeLink = document.getElementById('theme-style');
         if (themeLink) {
-            themeLink.href = `../css/themes/${theme}.css?v=20260726.7`;
+            themeLink.href = `../css/themes/${theme}.css?v=20261017.1`;
         }
     }
 
@@ -3288,6 +3390,7 @@ function setTheme(theme) {
     });
 
     saveSetting('theme', theme);
+    notifySettingsParent({ type: 'aethro-theme', theme });
 }
 
 // Save setting to local store and backend
@@ -3985,11 +4088,9 @@ async function loadAdminStatus() {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         const data = await response.json();
-        if (data.success && (data.isAdmin || data.isStaff)) {
-            container.classList.remove('hidden');
-        } else {
-            container.classList.add('hidden');
-        }
+        const isAdmin = Boolean(data.success && (data.isAdmin || data.isStaff));
+        container.classList.toggle('hidden', !isAdmin);
+        notifySettingsParent({ type: 'aethro-admin', visible: isAdmin });
     } catch (error) {
         console.error('Load admin status error:', error);
         container.classList.add('hidden');

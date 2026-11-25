@@ -263,9 +263,9 @@ cd server
 npm run web:sync
 ```
 
-Bu komut gerekli sayfaları ve statik dosyaları `server/public/client` altına, mevcut Windows kurulum paketini ise `server/public/downloads` altına yerleştirir. Bundan sonra `server` klasörü yanında ayrı bir `client` klasörü olmadan çalışabilir.
+Bu komut gerekli sayfaları ve statik dosyaları `server/public/client` altına, mevcut Windows kurulum paketini ise `server/public/downloads` altına yerleştirir. Üretilen web paketi Git'e eklenmez. Bu komutu, `client` klasöründe dağıtmak istediğiniz sürüm varken çalıştırın ve ardından `server` klasörünü üretilen dosyalarla birlikte dağıtın.
 
-Sunucu öncelikle gömülü `server/public/client` paketini kullanır. Gerekirse özel bir konum `WEB_CLIENT_PATH`, indirme paketlerinin konumu ise `DOWNLOADS_PATH` ortam değişkeniyle belirtilebilir.
+Sunucu varsa gömülü `server/public/client` paketini, aksi halde yanındaki `client` klasörünü kullanır. Gerekirse özel bir konum `WEB_CLIENT_PATH`, indirme paketlerinin konumu ise `DOWNLOADS_PATH` ortam değişkeniyle belirtilebilir.
 
 ## 📝 Lisans
 
