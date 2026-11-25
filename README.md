@@ -267,6 +267,12 @@ Bu komut gerekli sayfaları ve statik dosyaları `server/public/client` altına,
 
 Sunucu varsa gömülü `server/public/client` paketini, aksi halde yanındaki `client` klasörünü kullanır. Gerekirse özel bir konum `WEB_CLIENT_PATH`, indirme paketlerinin konumu ise `DOWNLOADS_PATH` ortam değişkeniyle belirtilebilir.
 
+### Windows otomatik güncellemeleri
+
+Windows sürümü için `client` klasöründe `npm run build:win -- --x64 --publish never` komutunu çalıştırın. `client/dist` içindeki kurulum dosyasını ve eşleşen `.blockmap` dosyasını canlı sunucunun `server/updates` klasörüne koyun. Kurulum dosyasının adı, `latest.yml` içindeki `files[0].url` ile eşleşmelidir. En son `latest.yml` dosyasını yükleyin.
+
+Paketli istemci güncellemeleri `https://api.aethrowire.com/updates/latest.yml` adresinden kontrol eder. Eski GitHub adresine bağlı kurulumlar yeni kurulum dosyasıyla bir kez elle güncellenmelidir.
+
 ## 📝 Lisans
 
 Bu proje MIT lisansı altında lisanslanmıştır. Daha fazla bilgi için [LICENSE](LICENSE) dosyasına bakın.

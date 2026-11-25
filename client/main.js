@@ -321,12 +321,6 @@ function setupAutoUpdater() {
     // Güncellemeleri arka planda indir, indirince sessiz kur.
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = false;
-    
-    // Channel'ı latest olarak ayarla (alpha.yml yerine latest.yml kullan)
-    autoUpdater.channel = 'latest';
-    
-    // GitHub Releases'dan güncelleme al (package.json'daki publish ayarını kullanır)
-    // package.json: "publish": { "provider": "github", "owner": "Taxperia", "repo": "AethroWire" }
 
     // Güncelleme kontrolü
     autoUpdater.on('checking-for-update', () => {

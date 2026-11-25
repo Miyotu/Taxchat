@@ -1,6 +1,6 @@
 {
   "name": "taxchat-client",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "description": "AethroWire - Profesyonel Sohbet Uygulaması",
   "main": "main.js",
   "author": "Miyotu Team",
@@ -12,7 +12,6 @@
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
-    "publish": "electron-builder --publish always",
     "security:audit": "npm audit --audit-level=high",
     "security:sast": "npx semgrep --config=auto",
     "security:dast": "echo \"DAST is server-side; run against your API\"",
@@ -45,9 +44,9 @@
       "package.json"
     ],
     "publish": {
-      "provider": "github",
-      "owner": "Taxperia",
-      "repo": "AethroWire"
+      "provider": "generic",
+      "url": "https://api.aethrowire.com/updates/",
+      "channel": "latest"
     },
     "win": {
       "target": "nsis",
