@@ -14,9 +14,10 @@ module.exports = (io, socket) => {
         if (channelId) socket.leave(`server-channel:${channelId}`);
     });
 
-    socket.on('server:message', async ({ channelId, content } = {}, ack) => {
+    socket.on('server:message', async (payload = {}, ack) => {
         try {
-            const result = await saveChannelMessage(socket.userId, channelId, content);
+            const { channelId, content } = payload || {};
+            const result = await saveChannelMessage(socket.userId, channelId, content, payload || {});
             if (result.error) {
                 if (typeof ack === 'function') ack({ success: false, message: result.error });
                 return;

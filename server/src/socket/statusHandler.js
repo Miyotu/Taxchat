@@ -1,4 +1,4 @@
-const { User, ConversationMember, Conversation, UserSettings } = require('../models');
+const { User, ConversationMember, Conversation, UserSettings, ServerMember } = require('../models');
 const { Op } = require('sequelize');
 const callHandler = require('./callHandler');
 
@@ -188,6 +188,16 @@ async function broadcastStatusChange(io, userId, status, customStatus = null) {
             }
         });
 
+        // Members of the community servers this user is in see the change too.
+        const serverRows = await ServerMember.findAll({ where: { user_id: userId }, attributes: ['server_id'] });
+        if (serverRows.length) {
+            const coMembers = await ServerMember.findAll({
+                where: { server_id: serverRows.map((row) => row.server_id), user_id: { [Op.ne]: userId } },
+                attributes: ['user_id']
+            });
+            coMembers.forEach((row) => notifyUserIds.add(row.user_id));
+        }
+
         // Broadcast to each user
         notifyUserIds.forEach(notifyUserId => {
             io.to(`user:${notifyUserId}`).emit('status:changed', {
@@ -204,4 +214,4 @@ async function broadcastStatusChange(io, userId, status, customStatus = null) {
 
 // Export online users for other modules
 module.exports.getOnlineUsers = () => onlineUsers;
-module.exports.isUserOnline = (userId) => onlineUsers.has(userId);
+module.exports.isUserOnline = (userId) => onlineUsers.has(userId) || onlineUsers.has(Number(userId)) || onlineUsers.has(String(userId));

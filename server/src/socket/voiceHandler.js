@@ -1,5 +1,6 @@
 // Voice Channel Handler - Discord-style voice rooms
 const { VoiceChannel, VoiceState, User, Conversation, ConversationMember } = require('../models');
+const { isServerVoiceId } = require('./serverVoiceHandler');
 
 // Aktif ses kanallarındaki kullanıcıları takip et
 const voiceRooms = new Map(); // channelId -> Set<userId>
@@ -45,7 +46,8 @@ module.exports = (io, socket) => {
     // Ses kanalına katıl
     socket.on('voice:join', async (data) => {
         try {
-            let { channelId, conversationId } = data;
+            let { channelId, conversationId } = data || {};
+            if (isServerVoiceId(channelId)) return; // community-server voice: serverVoiceHandler.js
             if (!conversationId && channelId) {
                 const existingChannel = await VoiceChannel.findByPk(channelId);
                 if (existingChannel) {
@@ -203,7 +205,7 @@ module.exports = (io, socket) => {
     // Ses kanalından ayrıl
     socket.on('voice:leave', async (data) => {
         try {
-            const { channelId } = data;
+            const { channelId } = data || {};
             
             // Voice state'i sil
             const voiceState = await VoiceState.findOne({
@@ -466,6 +468,7 @@ module.exports = (io, socket) => {
     socket.on('voice:get-participants', async (data) => {
         try {
             let { conversationId, channelId } = data || {};
+            if (isServerVoiceId(channelId)) return;
             if (!conversationId && channelId) {
                 const existingChannel = await VoiceChannel.findByPk(channelId);
                 if (existingChannel) {

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://api.giphy.com https://*.giphy.com https://ka-f.fontawesome.com https://kit.fontawesome.com https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.socket.io https://kit.fontawesome.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://ka-f.fontawesome.com; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:* https://*.giphy.com https://*.tenor.com https://giphy.com https://cdn.jsdelivr.net; media-src 'self' blob: https://api.aethrowire.com http://localhost:*; font-src 'self' data: https://ka-f.fontawesome.com https://use.fontawesome.com https://kit.fontawesome.com; frame-src 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nominatim.openstreetmap.org https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://api.giphy.com https://*.giphy.com https://ka-f.fontawesome.com https://kit.fontawesome.com https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.socket.io https://kit.fontawesome.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://ka-f.fontawesome.com; img-src 'self' data: blob: https://server.arcgisonline.com https://api.aethrowire.com https://*.aethrowire.com http://localhost:* https://*.giphy.com https://*.tenor.com https://giphy.com https://cdn.jsdelivr.net; media-src 'self' blob: https://api.aethrowire.com http://localhost:*; font-src 'self' data: https://ka-f.fontawesome.com https://use.fontawesome.com https://kit.fontawesome.com; frame-src 'self';">
     <title>AethroWire</title>
     <style>
         html.web-session-pending { background: #111111; }
@@ -18,11 +18,13 @@
             if (!hasSession) window.location.replace('/login');
         })();
     </script>
-    <link rel="stylesheet" href="../css/themes/dark.css?v=20261017.5" id="theme-style">
+    <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.17" id="theme-style">
     <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
-    <link rel="stylesheet" href="../css/main.css?v=20261017.1">
-    <link rel="stylesheet" href="../css/chat.css?v=20261018.13">
-    <link rel="stylesheet" href="../css/components.css?v=20261018.10">
+    <link rel="stylesheet" href="../css/main.css?v=20261206.17">
+    <link rel="stylesheet" href="../css/chat.css?v=20261206.17">
+    <link rel="stylesheet" href="../css/components.css?v=20261206.17">
+    <link rel="stylesheet" href="../css/picker.css?v=20261206.17">
+    <link rel="stylesheet" href="../css/modal.css?v=20261206.17">
 </head>
 <body>
     <div class="app-boot" id="app-boot" role="status" aria-live="polite" aria-label="AethroWire yükleniyor">
@@ -92,6 +94,7 @@
                     <circle cx="12" cy="7" r="4"/>
                 </svg>
             </button>
+            <!-- Kişi ekle (kaldırıldı: Arkadaşlar sekmesindeki + aynı işi yapıyor)
             <button class="rail-btn" id="rail-add-person" type="button" title="Kişi ekle">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -100,6 +103,7 @@
                     <line x1="23" y1="11" x2="17" y2="11"/>
                 </svg>
             </button>
+            -->
             <button class="rail-btn" id="rail-servers" type="button" title="Sunucular">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>
@@ -258,26 +262,79 @@
                     </div>
                 </div>
                 <div class="server-panel hidden" id="server-panel">
-                    <div id="server-home">
-                        <button class="server-create-btn" id="create-server-btn" type="button">Sunucu oluştur</button>
-                        <form class="server-inline-form hidden" id="create-server-form">
-                            <input id="create-server-name" type="text" maxlength="100" placeholder="Sunucu adı" required>
-                            <button class="btn btn-sm btn-primary" type="submit">Oluştur</button>
-                        </form>
-                        <div class="server-list" id="server-list"></div>
-                    </div>
-                    <div class="server-channels hidden" id="server-channels">
-                        <button class="server-back-btn" id="server-back-btn" type="button">Sunucular</button>
-                        <div class="server-channel-head">
-                            <span id="server-channel-title">Sunucu</span>
-                            <button class="server-add-channel" id="create-channel-btn" type="button" title="Metin kanalı oluştur">+</button>
+                    <nav class="srv-rail" aria-label="Sunucular">
+                        <div class="srv-rail-list" id="server-list"></div>
+                        <div class="srv-rail-sep" aria-hidden="true"></div>
+                        <button class="srv-rail-btn srv-rail-add" id="create-server-btn" type="button" title="Sunucu oluştur" aria-label="Sunucu oluştur">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+                        </button>
+                    </nav>
+                    <div class="srv-column">
+                        <div class="srv-column-empty" id="server-home">
+                            <strong>Sunucuların</strong>
+                            <p>Soldan bir sunucu seç ya da <b>+</b> ile yeni bir sunucu oluştur.</p>
                         </div>
-                        <form class="server-inline-form hidden" id="create-channel-form">
-                            <input id="create-channel-name" type="text" maxlength="100" placeholder="Kanal adı" required>
-                            <button class="btn btn-sm btn-primary" type="submit">Ekle</button>
-                        </form>
-                        <div class="server-channel-label">Metin kanalları</div>
-                        <div class="server-channel-list" id="server-channel-list"></div>
+                        <div class="srv-channels hidden" id="server-channels">
+                            <div class="srv-name-wrap">
+                                <button class="srv-name-btn" id="server-name-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+                                    <span id="server-channel-title">Sunucu</span>
+                                    <svg class="srv-name-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                                    <svg class="srv-name-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                                </button>
+                                <div class="srv-menu hidden" id="server-menu" role="menu">
+                                    <button class="srv-menu-item is-accent" type="button" role="menuitem" data-server-action="invite">
+                                        <span>İnsanları davet et</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+                                    </button>
+                                    <button class="srv-menu-item" type="button" role="menuitem" data-server-action="settings" data-perm="settings">
+                                        <span>Sunucu ayarları</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                                    </button>
+                                    <button class="srv-menu-item" type="button" role="menuitem" data-server-action="create-channel" data-perm="manageChannels">
+                                        <span>Kanal oluştur</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
+                                    </button>
+                                    <button class="srv-menu-item" type="button" role="menuitem" data-server-action="create-category" data-perm="manageChannels">
+                                        <span>Kategori oluştur</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4M10 13h4"/></svg>
+                                    </button>
+                                    <button class="srv-menu-item" type="button" role="menuitem" data-server-action="info">
+                                        <span>Sunucu bilgisi</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                                    </button>
+                                    <div class="srv-menu-sep"></div>
+                                    <button class="srv-menu-item" type="button" role="menuitem" data-server-action="copy-id">
+                                        <span>Sunucu kimliğini kopyala</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    </button>
+                                    <div class="srv-menu-sep"></div>
+                                    <button class="srv-menu-item is-danger" type="button" role="menuitem" data-server-action="leave" data-member-only>
+                                        <span>Sunucudan ayrıl</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+                                    </button>
+                                    <button class="srv-menu-item is-danger" type="button" role="menuitem" data-server-action="delete" data-owner-only>
+                                        <span>Sunucuyu sil</span>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="srv-channel-scroll" id="server-channel-scroll"></div>
+                            <div class="srv-voice-bar hidden" id="srv-voice-bar">
+                                <div class="srv-voice-bar-info">
+                                    <strong>Ses bağlandı</strong>
+                                    <span id="srv-voice-bar-channel"></span>
+                                </div>
+                                <button class="srv-voice-bar-btn" id="srv-voice-bar-mic" type="button" title="Mikrofon" aria-label="Mikrofonu aç/kapat">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>
+                                </button>
+                                <button class="srv-voice-bar-btn" id="srv-voice-bar-deafen" type="button" title="Sağırlaştır" aria-label="Sağırlaştır">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>
+                                </button>
+                                <button class="srv-voice-bar-btn" id="srv-voice-bar-leave" type="button" title="Bağlantıyı kes" aria-label="Bağlantıyı kes">
+                                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a.996.996 0 0 1 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.68-1.36-2.66-1.85a.994.994 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -312,7 +369,7 @@
                 <header class="chat-header">
                     <div class="chat-header-info">
                         <div class="avatar avatar-md">
-                            <img src="" alt="Avatar" id="chat-avatar">
+                            <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="chat-avatar">
                             <span class="status-indicator" id="chat-status-indicator"></span>
                         </div>
                         <div class="chat-header-details">
@@ -355,13 +412,41 @@
                             <circle cx="11" cy="11" r="8"/>
                             <path d="m21 21-4.35-4.35"/>
                         </svg>
-                        <input type="text" id="message-search-input" placeholder="Mesajlarda ara...">
+                        <input type="text" id="message-search-input" placeholder="Mesajlarda ara..." autocomplete="off" spellcheck="false">
+                        <kbd class="msg-search-kbd">Ctrl K</kbd>
                         <button class="btn btn-icon btn-sm" id="close-message-search">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <line x1="18" y1="6" x2="6" y2="18"/>
                                 <line x1="6" y1="6" x2="18" y2="18"/>
                             </svg>
                         </button>
+                    </div>
+                    <div class="msg-search-home" id="msg-search-home">
+                        <div class="msg-search-section-title">Arama filtreleri</div>
+                        <button class="msg-search-filter" type="button" data-search-filter="kimden:">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            <span>Gönderen</span><small>Bir kişinin mesajları · kimden:</small>
+                        </button>
+                        <button class="msg-search-filter" type="button" data-search-filter="tarih:">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                            <span>Tarih</span><small>bugün, dün, hafta veya 05.12.2026</small>
+                        </button>
+                        <button class="msg-search-filter" type="button" data-search-filter="var:dosya">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                            <span>Ek dosya</span><small>Dosya, fotoğraf veya ses içerenler</small>
+                        </button>
+                        <button class="msg-search-filter" type="button" data-search-filter="var:bağlantı">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                            <span>Bağlantı</span><small>Link içeren mesajlar</small>
+                        </button>
+                        <button class="msg-search-filter" type="button" data-search-filter="sabit:evet">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76l3 3.24v2H6v-2z"/></svg>
+                            <span>Sabitlenenler</span><small>Sabitlenmiş mesajlar</small>
+                        </button>
+                        <div class="msg-search-recent hidden" id="msg-search-recent">
+                            <div class="msg-search-section-title">Son aramalar <button type="button" id="msg-search-clear-recent">Temizle</button></div>
+                            <div id="msg-search-recent-list"></div>
+                        </div>
                     </div>
                     <div class="message-search-results" id="message-search-results">
                         <!-- Arama sonuçları buraya gelecek -->
@@ -415,10 +500,19 @@
                     <div class="expression-picker hidden" id="expression-picker">
                         <div class="expression-picker-shell">
                             <div class="expression-picker-toolbar">
-                                <div class="expression-tab-list">
-                                    <button class="expression-tab active" data-expression-tab="emoji">Emoji</button>
-                                    <button class="expression-tab" data-expression-tab="sticker">Sticker</button>
-                                    <button class="expression-tab" data-expression-tab="gif">GIF</button>
+                                <div class="expression-tab-list" role="tablist" aria-label="İfade türü">
+                                    <button class="expression-tab" type="button" role="tab" data-expression-tab="gif">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10.5H7a1.5 1.5 0 0 0 0 3h1v-1.2M11 10v4M14 14v-4h2.5M14 12h2"/></svg>
+                                        <span>GIF</span>
+                                    </button>
+                                    <button class="expression-tab" type="button" role="tab" data-expression-tab="sticker">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3h-2.5z"/><path d="M13 21v-5a3 3 0 0 1 3-3h5"/></svg>
+                                        <span>Sticker</span>
+                                    </button>
+                                    <button class="expression-tab active" type="button" role="tab" data-expression-tab="emoji">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>
+                                        <span>Emoji</span>
+                                    </button>
                                 </div>
                                 <button class="btn btn-icon btn-sm expression-picker-close" id="expression-picker-close" title="Kapat">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -501,6 +595,21 @@
                     </div>
                     
                     <div class="chat-input-wrapper">
+                        <div class="voice-note-bar hidden" id="voice-note-bar" role="group" aria-label="Sesli mesaj kaydı">
+                            <span class="voice-note-bar-dot" aria-hidden="true"></span>
+                            <strong class="voice-note-bar-time" id="voice-note-bar-time">00:00</strong>
+                            <div class="voice-note-wave" id="voice-note-wave" aria-hidden="true"></div>
+                            <button class="voice-note-bar-btn" type="button" id="voice-note-pause" title="Duraklat" aria-label="Duraklat">
+                                <svg class="vn-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M10 9v6M14 9v6"/></svg>
+                                <svg class="vn-resume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg>
+                            </button>
+                            <button class="voice-note-bar-btn" type="button" id="voice-note-cancel" title="Kaydı sil" aria-label="Kaydı sil">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg>
+                            </button>
+                            <button class="voice-note-bar-send" type="button" id="voice-note-send" title="Gönder" aria-label="Sesli mesajı gönder">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+                            </button>
+                        </div>
                         <div class="voice-note-status hidden" id="voice-note-status">
                             <span class="voice-note-dot"></span>
                             <span class="voice-note-label">Ses kaydı alınıyor</span>
@@ -515,18 +624,18 @@
                                     </svg>
                                 </button>
                                 <button class="btn btn-icon" id="expression-btn" title="İfadeler" type="button">
-                                    <i class="fa-solid fa-face-laugh-beam"></i>
-                                </button>
-                                <button class="btn btn-icon" id="voice-note-btn" title="Sesli Mesaj" type="button">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <rect x="9" y="2" width="6" height="11" rx="3"/>
-                                        <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
-                                        <line x1="12" y1="19" x2="12" y2="22"/>
-                                        <line x1="8" y1="22" x2="16" y2="22"/>
-                                    </svg>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                                 </button>
                             </div>
                             <textarea class="chat-input" id="message-input" placeholder="Mesaj yazın..." rows="1"></textarea>
+                            <button class="btn btn-icon chat-input-mic" id="voice-note-btn" title="Sesli Mesaj" type="button">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <rect x="9" y="2" width="6" height="11" rx="3"/>
+                                    <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
+                                    <line x1="12" y1="19" x2="12" y2="22"/>
+                                    <line x1="8" y1="22" x2="16" y2="22"/>
+                                </svg>
+                            </button>
                         </div>
                     </div>
                     <button class="btn btn-primary btn-send" id="send-btn" type="button" hidden aria-hidden="true"></button>
@@ -538,29 +647,228 @@
             </div>
             <section class="server-stage hidden" id="server-stage">
                 <div class="server-stage-empty" id="server-stage-empty">
-                    <h2>Bir sunucu seç</h2>
-                    <p>Soldan sunucu oluştur veya mevcut bir metin kanalını aç.</p>
+                    <div class="server-stage-empty-icon" aria-hidden="true">#</div>
+                    <h2>Bir kanal seç</h2>
+                    <p>Soldaki listeden bir sunucu ve kanal seçerek sohbete katıl.</p>
                 </div>
                 <div class="server-stage-chat hidden" id="server-stage-chat">
-                    <header class="server-stage-header">
-                        <span>#</span>
-                        <h3 id="server-stage-title">genel</h3>
+                    <header class="chat-header srv-header">
+                        <div class="srv-header-title">
+                            <span class="srv-header-icon" id="server-stage-icon">#</span>
+                            <h3 id="server-stage-title">genel</h3>
+                            <span class="srv-header-sep" aria-hidden="true"></span>
+                            <span class="srv-header-server" id="server-stage-server"></span>
+                        </div>
+                        <div class="chat-header-actions">
+                            <button class="btn btn-icon" id="server-pins-btn" type="button" title="Sabitlenmiş mesajlar" aria-label="Sabitlenmiş mesajlar">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76l3 3.24v2H6v-2z"/></svg>
+                            </button>
+                            <button class="btn btn-icon" id="server-members-btn" type="button" title="Üye listesini göster/gizle" aria-label="Üye listesi">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </button>
+                            <button class="btn btn-icon" id="server-search-btn" type="button" title="Mesajlarda ara (Ctrl+K)" aria-label="Mesajlarda ara">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                            </button>
+                            <button class="btn btn-icon" id="server-info-btn" type="button" title="Sunucu bilgisi" aria-label="Sunucu bilgisi">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                            </button>
+                        </div>
+                        <div class="srv-popover hidden" id="server-pins-popover" role="dialog" aria-label="Sabitlenmiş mesajlar">
+                            <div class="srv-popover-head">Sabitlenmiş mesajlar</div>
+                            <div class="srv-popover-body" id="server-pins-list"></div>
+                        </div>
                     </header>
+                    <div class="message-search-panel srv-search-panel hidden" id="server-search-panel">
+                        <div class="message-search-input-wrapper">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                            <input type="text" id="server-search-input" placeholder="Sunucuda ara..." autocomplete="off" spellcheck="false">
+                            <kbd class="msg-search-kbd">Ctrl K</kbd>
+                            <button class="btn btn-icon btn-sm" id="server-search-close" type="button" aria-label="Aramayı kapat">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <div class="msg-search-home" id="server-search-home">
+                            <div class="msg-search-section-title">Arama filtreleri</div>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="kimden:">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                <span>Gönderen</span><small>Bir kişinin mesajları · kimden:</small>
+                            </button>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="kanal:">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>
+                                <span>Kanal</span><small>Belirli bir kanalda · kanal:</small>
+                            </button>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="tarih:">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                <span>Tarih</span><small>bugün, dün, hafta veya 05.12.2026</small>
+                            </button>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="var:dosya">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                                <span>Ek dosya</span><small>Dosya, fotoğraf veya ses içerenler</small>
+                            </button>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="var:bağlantı">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                                <span>Bağlantı</span><small>Link içeren mesajlar</small>
+                            </button>
+                            <button class="msg-search-filter" type="button" data-server-search-filter="sabit:evet">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76l3 3.24v2H6v-2z"/></svg>
+                                <span>Sabitlenenler</span><small>Sabitlenmiş mesajlar</small>
+                            </button>
+                            <div class="msg-search-recent hidden" id="server-search-recent">
+                                <div class="msg-search-section-title">Son aramalar <button type="button" id="server-search-clear-recent">Temizle</button></div>
+                                <div id="server-search-recent-list"></div>
+                            </div>
+                        </div>
+                        <div class="message-search-results" id="server-search-results"></div>
+                    </div>
                     <div class="server-messages" id="server-messages"></div>
-                    <form class="server-composer" id="server-composer">
-                        <input id="server-message-input" type="text" maxlength="2000" placeholder="Mesaj yazın" autocomplete="off">
-                    </form>
+                    <footer class="chat-input-area srv-input-area">
+                        <div class="expression-picker hidden" id="server-expression-picker">
+                            <div class="expression-picker-shell">
+                                <div class="expression-picker-toolbar">
+                                    <div class="expression-tab-list" role="tablist" aria-label="İfade türü">
+                                        <button class="expression-tab" type="button" role="tab" data-server-expression-tab="gif">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10.5H7a1.5 1.5 0 0 0 0 3h1v-1.2M11 10v4M14 14v-4h2.5M14 12h2"/></svg>
+                                            <span>GIF</span>
+                                        </button>
+                                        <button class="expression-tab" type="button" role="tab" data-server-expression-tab="sticker">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h7l8-8V6a3 3 0 0 0-3-3h-2.5z"/><path d="M13 21v-5a3 3 0 0 1 3-3h5"/></svg>
+                                            <span>Sticker</span>
+                                        </button>
+                                        <button class="expression-tab active" type="button" role="tab" data-server-expression-tab="emoji">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>
+                                            <span>Emoji</span>
+                                        </button>
+                                    </div>
+                                    <button class="btn btn-icon btn-sm expression-picker-close" id="server-expression-close" type="button" title="Kapat">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                </div>
+                                <div class="expression-picker-body">
+                                    <div class="expression-panel active" data-server-expression-panel="emoji">
+                                        <div id="server-emoji-picker"></div>
+                                    </div>
+                                    <div class="expression-panel hidden" data-server-expression-panel="sticker">
+                                        <div id="server-sticker-picker"></div>
+                                    </div>
+                                    <div class="expression-panel hidden" data-server-expression-panel="gif">
+                                        <div id="server-gif-picker"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="attachment-menu srv-attachment-menu hidden" id="server-attachment-menu">
+                            <button class="attachment-menu-item" type="button" data-server-attach="media">
+                                <span class="attachment-menu-icon"><i class="fa-solid fa-image"></i></span>
+                                <div class="attachment-menu-text"><span class="attachment-menu-title">Fotoğraf veya video</span><span class="attachment-menu-desc">Galeriden medya paylaş</span></div>
+                            </button>
+                            <button class="attachment-menu-item" type="button" data-server-attach="file">
+                                <span class="attachment-menu-icon"><i class="fa-solid fa-file"></i></span>
+                                <div class="attachment-menu-text"><span class="attachment-menu-title">Dosya yükle</span><span class="attachment-menu-desc">Belge, ses veya arşiv gönder</span></div>
+                            </button>
+                        </div>
+                        <input type="file" id="server-file-input" hidden>
+                        <input type="file" id="server-media-input" accept="image/*,video/*" hidden>
+                        <div class="reply-preview srv-reply-preview hidden" id="server-reply-preview">
+                            <div class="reply-preview-indicator">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+                                <span>Yanıtlanıyor</span>
+                            </div>
+                            <div class="reply-preview-content">
+                                <span class="reply-preview-sender" id="server-reply-sender"></span>
+                                <span class="reply-preview-text" id="server-reply-text"></span>
+                            </div>
+                            <button class="btn btn-icon btn-sm reply-preview-close" id="server-reply-cancel" type="button" aria-label="Yanıtı iptal et">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <div class="chat-input-wrapper">
+                            <div class="voice-note-bar hidden" id="server-voice-note-bar" role="group" aria-label="Sesli mesaj kaydı">
+                                <span class="voice-note-bar-dot" aria-hidden="true"></span>
+                                <strong class="voice-note-bar-time" id="server-voice-note-time">00:00</strong>
+                                <div class="voice-note-wave" id="server-voice-note-wave" aria-hidden="true"></div>
+                                <button class="voice-note-bar-btn" type="button" id="server-voice-note-pause" title="Duraklat" aria-label="Duraklat">
+                                    <svg class="vn-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M10 9v6M14 9v6"/></svg>
+                                    <svg class="vn-resume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg>
+                                </button>
+                                <button class="voice-note-bar-btn" type="button" id="server-voice-note-cancel" title="Kaydı sil" aria-label="Kaydı sil">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg>
+                                </button>
+                                <button class="voice-note-bar-send" type="button" id="server-voice-note-send" title="Gönder" aria-label="Sesli mesajı gönder">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+                                </button>
+                            </div>
+                            <form class="chat-input-shell srv-composer" id="server-composer">
+                                <div class="chat-input-actions">
+                                    <button class="btn btn-icon" id="server-attach-btn" title="Ekle" type="button">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                    </button>
+                                    <button class="btn btn-icon" id="server-emoji-btn" title="İfadeler" type="button">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+                                    </button>
+                                </div>
+                                <textarea class="chat-input" id="server-message-input" rows="1" maxlength="2000" placeholder="Mesaj gönder" autocomplete="off"></textarea>
+                                <button class="btn btn-icon chat-input-mic" id="server-voice-note-btn" title="Sesli mesaj" type="button">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+                                </button>
+                            </form>
+                        </div>
+                    </footer>
+                </div>
+                <div class="server-voice-stage hidden" id="server-voice-stage">
+                    <header class="chat-header srv-header">
+                        <div class="srv-header-title">
+                            <span class="srv-header-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+                            <h3 id="server-voice-title">Ses kanalı</h3>
+                            <span class="srv-header-sep" aria-hidden="true"></span>
+                            <span class="srv-header-server" id="server-voice-server"></span>
+                        </div>
+                    </header>
+                    <div class="vc-body">
+                        <div class="vc-lobby" id="vc-lobby">
+                            <div class="server-stage-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></div>
+                            <h2 id="vc-lobby-title">Ses kanalı</h2>
+                            <p id="vc-lobby-text">Şu an kanalda kimse yok.</p>
+                            <div class="vc-lobby-people" id="vc-lobby-people"></div>
+                            <button class="btn btn-primary vc-join-btn" id="vc-join-btn" type="button">Ses kanalına katıl</button>
+                        </div>
+                        <div class="vc-stage hidden" id="vc-stage">
+                            <div class="vc-focus hidden" id="vc-focus">
+                                <video autoplay playsinline muted></video>
+                                <div class="vc-focus-label" id="vc-focus-label"></div>
+                                <div class="vc-focus-actions">
+                                    <button type="button" id="vc-stop-share-btn" class="hidden" title="Yayını durdur" aria-label="Yayını durdur"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+                                    <button type="button" id="vc-fullscreen-btn" title="Tam ekran" aria-label="Tam ekran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+                                </div>
+                            </div>
+                            <div class="vc-grid" id="vc-grid"></div>
+                        </div>
+                    </div>
+                    <div class="vc-controls hidden" id="vc-controls">
+                        <button class="vc-ctrl" id="vc-mic-btn" type="button" title="Mikrofon"><svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg><svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 2 20 20"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5.1 2.1M19 10v1a7 7 0 0 1-.9 3.4M5 10v1a7 7 0 0 0 11.3 5.5M12 18v4"/></svg></button>
+                        <button class="vc-ctrl" id="vc-deafen-btn" type="button" title="Sağırlaştır"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg></button>
+                        <button class="vc-ctrl" id="vc-cam-btn" type="button" title="Kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m23 7-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
+                        <button class="vc-ctrl" id="vc-screen-btn" type="button" title="Ekran paylaş"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+                        <button class="vc-ctrl vc-leave" id="vc-leave-btn" type="button" title="Bağlantıyı kes"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a.996.996 0 0 1 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.68-1.36-2.66-1.85a.994.994 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>
+                    </div>
                 </div>
             </section>
         </main>
 
         <aside class="server-members hidden" id="server-members">
-            <div class="server-members-header">Üyeler</div>
+            <div class="server-members-header" id="server-members-header">Üyeler</div>
             <div class="server-member-list" id="server-member-list"></div>
-            <form class="server-member-form" id="server-member-form">
-                <input id="server-member-username" type="text" maxlength="50" placeholder="Kullanıcı adı" autocomplete="off">
-                <button class="btn btn-sm btn-primary" type="submit">Ekle</button>
-            </form>
+        </aside>
+
+        <div class="srv-menu srv-context-menu hidden" id="channel-context-menu" role="menu"></div>
+
+        <aside class="server-info-panel hidden" id="server-info-panel" aria-label="Sunucu bilgisi">
+            <div class="info-panel-header">
+                <h3>Sunucu Bilgisi</h3>
+                <button class="btn btn-icon" id="server-info-close" type="button" aria-label="Kapat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="server-info-body" id="server-info-body"></div>
         </aside>
 
         <div
@@ -576,7 +884,7 @@
         <!-- Info Panel (Right Sidebar) -->
         <aside class="info-panel hidden" id="info-panel">
             <div class="info-panel-header">
-                <h3>Sohbet Bilgisi</h3>
+                <h3>Sohbet bilgisi</h3>
                 <button class="btn btn-icon" id="close-info-btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="18" y1="6" x2="6" y2="18"/>
@@ -584,171 +892,124 @@
                     </svg>
                 </button>
             </div>
-            <div class="info-panel-content">
-                <!-- User/Group Info -->
-                <div class="info-section info-profile" id="info-profile">
-                    <div class="avatar avatar-xl">
-                        <img src="" alt="Avatar" id="info-avatar">
+            <div class="info-panel-content info-panel-v2">
+                <!-- Profile -->
+                <div class="info-profile-v2" id="info-profile">
+                    <div class="avatar avatar-lg info-avatar-wrap">
+                        <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="info-avatar">
                     </div>
-                    <h2 class="info-name" id="info-name">İsim</h2>
-                    <p class="info-status" id="info-status">Çevrimiçi</p>
-                </div>
-
-                <!-- Message Search Section -->
-                <div class="info-section">
-                    <div class="info-section-header">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="11" cy="11" r="8"/>
-                            <path d="m21 21-4.35-4.35"/>
-                        </svg>
-                        <span>Mesajlarda Ara</span>
-                    </div>
-                    <div class="info-search-wrapper">
-                        <input type="text" id="info-message-search" placeholder="Mesaj ara...">
-                        <button class="btn btn-icon btn-sm" id="info-search-btn">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                                <circle cx="11" cy="11" r="8"/>
-                                <path d="m21 21-4.35-4.35"/>
-                            </svg>
-                        </button>
-                    </div>
-                    <div class="info-search-results hidden" id="info-search-results">
-                        <!-- Arama sonuçları buraya gelecek -->
+                    <div class="info-profile-text">
+                        <h2 class="info-name" id="info-name">İsim</h2>
+                        <span class="info-username" id="info-username"></span>
+                        <span class="info-status" id="info-status">Çevrimiçi</span>
                     </div>
                 </div>
 
-                <!-- Media Section -->
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-media-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                            <circle cx="8.5" cy="8.5" r="1.5"/>
-                            <polyline points="21 15 16 10 5 21"/>
-                        </svg>
-                        <span>Medya</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-media-content">
-                        <div class="media-grid" id="info-media-grid">
-                            <!-- Medya dosyaları buraya gelecek -->
-                            <p class="empty-text">Henüz medya yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Files Section -->
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-files-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                        </svg>
-                        <span>Dosyalar</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-files-content">
-                        <div class="files-list" id="info-files-list">
-                            <!-- Dosyalar buraya gelecek -->
-                            <p class="empty-text">Henüz dosya yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Links Section -->
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-links-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                        </svg>
-                        <span>Bağlantılar</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-links-content">
-                        <div class="links-list" id="info-links-list">
-                            <!-- Bağlantılar buraya gelecek -->
-                            <p class="empty-text">Henüz bağlantı yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-dates-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="3" y="4" width="18" height="18" rx="2"/>
-                            <line x1="16" y1="2" x2="16" y2="6"/>
-                            <line x1="8" y1="2" x2="8" y2="6"/>
-                            <line x1="3" y1="10" x2="21" y2="10"/>
-                        </svg>
-                        <span>Takvim ve Hatırlatıcılar</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-dates-content">
-                        <div class="dates-list" id="info-dates-list">
-                            <p class="empty-text">Henüz takvim veya hatırlatıcı paylaşımı yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-pinned-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M6 3l12 12"/>
-                            <path d="M16 4l4 4-6 6-4-4 6-6z"/>
-                            <path d="M6 21l4-4"/>
-                        </svg>
-                        <span>Sabitlenenler</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-pinned-content">
-                        <div class="pinned-list" id="info-pinned-list">
-                            <p class="empty-text">Henüz sabitlenmiş mesaj yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="info-section">
-                    <div class="info-section-header collapsible" data-target="info-starred-content">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-                        </svg>
-                        <span>Yıldızlı Mesajlar</span>
-                        <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="6 9 12 15 18 9"/>
-                        </svg>
-                    </div>
-                    <div class="info-section-content" id="info-starred-content">
-                        <div class="starred-list" id="info-starred-list">
-                            <p class="empty-text">Henüz yıldızlı mesaj yok</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Actions Section -->
-                <div class="info-section info-actions">
-                    <button class="btn btn-secondary btn-block" id="block-user-btn">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="12" cy="12" r="10"/>
-                            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
-                        </svg>
-                        <span>Kullanıcıyı Engelle</span>
+                <div class="info-quick-actions">
+                    <button class="info-quick-btn" type="button" id="info-call-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        <span>Ara</span>
                     </button>
-                    <button class="btn btn-danger btn-block" id="delete-chat-btn">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="3 6 5 6 21 6"/>
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                        </svg>
-                        <span>Sohbeti Sil</span>
+                    <button class="info-quick-btn" type="button" id="info-video-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m23 7-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                        <span>Video</span>
+                    </button>
+                    <button class="info-quick-btn" type="button" id="info-mute-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        <span id="info-mute-label">Bildirim</span>
+                    </button>
+                    <button class="info-quick-btn" type="button" id="info-profile-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                        <span>Profil</span>
+                    </button>
+                </div>
+
+                <div class="info-media-preview hidden" id="info-media-preview">
+                    <div class="info-media-preview-head">
+                        <span>Paylaşılan medya</span>
+                        <span id="info-media-preview-count"></span>
+                    </div>
+                    <div class="info-media-preview-grid" id="info-media-preview-grid"></div>
+                </div>
+
+                <div class="info-group">
+                    <div class="info-group-title">Paylaşılan içerikler</div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-media-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m21 15-5-5L5 21"/></svg></span>
+                        <span class="info-row-label">Medya</span>
+                        <span class="info-row-count" id="info-count-media"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-media-content">
+                        <div class="media-grid" id="info-media-grid"><p class="empty-text">Henüz medya yok</p></div>
+                    </div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-files-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>
+                        <span class="info-row-label">Dosyalar</span>
+                        <span class="info-row-count" id="info-count-files"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-files-content">
+                        <div class="files-list" id="info-files-list"><p class="empty-text">Henüz dosya yok</p></div>
+                    </div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-links-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+                        <span class="info-row-label">Bağlantılar</span>
+                        <span class="info-row-count" id="info-count-links"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-links-content">
+                        <div class="links-list" id="info-links-list"><p class="empty-text">Henüz bağlantı yok</p></div>
+                    </div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-pinned-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76l3 3.24v2H6v-2z"/></svg></span>
+                        <span class="info-row-label">Sabitlenen mesajlar</span>
+                        <span class="info-row-count" id="info-count-pinned"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-pinned-content">
+                        <div class="pinned-list" id="info-pinned-list"><p class="empty-text">Henüz sabitlenmiş mesaj yok</p></div>
+                    </div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-starred-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg></span>
+                        <span class="info-row-label">Yıldızlı mesajlar</span>
+                        <span class="info-row-count" id="info-count-starred"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-starred-content">
+                        <div class="starred-list" id="info-starred-list"><p class="empty-text">Henüz yıldızlı mesaj yok</p></div>
+                    </div>
+                    <button class="info-row collapsible info-section-header" type="button" data-target="info-dates-content">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+                        <span class="info-row-label">Takvim ve hatırlatıcılar</span>
+                        <span class="info-row-count" id="info-count-dates"></span>
+                        <svg class="info-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="info-section-content info-row-content hidden" id="info-dates-content">
+                        <div class="dates-list" id="info-dates-list"><p class="empty-text">Henüz takvim veya hatırlatıcı paylaşımı yok</p></div>
+                    </div>
+                </div>
+
+                <div class="info-group info-actions-v2">
+                    <button class="info-row" type="button" id="info-search-row">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>
+                        <span class="info-row-label">Sohbette ara</span>
+                    </button>
+                    <button class="info-row" type="button" id="info-customize-row">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.96 6.01 17.46 2 12 2z"/></svg></span>
+                        <span class="info-row-label">Sohbeti özelleştir</span>
+                    </button>
+                    <button class="info-row" type="button" id="info-mute-row">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                        <span class="info-row-label" id="info-mute-row-label">Bildirimleri sessize al</span>
+                    </button>
+                    <button class="info-row info-row-danger" type="button" id="block-user-btn">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 14.14 14.14"/></svg></span>
+                        <span class="info-row-label">Kullanıcıyı engelle</span>
+                    </button>
+                    <button class="info-row info-row-danger" type="button" id="delete-chat-btn">
+                        <span class="info-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+                        <span class="info-row-label">Sohbeti sil</span>
                     </button>
                 </div>
             </div>
@@ -758,9 +1019,339 @@
     <!-- Modals Container -->
     <div class="modals" id="modals">
         <!-- New Chat Modal -->
+        <!-- App confirm dialog (replaces the native confirm box) -->
+        <div class="modal hidden" id="app-confirm-modal">
+            <div class="modal-backdrop" data-confirm-cancel></div>
+            <div class="modal-content app-confirm" role="alertdialog" aria-modal="true" aria-labelledby="app-confirm-title" aria-describedby="app-confirm-message">
+                <div class="app-confirm-body">
+                    <span class="app-confirm-icon" id="app-confirm-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg>
+                    </span>
+                    <h3 id="app-confirm-title">Emin misin?</h3>
+                    <p id="app-confirm-message"></p>
+                </div>
+                <div class="loc-foot app-confirm-foot">
+                    <button class="btn btn-ghost btn-sm" type="button" id="app-confirm-cancel" data-confirm-cancel>İptal</button>
+                    <button class="btn btn-danger btn-sm" type="button" id="app-confirm-ok">Sil</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Server invite -->
+        <div class="modal hidden" id="server-invite-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>İnsanları davet et</h3>
+                        <p id="server-invite-subtitle">Sunucuna arkadaşlarını ekle.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <form class="loc-body" id="server-invite-form" novalidate>
+                    <label class="sheet-label" for="server-invite-link">Sunucu bağlantısı</label>
+                    <div class="srv-invite-link-row">
+                        <input class="sheet-input" type="text" id="server-invite-link" readonly value="Bağlantı oluşturuluyor…">
+                        <button class="btn btn-primary btn-sm" id="server-invite-copy" type="button">Kopyala</button>
+                    </div>
+                    <p class="srv-invite-hint"><span id="server-invite-expiry">Bu bağlantının süresi dolmaz.</span> <button type="button" class="srv-link-btn" id="server-invite-regen">Yeni bağlantı oluştur</button></p>
+                    <div class="srv-invite-or"><span>veya kullanıcı adıyla ekle</span></div>
+                    <label class="sheet-label" for="server-invite-username">Kullanıcı adı</label>
+                    <input class="sheet-input" type="text" id="server-invite-username" maxlength="50" placeholder="@kullanıcıadı" autocomplete="off">
+                    <div class="form-error hidden" id="server-invite-error" role="alert"></div>
+                </form>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="server-invite-submit" type="button"><span>Ekle</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Server settings -->
+        <div class="modal hidden" id="server-settings-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content srv-settings-modal" role="dialog" aria-modal="true" aria-labelledby="server-settings-heading">
+                <nav class="srv-settings-nav" aria-label="Sunucu ayarları">
+                    <h4 id="server-settings-nav-title">Sunucu</h4>
+                    <button type="button" class="srv-settings-tab is-active" data-settings-tab="general" data-perm="manageServer">Genel bakış</button>
+                    <button type="button" class="srv-settings-tab" data-settings-tab="roles" data-perm="manageRoles">Roller</button>
+                    <button type="button" class="srv-settings-tab" data-settings-tab="members" data-perm="members">Üyeler</button>
+                    <button type="button" class="srv-settings-tab" data-settings-tab="emojis" data-perm="manageEmojis">Emojiler</button>
+                    <button type="button" class="srv-settings-tab" data-settings-tab="audit" data-perm="viewAuditLog">Denetim kaydı</button>
+                </nav>
+                <section class="srv-settings-main">
+                    <header class="srv-settings-head">
+                        <h3 id="server-settings-heading">Genel bakış</h3>
+                        <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </header>
+                    <div class="srv-settings-panel" data-settings-panel="general">
+                        <div class="srv-settings-icon-row">
+                            <label class="srv-settings-icon" for="server-settings-icon-input" title="Simgeyi değiştir">
+                                <span id="server-settings-icon-preview">MS</span>
+                                <span class="srv-settings-icon-badge">Değiştir</span>
+                            </label>
+                            <input type="file" id="server-settings-icon-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                            <div class="srv-settings-icon-text">
+                                <strong>Sunucu simgesi</strong>
+                                <small>En az 128×128 PNG, JPG, GIF veya WEBP. En fazla 8 MB.</small>
+                            </div>
+                        </div>
+                        <label class="sheet-label" for="server-settings-name">Sunucu adı</label>
+                        <input class="sheet-input" type="text" id="server-settings-name" maxlength="100">
+                        <div class="form-error hidden" id="server-settings-error" role="alert"></div>
+                        <div class="srv-settings-actions">
+                            <button class="btn btn-primary btn-sm" id="server-settings-save" type="button"><span>Değişiklikleri kaydet</span></button>
+                        </div>
+                    </div>
+                    <div class="srv-settings-panel hidden" data-settings-panel="roles">
+                        <div class="srv-roles-layout">
+                            <div class="srv-roles-list">
+                                <button class="btn btn-primary btn-sm srv-roles-create" id="server-role-create" type="button">+ Rol oluştur</button>
+                                <div id="server-role-list"></div>
+                            </div>
+                            <div class="srv-role-editor" id="server-role-editor">
+                                <p class="srv-settings-empty">Düzenlemek için bir rol seç veya yeni rol oluştur.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="srv-settings-panel hidden" data-settings-panel="members">
+                        <input class="sheet-input srv-settings-filter" type="search" id="server-settings-member-filter" placeholder="Üyelerde ara">
+                        <div class="srv-settings-members" id="server-settings-members"></div>
+                    </div>
+                    <div class="srv-settings-panel hidden" data-settings-panel="emojis">
+                        <div class="srv-emoji-upload">
+                            <label class="btn btn-primary btn-sm" for="server-emoji-file">Emoji yükle</label>
+                            <input type="file" id="server-emoji-file" accept="image/png,image/gif,image/webp,image/jpeg" hidden>
+                            <small>PNG, GIF veya WEBP · en fazla 512 KB · ad: a-z, 0-9, _ · en çok 50 emoji</small>
+                        </div>
+                        <div class="form-error hidden" id="server-emoji-error" role="alert"></div>
+                        <div class="srv-emoji-grid" id="server-emoji-list"></div>
+                    </div>
+                    <div class="srv-settings-panel hidden" data-settings-panel="audit">
+                        <div class="srv-audit-list" id="server-audit-list"></div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Report server message -->
+        <div class="modal hidden" id="server-report-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon is-danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4a1 1 0 0 1 1-1h12l-2 5 2 5H5"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Mesajı bildir</h3>
+                        <p id="server-report-subtitle">Moderasyon ekibine gönderilir.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div class="loc-body">
+                    <blockquote class="srv-report-quote" id="server-report-quote"></blockquote>
+                    <span class="sheet-label">Neden</span>
+                    <div class="srv-report-reasons" id="server-report-reasons">
+                        <label class="loc-chip"><input type="radio" name="server-report-reason" value="Spam" checked><span>Spam</span></label>
+                        <label class="loc-chip"><input type="radio" name="server-report-reason" value="Taciz veya zorbalık"><span>Taciz</span></label>
+                        <label class="loc-chip"><input type="radio" name="server-report-reason" value="Nefret söylemi"><span>Nefret söylemi</span></label>
+                        <label class="loc-chip"><input type="radio" name="server-report-reason" value="Uygunsuz içerik"><span>Uygunsuz içerik</span></label>
+                        <label class="loc-chip"><input type="radio" name="server-report-reason" value="Diğer"><span>Diğer</span></label>
+                    </div>
+                    <label class="sheet-label" for="server-report-details">Ek bilgi (isteğe bağlı)</label>
+                    <textarea class="sheet-input" id="server-report-details" rows="3" maxlength="500"></textarea>
+                    <div class="form-error hidden" id="server-report-error" role="alert"></div>
+                </div>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-danger btn-sm loc-send" id="server-report-submit" type="button"><span>Bildir</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Create / rename category -->
+        <div class="modal hidden" id="server-category-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3 id="server-category-title">Kategori oluştur</h3>
+                        <p>Kanalları başlıklar altında grupla.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <form class="loc-body" id="server-category-form" novalidate>
+                    <label class="sheet-label" for="server-category-name">Kategori adı</label>
+                    <input class="sheet-input" type="text" id="server-category-name" maxlength="100" placeholder="Yeni kategori" autocomplete="off">
+                    <div class="form-error hidden" id="server-category-error" role="alert"></div>
+                </form>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="server-category-save" type="button"><span>Oluştur</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Join server with an invite -->
+        <div class="modal hidden" id="server-join-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Bir sunucuya katıl</h3>
+                        <p>Davet bağlantısını veya kodunu gir.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <form class="loc-body" id="server-join-form" novalidate>
+                    <div class="srv-join-preview hidden" id="server-join-preview"></div>
+                    <label class="sheet-label" for="server-join-code">Davet bağlantısı</label>
+                    <input class="sheet-input" type="text" id="server-join-code" maxlength="120" placeholder="https://aethrowire.com/invite/AbCd1234" autocomplete="off">
+                    <div class="form-error hidden" id="server-join-error" role="alert"></div>
+                </form>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="server-join-submit" type="button"><span>Sunucuya katıl</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rename channel -->
+        <div class="modal hidden" id="channel-rename-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon">#</span>
+                    <div class="loc-head-text">
+                        <h3>Kanalı düzenle</h3>
+                        <p id="channel-rename-subtitle">Kanal adını değiştir.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <form class="loc-body" id="channel-rename-form" novalidate>
+                    <label class="sheet-label" for="channel-rename-input">Kanal adı</label>
+                    <input class="sheet-input" type="text" id="channel-rename-input" maxlength="100" autocomplete="off">
+                    <label class="sheet-label" for="channel-rename-category">Kategori</label>
+                    <select class="sheet-input" id="channel-rename-category"></select>
+                    <div class="form-error hidden" id="channel-rename-error" role="alert"></div>
+                </form>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="channel-rename-save" type="button"><span>Kaydet</span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Create Channel Modal -->
+        <div class="modal hidden" id="create-channel-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content create-channel-modal" role="dialog" aria-modal="true" aria-labelledby="create-channel-title">
+                <div class="modal-header">
+                    <div>
+                        <h3 id="create-channel-title">Kanal oluştur</h3>
+                        <p id="create-channel-subtitle">Sunucu içinde</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <form id="create-channel-form" novalidate>
+                    <div class="modal-body">
+                        <span class="modal-label">Kanal türü</span>
+                        <div class="channel-type-list" role="radiogroup">
+                            <label class="channel-type-option">
+                                <input type="radio" name="channel-type" value="text" checked>
+                                <span class="channel-type-icon">#</span>
+                                <span class="channel-type-text"><strong>Metin</strong><small>Mesaj, emoji ve bağlantı paylaş</small></span>
+                                <span class="channel-type-check" aria-hidden="true"></span>
+                            </label>
+                            <label class="channel-type-option">
+                                <input type="radio" name="channel-type" value="voice">
+                                <span class="channel-type-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></span>
+                                <span class="channel-type-text"><strong>Ses</strong><small>Sesli konuş, görüntü ve ekran paylaş</small></span>
+                                <span class="channel-type-check" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        <div class="form-group">
+                            <label for="create-channel-name">Kanal adı</label>
+                            <div class="channel-name-input">
+                                <span id="create-channel-prefix">#</span>
+                                <input id="create-channel-name" type="text" maxlength="100" placeholder="yeni-kanal" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="form-error hidden" id="create-channel-error" role="alert"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-ghost" type="button" id="create-channel-cancel">İptal</button>
+                        <button class="btn btn-primary" type="submit" id="create-channel-submit">Kanal oluştur</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Create Server Modal -->
+        <div class="modal hidden" id="create-server-modal">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content create-server-modal" role="dialog" aria-modal="true" aria-labelledby="create-server-title">
+                <button class="btn btn-icon modal-close create-server-close" type="button" aria-label="Kapat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+                <form id="create-server-form" novalidate>
+                    <div class="modal-body create-server-body">
+                        <div class="create-server-hero">
+                            <h3 id="create-server-title">Sunucunu özelleştir</h3>
+                            <p>Yeni sunucuna bir ad ve simge vererek ona kişilik kat. Bunları daha sonra da değiştirebilirsin.</p>
+                        </div>
+                        <div class="create-server-icon-field">
+                            <label class="create-server-icon-picker" for="create-server-icon" id="create-server-icon-picker" title="Sunucu resmi yükle">
+                                <img class="hidden" id="create-server-icon-preview" alt="Sunucu resmi önizlemesi">
+                                <span class="create-server-icon-placeholder" id="create-server-icon-placeholder">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                                        <circle cx="12" cy="13" r="4"/>
+                                    </svg>
+                                    <span>YÜKLE</span>
+                                </span>
+                                <span class="create-server-icon-badge" aria-hidden="true">+</span>
+                            </label>
+                            <input type="file" id="create-server-icon" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+                            <button class="create-server-icon-remove hidden" id="create-server-icon-remove" type="button">Resmi kaldır</button>
+                        </div>
+                        <div class="form-group create-server-name-group">
+                            <label for="create-server-name">Sunucu adı</label>
+                            <input id="create-server-name" type="text" maxlength="100" autocomplete="off" required>
+                            <span class="form-hint">Sunucu oluşturarak AethroWire Topluluk Kuralları'nı kabul etmiş olursun.</span>
+                        </div>
+                        <div class="form-error hidden" id="create-server-error" role="alert"></div>
+                    </div>
+                    <div class="modal-footer create-server-footer">
+                        <button class="btn btn-ghost" type="button" id="create-server-cancel">Geri</button>
+                        <button class="btn btn-ghost srv-join-link" type="button" id="create-server-join">Davetin mi var? Katıl</button>
+                        <button class="btn btn-primary" type="submit" id="create-server-submit">Oluştur</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div class="modal hidden" id="new-chat-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content">
+            <div class="modal-content new-chat-modal">
                 <div class="modal-header">
                     <h3>Yeni Sohbet</h3>
                     <button class="btn btn-icon modal-close">
@@ -771,6 +1362,12 @@
                     </button>
                 </div>
                 <div class="modal-body">
+                    <div class="af-hero">
+                        <span class="af-hero-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span>
+                        <h3>Arkadaş ekle</h3>
+                        <p>Kullanıcı adını girerek arkadaşlık isteği gönder.</p>
+                    </div>
+                    <label class="af-label" for="user-search-input">Kullanıcı adı</label>
                     <div class="search-wrapper">
                         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="11" r="8"/>
@@ -785,6 +1382,10 @@
                         <label for="friend-request-note">İstek Notu (opsiyonel)</label>
                         <textarea id="friend-request-note" rows="2" placeholder="Kısa bir not yazın..."></textarea>
                     </div>
+                    <button class="btn btn-primary btn-block af-send" type="button" id="add-friend-send-btn" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+                        <span>İstek gönder</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -818,165 +1419,222 @@
 
         <div class="modal hidden" id="event-share-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content modal-lg">
-                <div class="modal-header">
-                    <h3>Etkinlik Oluştur</h3>
-                    <button class="btn btn-icon modal-close">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"/>
-                            <line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Etkinlik paylaş</h3>
+                        <p>Bir buluşma ya da yayın planla.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <div class="modal-body">
-                    <div class="share-form-grid">
-                        <div class="form-group share-form-grid-full">
-                            <label for="event-title">Etkinlik Adı</label>
-                            <input type="text" id="event-title" placeholder="Örn: Cumartesi film gecesi">
+                <div class="loc-body">
+                    <label class="sheet-label" for="event-title">Etkinlik adı</label>
+                    <input class="sheet-input" type="text" id="event-title" maxlength="120" placeholder="Cumartesi film gecesi">
+                    <div class="sheet-row">
+                        <div class="sheet-col">
+                            <label class="sheet-label" for="event-day">Gün</label>
+                            <input class="sheet-input" type="date" id="event-day">
                         </div>
-                        <div class="form-group share-form-grid-full">
-                            <label for="event-description">Açıklama</label>
-                            <textarea id="event-description" rows="3" placeholder="Etkinlik detaylarını yazın"></textarea>
+                        <div class="sheet-col sheet-col-sm">
+                            <label class="sheet-label" for="event-start-time">Başlangıç</label>
+                            <input class="sheet-input" type="time" id="event-start-time" value="20:00">
                         </div>
-                        <div class="form-group">
-                            <label for="event-starts-at">Başlangıç</label>
-                            <input type="datetime-local" id="event-starts-at">
-                        </div>
-                        <div class="form-group">
-                            <label for="event-ends-at">Bitiş</label>
-                            <input type="datetime-local" id="event-ends-at">
-                        </div>
-                        <div class="form-group">
-                            <label for="event-mode">Tür</label>
-                            <select id="event-mode">
-                                <option value="physical">Yüz yüze</option>
-                                <option value="online">Çevrimiçi</option>
-                                <option value="hybrid">Hibrit</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="event-url">Bağlantı / Domain</label>
-                            <input type="url" id="event-url" placeholder="https://...">
-                        </div>
-                        <div class="form-group share-form-grid-full">
-                            <label for="event-location">Konum</label>
-                            <input type="text" id="event-location" placeholder="Örn: Kadıköy / Discord Sahne">
+                        <div class="sheet-col sheet-col-sm">
+                            <label class="sheet-label" for="event-end-time">Bitiş</label>
+                            <input class="sheet-input" type="time" id="event-end-time" value="22:00">
                         </div>
                     </div>
+                    <input type="hidden" id="event-starts-at">
+                    <input type="hidden" id="event-ends-at">
+                    <div class="sheet-label">Nerede?</div>
+                    <div class="sheet-segment" data-segment="event-mode">
+                        <button type="button" class="active" data-value="physical">Yüz yüze</button>
+                        <button type="button" data-value="online">Çevrimiçi</button>
+                    </div>
+                    <input type="hidden" id="event-mode" value="physical">
+                    <input class="sheet-input" type="text" id="event-location" maxlength="160" placeholder="Kadıköy, Moda Sahnesi">
+                    <input class="sheet-input hidden" type="url" id="event-url" maxlength="300" placeholder="https://… (yayın veya toplantı bağlantısı)">
+                    <label class="sheet-label" for="event-description">Açıklama <em>isteğe bağlı</em></label>
+                    <textarea class="sheet-input" id="event-description" rows="2" maxlength="500" placeholder="Kısa bir not ekle"></textarea>
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary modal-close">İptal</button>
-                    <button class="btn btn-primary" id="create-event-share-btn">Paylaş</button>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="create-event-share-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>Etkinliği paylaş</span></button>
                 </div>
             </div>
         </div>
 
         <div class="modal hidden" id="date-share-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h3>Tarih Paylaş</h3>
-                    <button class="btn btn-icon modal-close">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"/>
-                            <line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Tarih paylaş</h3>
+                        <p>Önemli bir günü sohbete sabitle.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label for="date-share-title">Başlık</label>
-                        <input type="text" id="date-share-title" placeholder="Örn: Faturayı ödeme son günü">
+                <div class="loc-body">
+                    <label class="sheet-label" for="date-share-title">Başlık</label>
+                    <input class="sheet-input" type="text" id="date-share-title" maxlength="120" placeholder="Fatura son ödeme günü">
+                    <div class="sheet-label">Ne zaman?</div>
+                    <div class="sheet-chips" data-preset-target="date-share">
+                        <button type="button" class="loc-chip" data-preset="today">Bugün</button>
+                        <button type="button" class="loc-chip" data-preset="tomorrow">Yarın</button>
+                        <button type="button" class="loc-chip" data-preset="weekend">Hafta sonu</button>
+                        <button type="button" class="loc-chip" data-preset="nextweek">Gelecek hafta</button>
                     </div>
-                    <div class="form-group">
-                        <label for="date-share-target-at">Tarih</label>
-                        <input type="datetime-local" id="date-share-target-at">
+                    <div class="sheet-row">
+                        <div class="sheet-col">
+                            <input class="sheet-input" type="date" id="date-share-day" aria-label="Gün">
+                        </div>
+                        <div class="sheet-col sheet-col-sm">
+                            <input class="sheet-input" type="time" id="date-share-time" value="09:00" aria-label="Saat">
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label for="date-share-note">Not</label>
-                        <textarea id="date-share-note" rows="3" placeholder="İsteğe bağlı kısa not"></textarea>
-                    </div>
+                    <input type="hidden" id="date-share-target-at">
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary modal-close">İptal</button>
-                    <button class="btn btn-primary" id="create-date-share-btn">Paylaş</button>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="create-date-share-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>Tarihi paylaş</span></button>
                 </div>
             </div>
         </div>
 
         <div class="modal hidden" id="location-share-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h3>Konum Paylaş</h3>
-                    <button class="btn btn-icon modal-close">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"/>
-                            <line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
+            <div class="modal-content loc-modal" role="dialog" aria-modal="true" aria-labelledby="loc-title">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3 id="loc-title">Konum paylaş</h3>
+                        <p>Sohbette bir konum paylaş.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label for="location-share-title">Başlık</label>
-                        <input type="text" id="location-share-title" placeholder="Örn: Ofis / Buluşma noktası">
-                    </div>
-                    <div class="form-group">
-                        <label for="location-share-address">Adres / Açıklama</label>
-                        <textarea id="location-share-address" rows="3" placeholder="Adres, mekan adı veya kısa tarif"></textarea>
-                    </div>
-                    <div class="share-form-grid">
-                        <div class="form-group">
-                            <label for="location-share-latitude">Enlem</label>
-                            <input type="text" id="location-share-latitude" placeholder="41.008238">
+                <div class="loc-body">
+                    <form class="loc-search" id="loc-search-form" autocomplete="off">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                        <input type="search" id="loc-search-input" placeholder="Adres veya yer ara..." spellcheck="false">
+                        <button type="submit" class="loc-search-go" title="Ara" aria-label="Ara">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+                        </button>
+                        <div class="loc-search-results hidden" id="loc-search-results"></div>
+                    </form>
+
+                    <div class="loc-map" id="loc-map" tabindex="0" aria-label="Harita. Sürükleyerek konumu değiştir.">
+                        <div class="loc-map-tiles" id="loc-map-tiles"></div>
+                        <div class="loc-map-pin" aria-hidden="true">
+                            <span class="loc-map-halo"></span>
+                            <svg viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.2 0 11.6 0 20.3 12 32 12 32s12-11.7 12-20.4C24 5.2 18.6 0 12 0Z"/><circle cx="12" cy="11.5" r="4.6"/></svg>
                         </div>
-                        <div class="form-group">
-                            <label for="location-share-longitude">Boylam</label>
-                            <input type="text" id="location-share-longitude" placeholder="28.978359">
+                        <span class="loc-map-attrib">Harita: Esri · Adres: OpenStreetMap</span>
+                    </div>
+                    <div class="loc-map-bar">
+                        <span class="loc-map-bar-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg><span id="loc-mode-label">Seçili konum</span></span>
+                        <button type="button" class="loc-map-btn" id="loc-zoom-out" title="Uzaklaştır" aria-label="Uzaklaştır">−</button>
+                        <button type="button" class="loc-map-btn" id="loc-zoom-in" title="Yakınlaştır" aria-label="Yakınlaştır">+</button>
+                        <span class="loc-map-sep" aria-hidden="true"></span>
+                        <button type="button" class="loc-map-btn" id="loc-locate-btn" title="Konumuma git" aria-label="Konumuma git">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>
+                        </button>
+                    </div>
+
+                    <div class="loc-place">
+                        <span class="loc-place-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 13v8"/><circle cx="12" cy="8" r="5"/><path d="M8 21h8"/></svg></span>
+                        <div class="loc-place-text">
+                            <strong id="loc-place-name">Haritada bir nokta seç</strong>
+                            <span id="loc-place-address">Haritayı sürükle veya adres ara</span>
+                        </div>
+                        <span class="loc-place-badge" id="loc-place-badge">Hazır</span>
+                    </div>
+
+                    <div class="loc-section-title">Paylaşım türü</div>
+                    <div class="loc-options" role="radiogroup">
+                        <label class="loc-option">
+                            <input type="radio" name="loc-mode" value="current">
+                            <span class="loc-option-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg></span>
+                            <span class="loc-option-text"><strong>Mevcut konum</strong><small>Bulunduğun konumu bir kez paylaş.</small></span>
+                            <span class="loc-option-radio" aria-hidden="true"></span>
+                        </label>
+                        <label class="loc-option">
+                            <input type="radio" name="loc-mode" value="selected" checked>
+                            <span class="loc-option-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+                            <span class="loc-option-text"><strong>Seçili konum</strong><small>Haritada belirlediğin noktayı paylaş.</small></span>
+                            <span class="loc-option-radio" aria-hidden="true"></span>
+                        </label>
+                        <label class="loc-option">
+                            <input type="radio" name="loc-mode" value="live">
+                            <span class="loc-option-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg></span>
+                            <span class="loc-option-text"><strong>Canlı konum</strong><small>Konumunu belirli bir süre boyunca paylaş.</small></span>
+                            <span class="loc-option-radio" aria-hidden="true"></span>
+                        </label>
+                        <div class="loc-live-durations hidden" id="loc-live-durations">
+                            <button type="button" class="loc-chip" data-minutes="15">15 dk</button>
+                            <button type="button" class="loc-chip active" data-minutes="60">1 saat</button>
+                            <button type="button" class="loc-chip" data-minutes="480">8 saat</button>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label for="location-share-note">Not</label>
-                        <textarea id="location-share-note" rows="2" placeholder="İsteğe bağlı kısa not"></textarea>
-                    </div>
+
+                    <p class="loc-privacy">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        Konumun yalnızca bu sohbette paylaşılır.
+                    </p>
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" id="fill-current-location-btn" type="button">Cihazdan Al</button>
-                    <button class="btn btn-secondary modal-close">İptal</button>
-                    <button class="btn btn-primary" id="create-location-share-btn">Paylaş</button>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="create-location-share-btn" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+                        <span>Konumu paylaş</span>
+                    </button>
                 </div>
             </div>
         </div>
 
         <div class="modal hidden" id="reminder-share-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h3>Hatırlatıcı Paylaş</h3>
-                    <button class="btn btn-icon modal-close">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"/>
-                            <line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Hatırlatıcı paylaş</h3>
+                        <p>Sohbettekilere zamanı gelince hatırlat.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label for="reminder-share-title">Başlık</label>
-                        <input type="text" id="reminder-share-title" placeholder="Örn: Toplantı için çık">
+                <div class="loc-body">
+                    <label class="sheet-label" for="reminder-share-title">Ne hatırlatılsın?</label>
+                    <input class="sheet-input" type="text" id="reminder-share-title" maxlength="120" placeholder="Toplantıya çık">
+                    <div class="sheet-label">Ne zaman?</div>
+                    <div class="sheet-chips" data-preset-target="reminder-share">
+                        <button type="button" class="loc-chip" data-preset="in30">30 dk sonra</button>
+                        <button type="button" class="loc-chip" data-preset="in60">1 saat sonra</button>
+                        <button type="button" class="loc-chip" data-preset="tonight">Bu akşam 20:00</button>
+                        <button type="button" class="loc-chip" data-preset="tomorrow9">Yarın 09:00</button>
                     </div>
-                    <div class="form-group">
-                        <label for="reminder-share-target-at">Hatırlatma Zamanı</label>
-                        <input type="datetime-local" id="reminder-share-target-at">
+                    <div class="sheet-row">
+                        <div class="sheet-col">
+                            <input class="sheet-input" type="date" id="reminder-share-day" aria-label="Gün">
+                        </div>
+                        <div class="sheet-col sheet-col-sm">
+                            <input class="sheet-input" type="time" id="reminder-share-time" value="09:00" aria-label="Saat">
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label for="reminder-share-note">Not</label>
-                        <textarea id="reminder-share-note" rows="3" placeholder="İsteğe bağlı kısa not"></textarea>
-                    </div>
+                    <input type="hidden" id="reminder-share-target-at">
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary modal-close">İptal</button>
-                    <button class="btn btn-primary" id="create-reminder-share-btn">Paylaş</button>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="create-reminder-share-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>Hatırlatıcıyı paylaş</span></button>
                 </div>
             </div>
         </div>
@@ -1047,7 +1705,7 @@
                             <div class="profile-view-head">
                                 <div class="profile-avatar-section">
                                     <div class="avatar avatar-xl">
-                                        <img src="" alt="Avatar" id="profile-view-avatar">
+                                        <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="profile-view-avatar">
                                         <span class="status-indicator" id="profile-view-status"></span>
                                     </div>
                                 </div>
@@ -1234,7 +1892,7 @@
                     <div class="group-info-header">
                         <div class="group-avatar-section">
                             <div class="avatar avatar-xl">
-                                <img src="" alt="Grup Avatar" id="group-info-avatar">
+                                <img src="../../assets/images/default-avatar.svg" alt="Grup Avatar" id="group-info-avatar">
                             </div>
                             <button class="group-avatar-upload change-group-avatar-btn hidden" id="change-group-avatar-btn" type="button">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
@@ -1431,64 +2089,43 @@
         <!-- Poll Modal -->
         <div class="modal hidden" id="poll-modal">
             <div class="modal-backdrop"></div>
-            <div class="modal-content modal-lg poll-modal-content">
-                <div class="modal-header">
-                    <h3>Anket Oluştur</h3>
-                    <button class="btn btn-icon modal-close">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"/>
-                            <line x1="6" y1="6" x2="18" y2="18"/>
-                        </svg>
+            <div class="modal-content loc-modal sheet-modal" role="dialog" aria-modal="true">
+                <div class="loc-head">
+                    <span class="loc-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span>
+                    <div class="loc-head-text">
+                        <h3>Anket oluştur</h3>
+                        <p>Sohbette hızlıca oylama başlat.</p>
+                    </div>
+                    <button class="btn btn-icon modal-close" type="button" aria-label="Kapat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <div class="modal-body">
-                    <div class="poll-modal-hero">
-                        <div class="poll-modal-icon">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <rect x="3" y="4" width="18" height="16" rx="3"/>
-                                <path d="M8 10h8"/>
-                                <path d="M8 15h5"/>
-                                <circle cx="7" cy="10" r="1"/>
-                                <circle cx="7" cy="15" r="1"/>
-                            </svg>
-                        </div>
-                        <div>
-                            <h4>Hızlı kararlar için anket başlat</h4>
-                            <p>Seçenek ekle, çoklu seçim aç ve istersen bitiş zamanı belirle.</p>
-                        </div>
+                <div class="loc-body">
+                    <label class="sheet-label" for="poll-question">Soru</label>
+                    <input class="sheet-input" type="text" id="poll-question" maxlength="200" placeholder="Bu akşam hangi oyunu oynayalım?">
+                    <div class="sheet-label">Seçenekler</div>
+                    <div class="poll-option-list sheet-options" id="poll-option-list"></div>
+                    <button class="sheet-add" id="add-poll-option-btn" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                        Seçenek ekle
+                    </button>
+                    <label class="sheet-toggle">
+                        <span><strong>Birden fazla seçim</strong><small>Katılımcılar birden çok seçeneği işaretleyebilir.</small></span>
+                        <input type="checkbox" id="poll-allow-multiple">
+                        <span class="sheet-switch" aria-hidden="true"></span>
+                    </label>
+                    <div class="sheet-label">Süre</div>
+                    <div class="sheet-chips" data-chip-group="poll-duration">
+                        <button type="button" class="loc-chip active" data-minutes="0">Süresiz</button>
+                        <button type="button" class="loc-chip" data-minutes="60">1 saat</button>
+                        <button type="button" class="loc-chip" data-minutes="1440">1 gün</button>
+                        <button type="button" class="loc-chip" data-minutes="10080">1 hafta</button>
                     </div>
-                    <div class="form-group">
-                        <label for="poll-question">Soru</label>
-                        <input type="text" id="poll-question" placeholder="Örn: Bu akşam hangi oyunu oynayalım?">
-                    </div>
-                    <div class="form-group">
-                        <label>Seçenekler</label>
-                        <div class="poll-option-list" id="poll-option-list">
-                            <div class="poll-option-row">
-                                <span class="poll-option-index">1</span>
-                                <input type="text" class="poll-option-input" placeholder="Seçenek 1">
-                            </div>
-                            <div class="poll-option-row">
-                                <span class="poll-option-index">2</span>
-                                <input type="text" class="poll-option-input" placeholder="Seçenek 2">
-                            </div>
-                        </div>
-                        <button class="btn btn-secondary btn-sm" id="add-poll-option-btn" type="button">Seçenek Ekle</button>
-                    </div>
-                    <div class="poll-settings-grid">
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="poll-allow-multiple">
-                            Çoklu seçim
-                        </label>
-                        <div class="form-group">
-                            <label for="poll-expires-at">Bitiş zamanı (opsiyonel)</label>
-                            <input type="datetime-local" id="poll-expires-at">
-                        </div>
-                    </div>
+                    <input type="hidden" id="poll-expires-at">
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary modal-close">Vazgeç</button>
-                    <button class="btn btn-primary" id="create-poll-btn">Oluştur</button>
+                <div class="loc-foot">
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
+                    <button class="btn btn-primary btn-sm loc-send" id="create-poll-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg><span>Anketi gönder</span></button>
                 </div>
             </div>
         </div>
@@ -1543,11 +2180,11 @@
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261018.9"></script>
     <script src="../js/socket.js?v=20260807.1"></script>
-    <script src="../js/components/emoji-picker.js?v=20261018.13"></script>
-    <script src="../js/components/gif-picker.js"></script>
-    <script src="../js/components/sticker-picker.js"></script>
-    <script src="../js/voice.js?v=20260725.3"></script>
-    <script src="../js/chat.js?v=20261018.13"></script>
-    <script src="../js/servers.js?v=20261018.13"></script>
+    <script src="../js/components/emoji-picker.js?v=20261205.1"></script>
+    <script src="../js/components/gif-picker.js?v=20261205.1"></script>
+    <script src="../js/components/sticker-picker.js?v=20261205.1"></script>
+    <script src="../js/voice.js?v=20261206.17"></script>
+    <script src="../js/chat.js?v=20261206.17"></script>
+    <script src="../js/servers.js?v=20261206.17"></script>
 </body>
 </html>

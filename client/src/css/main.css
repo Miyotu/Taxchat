@@ -33,11 +33,15 @@ html, body {
     --icon-linejoin: round;
     --vision-filter: contrast(1);
     --contrast-filter: contrast(1);
-    --button-brand-start: #2f9e74;
-    --button-brand-mid: #2f9e74;
-    --button-brand-end: #2f9e74;
-    --button-brand-glow: rgba(47, 158, 116, 0.22);
-    --button-wire-radius: 12px 5px 12px 5px;
+    --button-brand-start: var(--color-primary);
+    --button-brand-mid: var(--color-primary);
+    --button-brand-end: var(--color-primary);
+    --button-brand-glow: color-mix(in srgb, var(--color-primary) 22%, transparent);
+    --button-wire-radius: 10px;
+    --surface-page: color-mix(in srgb, var(--color-bg-secondary) 97%, var(--color-text-primary) 3%);
+    --surface-panel: color-mix(in srgb, var(--color-bg-secondary) 95%, var(--color-text-primary) 5%);
+    --surface-card: color-mix(in srgb, var(--color-bg-secondary) 92%, var(--color-text-primary) 8%);
+    --surface-border: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
 }
 
 svg[stroke] {
@@ -210,15 +214,15 @@ body.scrollbar-hidden ::-webkit-scrollbar {
 }
 
 .btn-secondary {
-    background: linear-gradient(135deg, rgba(168, 85, 247, 0.1), rgba(219, 39, 119, 0.035)), var(--color-bg-tertiary);
-    border-color: rgba(168, 85, 247, 0.28);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 10%, transparent), color-mix(in srgb, var(--color-primary-dark) 3.5%, transparent)), var(--color-bg-tertiary);
+    border-color: color-mix(in srgb, var(--color-primary) 28%, transparent);
     color: var(--color-text-primary);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 5px 14px rgba(0, 0, 0, 0.18);
 }
 
 .btn-secondary:hover:not(:disabled) {
-    background: linear-gradient(135deg, rgba(168, 85, 247, 0.18), rgba(219, 39, 119, 0.07)), var(--color-bg-hover);
-    border-color: rgba(192, 132, 252, 0.5);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 18%, transparent), color-mix(in srgb, var(--color-primary-dark) 7%, transparent)), var(--color-bg-hover);
+    border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
 }
 
 .btn-ghost {
@@ -229,21 +233,21 @@ body.scrollbar-hidden ::-webkit-scrollbar {
 }
 
 .btn-ghost:hover:not(:disabled) {
-    background: rgba(168, 85, 247, 0.09);
-    border-color: rgba(168, 85, 247, 0.18);
+    background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+    border-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
     color: var(--color-text-primary);
 }
 
 .btn-danger {
-    background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(190, 24, 93, 0.78));
-    border-color: rgba(248, 113, 113, 0.42);
-    color: #fff7f7;
-    box-shadow: 0 7px 18px rgba(127, 29, 29, 0.24);
+    background: color-mix(in srgb, var(--color-error) 82%, #000);
+    border-color: color-mix(in srgb, var(--color-error) 60%, transparent);
+    color: #fff;
+    box-shadow: none;
 }
 
 .btn-danger:hover:not(:disabled) {
-    background: linear-gradient(135deg, #b91c1c, #be185d);
-    border-color: rgba(254, 202, 202, 0.5);
+    background: var(--color-error);
+    border-color: transparent;
 }
 
 .btn.btn-icon {
@@ -772,10 +776,11 @@ html.web-client {
 /* Toast Notification Styles */
 .toast {
     position: fixed;
-    top: 25px;
-    right: 25px;
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    color: white;
+    bottom: 24px;
+    right: 24px;
+    background: var(--surface-card);
+    color: var(--color-text-primary);
+    border: 1px solid var(--surface-border);
     padding: 16px 20px;
     border-radius: 12px;
     display: flex;
@@ -812,12 +817,12 @@ html.web-client {
 
 .toast.error .toast-icon {
     background: rgba(231, 76, 60, 0.2);
-    color: #e74c3c;
+    color: var(--color-error);
 }
 
 .toast.info .toast-icon {
-    background: rgba(88, 101, 242, 0.2);
-    color: #5865f2;
+    background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+    color: var(--color-primary);
 }
 
 .toast.warning .toast-icon {
@@ -837,7 +842,7 @@ html.web-client {
 
 .toast-message {
     font-size: 12px;
-    color: #a0a0a0;
+    color: var(--color-text-secondary);
 }
 
 .toast-close {
@@ -867,4 +872,20 @@ html.web-client {
 @keyframes toastProgress {
     from { width: 100%; }
     to { width: 0%; }
+}
+
+
+/* White text on accent surfaces: darken the accent slightly so it passes AA on every theme. */
+:root {
+    --accent-solid: color-mix(in srgb, var(--color-primary) 82%, #000);
+    --accent-solid-hover: color-mix(in srgb, var(--color-primary) 72%, #000);
+    --danger-solid: color-mix(in srgb, var(--color-error, #ed4245) 80%, #000);
+}
+
+.btn-primary {
+    background: var(--accent-solid);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: var(--accent-solid-hover);
 }

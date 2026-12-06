@@ -201,7 +201,7 @@
 .avatar-edit-btn:hover {
     filter: brightness(1.12);
     transform: translateY(-1px);
-    box-shadow: 0 9px 22px rgba(168, 85, 247, 0.4);
+    box-shadow: 0 9px 22px color-mix(in srgb, var(--color-primary) 40%, transparent);
 }
 
 .avatar-edit-btn svg {
@@ -393,7 +393,7 @@
 #chat-wallpaper::file-selector-button {
     margin-right: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid rgba(244, 114, 182, 0.34);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 34%, transparent);
     border-radius: var(--button-wire-radius);
     background: var(--color-primary);
     color: white;
@@ -467,7 +467,7 @@
 
 .profile-badge-verified {
     border-color: rgba(69, 209, 179, 0.28);
-    color: #45d1b3;
+    color: var(--color-primary);
 }
 
 .profile-badge-art {
@@ -849,7 +849,7 @@
     padding: 6px 10px;
     border-radius: 999px;
     background: rgba(69, 209, 179, 0.12);
-    color: #45d1b3;
+    color: var(--color-primary);
     font-size: var(--font-xs);
     font-weight: 600;
 }
@@ -1191,11 +1191,11 @@
 }
 
 .dark-preview .preview-sidebar {
-    background-color: #0a0a0a;
+    background-color: var(--surface-page);
 }
 
 .dark-preview .preview-content {
-    background-color: #000000;
+    background-color: var(--surface-page);
 }
 
 .classic-preview .preview-sidebar {
@@ -1239,7 +1239,7 @@
 }
 
 .carbon-preview .preview-sidebar {
-    background-color: #121314;
+    background-color: var(--surface-page);
 }
 
 .carbon-preview .preview-content {
@@ -1344,8 +1344,8 @@
 }
 
 .plan-badge.pro {
-    background-color: rgba(168, 85, 247, 0.2);
-    color: #a855f7;
+    background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
+    color: var(--color-primary);
 }
 
 .premium-redeem-card {
@@ -1357,7 +1357,7 @@
     margin-bottom: var(--space-5);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
-    background: linear-gradient(135deg, var(--color-bg-tertiary) 0%, rgba(88, 101, 242, 0.14) 100%);
+    background: linear-gradient(135deg, var(--color-bg-tertiary) 0%, color-mix(in srgb, var(--color-primary) 14%, transparent) 100%);
 }
 
 .premium-redeem-card h3 {
@@ -1997,10 +1997,10 @@ body.monthly-billing .annual-savings {
 }
 
 #profile-section {
-    --profile-panel-bg: #1b1b1b;
-    --profile-panel-raised: #242424;
-    --profile-panel-border: #2a2a2a;
-    --profile-soft-accent: #2a2a2a;
+    --profile-panel-bg: var(--surface-card);
+    --profile-panel-raised: color-mix(in srgb, var(--color-bg-secondary) 86%, var(--color-text-primary) 14%);
+    --profile-panel-border: var(--surface-border);
+    --profile-soft-accent: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
     min-width: 0;
 }
 
@@ -2140,9 +2140,9 @@ body.monthly-billing .annual-savings {
 
 .profile-preview-btn:hover,
 .profile-preview-btn:focus-visible {
-    border-color: #3a3a3a;
-    background: #2a2a2a;
-    color: #f3f3f3;
+    border-color: var(--surface-border);
+    background: color-mix(in srgb, var(--surface-card) 80%, var(--color-text-primary) 12%);
+    color: var(--color-text-primary);
 }
 
 .profile-preview-btn svg {
@@ -2234,7 +2234,7 @@ body.monthly-billing .annual-savings {
     z-index: 3;
     width: 16px;
     height: 16px;
-    border: 3px solid var(--profile-panel-bg, #1b1b1b);
+    border: 3px solid var(--profile-panel-bg, var(--surface-border));
     border-radius: 50%;
     background: var(--color-online);
     box-shadow: none;
@@ -2325,8 +2325,8 @@ body.monthly-billing .annual-savings {
 .profile-settings-panel textarea,
 .profile-password-form input,
 .profile-link-row input {
-    border-color: #343434;
-    background: #242424;
+    border-color: var(--surface-border);
+    background: var(--surface-card);
 }
 
 .profile-settings-panel input:focus,
@@ -2487,10 +2487,10 @@ body.monthly-billing .annual-savings {
     justify-content: center;
     gap: 8px;
     padding: 9px 12px;
-    border: 1px dashed #3a3a3a;
+    border: 1px dashed var(--surface-border);
     border-radius: var(--radius-md);
-    background: #242424;
-    color: #f3f3f3;
+    background: var(--surface-card);
+    color: var(--color-text-primary);
     font-size: var(--font-sm);
     font-weight: 700;
 }
@@ -3393,9 +3393,9 @@ body.monthly-billing .annual-savings {
     border-radius: 50%;
 }
 
-.appearance-accessibility-dots span:nth-child(1) { background: #ef4444; }
+.appearance-accessibility-dots span:nth-child(1) { background: var(--color-error); }
 .appearance-accessibility-dots span:nth-child(2) { background: #facc15; }
-.appearance-accessibility-dots span:nth-child(3) { background: #22c55e; }
+.appearance-accessibility-dots span:nth-child(3) { background: var(--color-success); }
 .appearance-accessibility-dots span:nth-child(4) { background: #3b82f6; }
 
 .appearance-motion-preview {
@@ -4127,9 +4127,23 @@ body.theme-sage .settings-content select {
     }
 }
 
+html.settings-embed {
+    /* Surface tokens derived from the active theme so every theme keeps readable contrast. */
+    --se-page: var(--surface-page);
+    --se-sidebar: var(--surface-panel);
+    --se-card: var(--surface-card);
+    --se-card-hover: color-mix(in srgb, var(--color-bg-secondary) 88%, var(--color-text-primary) 12%);
+    --se-border: color-mix(in srgb, var(--color-text-primary) 13%, transparent);
+    --se-divider: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+    --se-control: color-mix(in srgb, var(--color-bg-tertiary) 90%, var(--color-text-primary) 10%);
+    --se-control-border: color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+    --se-active: color-mix(in srgb, var(--color-primary) 20%, transparent);
+    --se-toggle-off: color-mix(in srgb, var(--color-text-primary) 26%, var(--color-bg-tertiary));
+}
+
 html.settings-embed,
 html.settings-embed body {
-    background: #111111;
+    background: var(--se-page);
 }
 
 html.settings-embed .title-bar {
@@ -4138,19 +4152,19 @@ html.settings-embed .title-bar {
 
 html.settings-embed .settings-container {
     height: 100vh;
-    background: #111111;
+    background: var(--se-page);
 }
 
 html.settings-embed .settings-sidebar {
     width: 232px;
     padding: 22px 12px 16px;
-    background: #161616;
-    border-right: 1px solid #242424;
+    background: var(--se-sidebar);
+    border-right: 1px solid var(--se-control);
 }
 
 html.settings-embed .back-btn {
     margin: 0 8px 18px;
-    color: #9a9a9a;
+    color: var(--color-text-tertiary);
 }
 
 html.settings-embed .settings-nav {
@@ -4161,17 +4175,17 @@ html.settings-embed .settings-nav-item {
     min-height: 40px;
     padding: 8px 12px;
     border-radius: 10px;
-    color: #c8c8c8;
+    color: var(--color-text-secondary);
 }
 
 html.settings-embed .settings-nav-item.active {
-    background: #24352e;
-    color: #e8fff4;
+    background: var(--se-active);
+    color: var(--color-text-primary);
 }
 
 html.settings-embed .settings-content {
     padding: 28px 36px 32px;
-    background: #111111;
+    background: var(--se-page);
 }
 
 html.settings-embed .settings-section:not(#profile-section) {
@@ -4188,7 +4202,7 @@ html.settings-embed .settings-section:not(#profile-section) h2 {
 html.settings-embed .settings-dashboard-header p,
 html.settings-embed .appearance-section-header p,
 html.settings-embed .settings-card-description {
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 14px;
 }
 
@@ -4210,7 +4224,7 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
     padding: 0 2px;
     background: transparent;
     border: 0;
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.08em;
@@ -4220,8 +4234,8 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > *:not(h3) {
     margin: 0;
     padding: 14px 16px;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-bottom: 0;
     border-radius: 0;
 }
@@ -4232,14 +4246,14 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):last-child {
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
     border-radius: 0 0 14px 14px;
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):only-child,
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > h3 + :last-child {
     border-radius: 14px;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-wrapper,
@@ -4250,8 +4264,6 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
     justify-content: space-between;
     gap: 24px;
     min-height: 64px;
-    border: 0;
-    background: transparent;
     box-shadow: none;
 }
 
@@ -4259,7 +4271,7 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .form-group > label {
     flex: 1;
     margin: 0;
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     font-size: 14px;
     font-weight: 650;
 }
@@ -4268,7 +4280,7 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .settings-card-description {
     display: block;
     margin-top: 3px;
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 12px;
     font-weight: 400;
     line-height: 1.4;
@@ -4278,7 +4290,7 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
     flex: 0 0 auto;
     width: 42px;
     height: 24px;
-    background: #3a3a3a;
+    background: var(--se-toggle-off);
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-slider::before {
@@ -4289,7 +4301,7 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:checked + .toggle-slider {
-    background: #3ecf8e;
+    background: var(--color-primary);
 }
 
 html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:checked + .toggle-slider::before {
@@ -4330,7 +4342,7 @@ html.settings-embed .notification-card-heading {
 
 html.settings-embed .notification-card-heading h3 {
     margin: 0;
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 11px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -4342,8 +4354,8 @@ html.settings-embed .notification-card-icon {
 
 html.settings-embed .notification-option-grid {
     padding: 0;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-radius: 14px;
     overflow: hidden;
 }
@@ -4352,7 +4364,7 @@ html.settings-embed .notification-option-grid > .toggle-wrapper {
     min-height: 68px;
     padding: 14px 16px;
     border: 0;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
     border-radius: 0;
     background: transparent;
 }
@@ -4368,13 +4380,13 @@ html.settings-embed .notification-option-copy {
 }
 
 html.settings-embed .notification-option-copy strong {
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     font-size: 14px;
     font-weight: 650;
 }
 
 html.settings-embed .notification-option-copy small {
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 12px;
 }
 
@@ -4385,13 +4397,13 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
     height: 36px;
     margin-left: auto;
     padding: 0 34px 0 12px;
-    border: 1px solid #343434;
+    border: 1px solid var(--se-control-border);
     border-radius: 10px;
-    background-color: #242424;
+    background-color: var(--se-control);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23bdbdbd' d='M1.4 0 6 4.6 10.6 0 12 1.4l-6 6-6-6z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 12px center;
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     font-size: 13px;
     cursor: pointer;
 }
@@ -4435,7 +4447,7 @@ html.settings-embed #notifications-section > .notification-settings-card {
     min-height: 34px;
     margin-left: 28px;
     padding: 6px 12px;
-    color: #bdbdbd;
+    color: var(--color-text-secondary);
     font-size: 13px;
 }
 
@@ -4455,8 +4467,8 @@ html.settings-embed #appearance-section .appearance-preview-panel {
 
 #appearance-section .appearance-control-card:not([data-preview-mode="theme"]),
 html.settings-embed #appearance-section .appearance-control-card:not([data-preview-mode="theme"]) {
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     box-shadow: none;
 }
 
@@ -4508,8 +4520,8 @@ html.settings-embed .notification-dnd-card > .dnd-schedule {
     width: 100%;
     margin: 0;
     padding: 0;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-top: 0;
     border-radius: 0 0 14px 14px;
 }
@@ -4524,7 +4536,7 @@ html.settings-embed .dnd-schedule .form-group {
     padding: 14px 16px;
     background: transparent;
     border: 0;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
     border-radius: 0;
 }
 
@@ -4539,10 +4551,10 @@ html.settings-embed .dnd-schedule input[type="time"] {
     grid-row: auto;
     margin: 0;
     padding: 0 12px;
-    border: 1px solid #343434;
+    border: 1px solid var(--se-control-border);
     border-radius: 10px;
-    background: #242424;
-    color: #f3f3f3;
+    background: var(--se-control);
+    color: var(--color-text-primary);
 }
 
 .themed-select {
@@ -4560,10 +4572,10 @@ html.settings-embed .dnd-schedule input[type="time"] {
 #delete-account-btn {
     min-height: 36px;
     padding: 0 14px;
-    border: 1px solid #343434;
+    border: 1px solid var(--se-control-border);
     border-radius: 10px;
-    background: #242424;
-    color: #f3f3f3;
+    background: var(--se-control);
+    color: var(--color-text-primary);
     font-size: 13px;
     cursor: pointer;
 }
@@ -4584,9 +4596,9 @@ html.settings-embed .dnd-schedule input[type="time"] {
     z-index: 30;
     min-width: 180px;
     padding: 6px;
-    border: 1px solid #343434;
+    border: 1px solid var(--se-control-border);
     border-radius: 12px;
-    background: #1b1b1b;
+    background: var(--se-card);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
 }
 
@@ -4597,14 +4609,14 @@ html.settings-embed .dnd-schedule input[type="time"] {
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     text-align: left;
     cursor: pointer;
 }
 
 .themed-select-option:hover,
 .themed-select-option.active {
-    background: #24352e;
+    background: var(--se-active);
 }
 
 #deactivate-account-btn,
@@ -4615,7 +4627,7 @@ html.settings-embed .dnd-schedule input[type="time"] {
     justify-content: center;
     width: fit-content;
     margin: 12px 16px;
-    background: #ed4245;
+    background: var(--color-error);
     border-color: transparent;
     color: #fff;
     font-weight: 650;
@@ -4627,7 +4639,7 @@ html.settings-embed .dnd-schedule input[type="time"] {
     align-self: flex-start;
     gap: 8px;
     margin: 12px 16px;
-    background: #2f9e74;
+    background: var(--color-primary);
     border-color: transparent;
     color: #fff;
     font-weight: 650;
@@ -4640,8 +4652,8 @@ html.settings-embed #notifications-section.settings-section > .notification-dnd-
     margin: 22px 0 0;
     padding: 0;
     overflow: hidden;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-radius: 14px;
     box-shadow: none;
 }
@@ -4658,7 +4670,7 @@ html.settings-embed #notifications-section.settings-section .notification-dnd-ca
 
 html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-card-heading {
     padding: 14px 16px;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
 }
 
 html.settings-embed #notifications-section.settings-section .notification-dnd-card.settings-group > .notification-dnd-toggle.toggle-wrapper {
@@ -4671,7 +4683,7 @@ html.settings-embed #notifications-section.settings-section .notification-dnd-ca
     flex-direction: column;
     width: 100%;
     padding: 0;
-    border-top: 1px solid #2a2a2a;
+    border-top: 1px solid var(--se-border);
 }
 
 html.settings-embed #voice-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden),
@@ -4680,11 +4692,11 @@ html.settings-embed #security-section.settings-section:not(#profile-section) .se
 html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden) {
     margin: 0;
     border: 0;
-    border-bottom: 1px solid #2a2a2a;
-    border-left: 1px solid #2a2a2a;
-    border-right: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
+    border-left: 1px solid var(--se-border);
+    border-right: 1px solid var(--se-border);
     border-radius: 0;
-    background: #1b1b1b;
+    background: var(--se-card);
     box-shadow: none;
 }
 
@@ -4696,11 +4708,11 @@ html.settings-embed #account-section.settings-section:not(#profile-section) .set
     order: 0;
     margin: 0;
     padding: 16px 16px 0;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-bottom: 0;
     border-radius: 14px 14px 0 0;
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.08em;
@@ -4736,7 +4748,7 @@ html.settings-embed #voice-section.settings-section:not(#profile-section) .setti
 html.settings-embed #privacy-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
 html.settings-embed #security-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))),
 html.settings-embed #account-section.settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3):not(button):not(.hidden):not(:has(~ :not(h3):not(button):not(.hidden))) {
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
     border-radius: 0 0 14px 14px;
 }
 
@@ -4754,8 +4766,8 @@ html.settings-embed #notifications-section.settings-section:not(#profile-section
     margin: 0 0 22px;
     padding: 0;
     overflow: hidden;
-    background: #1b1b1b;
-    border: 1px solid #2a2a2a;
+    background: var(--se-card);
+    border: 1px solid var(--se-border);
     border-radius: 14px;
     box-shadow: none;
 }
@@ -4766,7 +4778,7 @@ html.settings-embed #notifications-section.settings-section:not(#profile-section
     padding: 16px 16px 14px;
     background: transparent;
     border: 0;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--se-border);
     border-radius: 0;
 }
 
@@ -4776,7 +4788,7 @@ html.settings-embed #notifications-section .notification-card-heading h3 {
     padding: 0;
     background: transparent;
     border: 0;
-    color: #f3f3f3;
+    color: var(--color-text-primary);
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.08em;
@@ -4789,7 +4801,7 @@ html.settings-embed #notifications-section .notification-card-heading h3::before
 
 html.settings-embed #notifications-section .notification-card-heading p {
     margin: 0;
-    color: #8d8d8d;
+    color: var(--color-text-tertiary);
     font-size: 12px;
     font-weight: 400;
     letter-spacing: 0;
@@ -4827,4 +4839,58 @@ html.settings-embed #appearance-section .appearance-control-card.is-active .togg
     justify-content: space-between;
     min-height: 44px;
     grid-template-columns: none;
+}
+
+
+/* Rows nested inside a card row (grids, color rows) stay flat; direct rows keep the card surface. */
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > * .toggle-wrapper,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > * .form-group,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > * .notification-option-card {
+    border: 0;
+    background: transparent;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3) {
+    background: var(--se-card);
+    border-color: var(--se-border);
+    transition: background-color var(--transition-fast);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > :not(h3) + :not(h3) {
+    border-top: 1px solid var(--se-divider);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) > .toggle-wrapper:hover {
+    background: var(--se-card-hover);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .settings-field-grid {
+    gap: 14px 18px;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) select,
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input:not([type="checkbox"]):not([type="color"]):not([type="range"]) {
+    border: 1px solid var(--se-control-border);
+    background-color: var(--se-control);
+    color: var(--color-text-primary);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-slider {
+    background: var(--se-toggle-off);
+    box-shadow: inset 0 0 0 1px var(--se-control-border);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:checked + .toggle-slider {
+    background: var(--color-primary);
+    box-shadow: none;
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) .toggle-slider::before {
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+html.settings-embed .settings-section:not(#profile-section) .settings-group:not([data-preview-mode="theme"]) input[type="checkbox"]:focus-visible + .toggle-slider {
+    outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+    outline-offset: 2px;
 }

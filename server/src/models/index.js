@@ -50,6 +50,11 @@ const CommunityServer = require('./CommunityServer');
 const ServerChannel = require('./ServerChannel');
 const ServerMember = require('./ServerMember');
 const ServerMessage = require('./ServerMessage');
+const ServerCategory = require('./ServerCategory');
+const ServerRole = require('./ServerRole');
+const ServerEmoji = require('./ServerEmoji');
+const ServerAuditLog = require('./ServerAuditLog');
+const ServerInvite = require('./ServerInvite');
 
 // Define associations
 // User associations
@@ -227,6 +232,7 @@ ServerChannel.hasMany(ServerMessage, { foreignKey: 'channel_id' });
 ServerMessage.belongsTo(ServerChannel, { foreignKey: 'channel_id' });
 ServerMessage.belongsTo(User, { foreignKey: 'user_id' });
 User.hasMany(ServerMessage, { foreignKey: 'user_id' });
+ServerAuditLog.belongsTo(User, { foreignKey: 'user_id' });
 
 User.hasMany(UserReport, { foreignKey: 'reporter_id', as: 'ReportsMade' });
 User.hasMany(UserReport, { foreignKey: 'target_user_id', as: 'ReportsReceived' });
@@ -302,5 +308,10 @@ module.exports = {
     CommunityServer,
     ServerChannel,
     ServerMember,
-    ServerMessage
+    ServerMessage,
+    ServerCategory,
+    ServerRole,
+    ServerEmoji,
+    ServerAuditLog,
+    ServerInvite
 };

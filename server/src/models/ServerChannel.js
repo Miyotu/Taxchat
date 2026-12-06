@@ -24,6 +24,10 @@ const ServerChannel = sequelize.define('ServerChannel', {
         type: DataTypes.INTEGER,
         allowNull: false,
         defaultValue: 0
+    },
+    category_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true
     }
 }, {
     tableName: 'server_channels',

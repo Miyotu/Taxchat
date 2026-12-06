@@ -18,7 +18,26 @@ const ServerMessage = sequelize.define('ServerMessage', {
     content: {
         type: DataTypes.TEXT,
         allowNull: false
-    }
+    },
+    is_pinned: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
+    pinned_at: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    message_type: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'text'
+    },
+    file_url: { type: DataTypes.STRING(255), allowNull: true },
+    file_name: { type: DataTypes.STRING(255), allowNull: true },
+    file_size: { type: DataTypes.INTEGER, allowNull: true },
+    reply_to_id: { type: DataTypes.INTEGER, allowNull: true },
+    edited_at: { type: DataTypes.DATE, allowNull: true }
 }, {
     tableName: 'server_messages',
     timestamps: true,

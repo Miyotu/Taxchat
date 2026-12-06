@@ -378,7 +378,7 @@ async function setTheme(themeName, options = {}) {
     // Update CSS link - check for both id variants
     let themeLink = document.getElementById('theme-css') || document.getElementById('theme-style');
     if (themeLink) {
-        themeLink.href = `../css/themes/${themeName}.css?v=20261017.5`;
+        themeLink.href = `../css/themes/${themeName}.css?v=20261206.3`;
     }
 
     // Save to both stores for consistency

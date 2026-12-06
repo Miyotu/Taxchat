@@ -1,4 +1,4 @@
-// Sticker Picker - Emoji-based stickers
+// Sticker Picker - themed pack rail, search across packs, recent stickers
 
 const STICKER_PACKS = {
     emotions: {
@@ -164,16 +164,41 @@ function renderStickerEmojiAsset(emoji, imageClassName = 'sticker-emoji-asset') 
     return `<span class="sticker-emoji">${escapeStickerHtml(emoji)}</span>`;
 }
 
+const RECENT_STICKERS_KEY = 'recentStickers';
+const MAX_RECENT_STICKERS = 16;
+
 class StickerPicker {
     constructor(containerId, onSelect, options = {}) {
         this.container = document.getElementById(containerId);
         this.onSelect = onSelect;
         this.currentPack = 'emotions';
+        this.searchQuery = '';
         this.customPacks = this.normalizeCustomPacks(options.customPacks || []);
-        
+        this.recentStickers = this.loadRecent();
+
         if (this.container) {
             this.render();
             this.setupEventListeners();
+        }
+    }
+
+    loadRecent() {
+        try {
+            const stored = JSON.parse(localStorage.getItem(RECENT_STICKERS_KEY) || '[]');
+            return Array.isArray(stored) ? stored.filter((item) => item && (item.emoji || item.imageUrl)) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    saveRecent(sticker) {
+        const key = sticker.imageUrl || sticker.emoji;
+        this.recentStickers = [sticker, ...this.recentStickers.filter((item) => (item.imageUrl || item.emoji) !== key)]
+            .slice(0, MAX_RECENT_STICKERS);
+        try {
+            localStorage.setItem(RECENT_STICKERS_KEY, JSON.stringify(this.recentStickers));
+        } catch {
+            // Storage unavailable: keep recents in memory only.
         }
     }
 
@@ -184,10 +209,7 @@ class StickerPicker {
                     .map((sticker, stickerIndex) => {
                         const imageUrl = typeof sticker.imageUrl === 'string' ? sticker.imageUrl.trim() : '';
                         const emoji = typeof sticker.emoji === 'string' ? sticker.emoji.trim() : '';
-                        if (!imageUrl && !emoji) {
-                            return null;
-                        }
-
+                        if (!imageUrl && !emoji) return null;
                         return {
                             id: String(sticker.id || `custom_sticker_${packIndex + 1}_${stickerIndex + 1}`),
                             emoji,
@@ -196,9 +218,7 @@ class StickerPicker {
                         };
                     })
                     .filter(Boolean);
-
                 if (!stickers.length) return null;
-
                 return {
                     id: String(pack.id || `custom_pack_${packIndex + 1}`),
                     name: String(pack.name || `Paket ${packIndex + 1}`).trim(),
@@ -211,116 +231,155 @@ class StickerPicker {
 
     setCustomPacks(packs) {
         this.customPacks = this.normalizeCustomPacks(packs);
-        if (this.container) {
-            this.render();
-        }
+        if (this.container) this.render();
     }
 
     getPacks() {
-        const basePacks = { ...STICKER_PACKS };
+        const packs = {};
+        if (this.recentStickers.length) {
+            packs.recent = { name: 'Son Kullanılan', icon: '🕐', stickers: this.recentStickers };
+        }
         this.customPacks.forEach((pack) => {
-            basePacks[pack.id] = {
-                name: pack.name,
-                icon: pack.icon,
-                stickers: pack.stickers
-            };
+            packs[`custom:${pack.id}`] = { name: pack.name, icon: pack.icon, stickers: pack.stickers };
         });
-        return basePacks;
+        return { ...packs, ...STICKER_PACKS };
+    }
+
+    renderSticker(sticker) {
+        const name = escapeStickerHtml(sticker.name || 'Sticker');
+        return `
+            <button class="xp-sticker" type="button"
+                    data-sticker-id="${escapeStickerHtml(sticker.id || '')}"
+                    data-sticker-emoji="${escapeStickerHtml(sticker.emoji || '')}"
+                    data-sticker-image-url="${escapeStickerHtml(sticker.imageUrl || '')}"
+                    data-sticker-name="${name}"
+                    title="${name}" aria-label="${name}">
+                ${sticker.imageUrl
+                    ? `<img src="${escapeStickerHtml(sticker.imageUrl)}" alt="" class="sticker-image" draggable="false" loading="lazy">`
+                    : renderStickerEmojiAsset(sticker.emoji)}
+                <span class="xp-sticker-name">${name}</span>
+            </button>
+        `;
+    }
+
+    renderBody() {
+        const packs = this.getPacks();
+        if (this.searchQuery) {
+            const seen = new Set();
+            const matches = [];
+            Object.entries(packs).forEach(([key, pack]) => {
+                if (key === 'recent') return;
+                pack.stickers.forEach((sticker) => {
+                    const id = sticker.imageUrl || sticker.emoji;
+                    const haystack = `${sticker.name} ${sticker.id} ${pack.name}`.toLocaleLowerCase('tr');
+                    if (seen.has(id) || !haystack.includes(this.searchQuery)) return;
+                    seen.add(id);
+                    matches.push(sticker);
+                });
+            });
+            if (!matches.length) {
+                return `<div class="xp-empty"><span>🔍</span><strong>Sticker bulunamadı</strong><p>Başka bir kelime dene.</p></div>`;
+            }
+            return `<section class="xp-section"><h4 class="xp-section-title">Arama sonuçları</h4><div class="xp-sticker-grid">${matches.map((s) => this.renderSticker(s)).join('')}</div></section>`;
+        }
+        const pack = packs[this.currentPack];
+        if (!pack) return '';
+        return `
+            <section class="xp-section">
+                <h4 class="xp-section-title">${escapeStickerHtml(pack.name)} <span>${pack.stickers.length}</span></h4>
+                <div class="xp-sticker-grid">${pack.stickers.map((s) => this.renderSticker(s)).join('')}</div>
+            </section>
+        `;
     }
 
     render() {
         const packs = this.getPacks();
-        if (!packs[this.currentPack]) {
-            this.currentPack = Object.keys(packs)[0] || 'emotions';
-        }
-
+        if (!packs[this.currentPack]) this.currentPack = Object.keys(packs).find((key) => key !== 'recent') || 'emotions';
+        const query = this.container.querySelector('#sticker-search-input')?.value || '';
         this.container.innerHTML = `
-            <div class="picker-container sticker-picker-container">
-                <div class="picker-header">
-                    <div class="sticker-picker-heading"><strong>Sticker seç</strong><span>${escapeStickerHtml(packs[this.currentPack]?.name || 'Stickerlar')}</span></div>
+            <div class="xp xp-sticker-picker">
+                <div class="xp-search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+                    <input type="search" placeholder="Sticker ara" id="sticker-search-input" autocomplete="off" spellcheck="false" value="${escapeStickerHtml(query)}">
+                    <button class="xp-search-clear" type="button" aria-label="Aramayı temizle" ${query ? '' : 'hidden'}>&times;</button>
                 </div>
-                <div class="picker-categories sticker-pack-strip">
-                    ${Object.entries(packs).map(([key, pack]) => `
-                        <button class="picker-category-btn${key === this.currentPack ? ' active' : ''}"
-                                data-pack="${escapeStickerHtml(key)}" title="${escapeStickerHtml(pack.name)}" aria-label="${escapeStickerHtml(pack.name)}">
-                            ${renderStickerEmojiAsset(pack.icon, 'picker-category-image')}
-                        </button>
-                    `).join('')}
-                </div>
-                <div class="picker-content sticker-content" id="sticker-list">
-                    ${this.renderStickerList()}
+                <div class="xp-layout">
+                    <nav class="xp-rail" aria-label="Sticker paketleri">
+                        ${Object.entries(packs).map(([key, pack]) => `
+                            <button class="xp-rail-btn${key === this.currentPack && !this.searchQuery ? ' active' : ''}" type="button"
+                                    data-pack="${escapeStickerHtml(key)}" title="${escapeStickerHtml(pack.name)}" aria-label="${escapeStickerHtml(pack.name)}">
+                                ${renderStickerEmojiAsset(pack.icon, 'xp-rail-image')}
+                            </button>
+                        `).join('')}
+                    </nav>
+                    <div class="xp-body" id="sticker-list">${this.renderBody()}</div>
                 </div>
             </div>
         `;
     }
 
-    renderStickerList() {
-        const pack = this.getPacks()[this.currentPack];
-        if (!pack) return '';
-
-        return `
-            <div class="sticker-grid">
-                ${pack.stickers.map(sticker => `
-                    <button class="sticker-btn" 
-                            data-sticker-id="${escapeStickerHtml(sticker.id)}" 
-                            data-sticker-emoji="${escapeStickerHtml(sticker.emoji || '')}"
-                            data-sticker-image-url="${escapeStickerHtml(sticker.imageUrl || '')}"
-                            data-sticker-name="${escapeStickerHtml(sticker.name)}"
-                            title="${escapeStickerHtml(sticker.name)}"
-                            aria-label="${escapeStickerHtml(sticker.name)}">
-                        ${sticker.imageUrl
-                            ? `<img src="${escapeStickerHtml(sticker.imageUrl)}" alt="${escapeStickerHtml(sticker.name)}" class="sticker-image">`
-                            : renderStickerEmojiAsset(sticker.emoji)}
-                    </button>
-                `).join('')}
-            </div>
-        `;
+    updateView() {
+        this.container.querySelectorAll('.xp-rail-btn').forEach((btn) => {
+            btn.classList.toggle('active', !this.searchQuery && btn.dataset.pack === this.currentPack);
+        });
+        const list = this.container.querySelector('#sticker-list');
+        if (list) {
+            list.innerHTML = this.renderBody();
+            list.scrollTop = 0;
+        }
     }
 
     setupEventListeners() {
-        this.container.addEventListener('click', (e) => {
-            // Pack selection
-            const packBtn = e.target.closest('.picker-category-btn');
+        this.container.addEventListener('input', (event) => {
+            if (!event.target.matches('#sticker-search-input')) return;
+            this.searchQuery = event.target.value.trim().toLocaleLowerCase('tr');
+            const clear = this.container.querySelector('.xp-search-clear');
+            if (clear) clear.hidden = !this.searchQuery;
+            this.updateView();
+        });
+
+        this.container.addEventListener('click', (event) => {
+            if (event.target.closest('.xp-search-clear')) {
+                const input = this.container.querySelector('#sticker-search-input');
+                input.value = '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
+                return;
+            }
+
+            const packBtn = event.target.closest('.xp-rail-btn');
             if (packBtn) {
                 this.currentPack = packBtn.dataset.pack;
+                if (this.searchQuery) {
+                    this.searchQuery = '';
+                    const input = this.container.querySelector('#sticker-search-input');
+                    if (input) input.value = '';
+                    const clear = this.container.querySelector('.xp-search-clear');
+                    if (clear) clear.hidden = true;
+                }
                 this.updateView();
                 return;
             }
 
-            // Sticker selection
-            const stickerBtn = e.target.closest('.sticker-btn');
-            if (stickerBtn) {
-                const emoji = stickerBtn.dataset.stickerEmoji;
-                const imageUrl = stickerBtn.dataset.stickerImageUrl;
-                const id = stickerBtn.dataset.stickerId;
-                const name = stickerBtn.dataset.stickerName;
-                
-                if (this.onSelect && (emoji || imageUrl)) {
-                    this.onSelect({ id, emoji, imageUrl, name, type: 'sticker' });
-                    this.hide();
-                }
-            }
+            const stickerBtn = event.target.closest('.xp-sticker');
+            if (!stickerBtn) return;
+            const sticker = {
+                id: stickerBtn.dataset.stickerId,
+                emoji: stickerBtn.dataset.stickerEmoji,
+                imageUrl: stickerBtn.dataset.stickerImageUrl,
+                name: stickerBtn.dataset.stickerName,
+                type: 'sticker'
+            };
+            if (!sticker.emoji && !sticker.imageUrl) return;
+            const hadRecent = this.recentStickers.length > 0;
+            this.saveRecent({ id: sticker.id, emoji: sticker.emoji, imageUrl: sticker.imageUrl, name: sticker.name });
+            this.onSelect?.(sticker);
+            if (!hadRecent) this.render();
         });
     }
 
-    updateView() {
-        const packs = this.getPacks();
-        // Update title
-        const title = this.container.querySelector('.picker-title');
-        if (title) {
-            title.textContent = packs[this.currentPack]?.name || 'Stickerlar';
-        }
-
-        // Update category buttons
-        this.container.querySelectorAll('.picker-category-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.pack === this.currentPack);
-        });
-
-        // Update sticker list
-        const stickerList = document.getElementById('sticker-list');
-        if (stickerList) {
-            stickerList.innerHTML = this.renderStickerList();
-        }
+    focusSearch() {
+        this.container?.querySelector('#sticker-search-input')?.focus();
     }
 
     show() { this.container?.classList.remove('hidden'); }

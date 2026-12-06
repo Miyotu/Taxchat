@@ -322,7 +322,7 @@ body {
     transition: border-color var(--transition-fast, 150ms), background var(--transition-fast, 150ms);
 }
 .table-actions button:hover { border-color: var(--color-primary); }
-.table-actions button.primary { background: linear-gradient(135deg, var(--button-brand-start), var(--button-brand-mid) 52%, var(--button-brand-end)); color: #fff; border-color: rgba(244, 114, 182, 0.34); border-radius: 9px 3px 9px 3px; }
+.table-actions button.primary { background: linear-gradient(135deg, var(--button-brand-start), var(--button-brand-mid) 52%, var(--button-brand-end)); color: #fff; border-color: color-mix(in srgb, var(--color-primary) 34%, transparent); border-radius: 9px 3px 9px 3px; }
 .table-actions button.primary:hover { filter: brightness(1.1); }
 .table-actions button.danger { background: rgba(237, 66, 69, 0.12); color: var(--color-error); border-color: rgba(237, 66, 69, 0.35); }
 

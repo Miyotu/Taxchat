@@ -136,6 +136,55 @@ function canUndoMessage(message, deletedAt) {
 }
 
 // State
+// ---- In-app confirm dialog --------------------------------------------------------
+// Promise-based replacement for window.confirm() that follows the theme.
+function appConfirm({ title = 'Emin misin?', message = '', confirmLabel = 'Onayla', cancelLabel = 'İptal', danger = true } = {}) {
+    const modal = document.getElementById('app-confirm-modal');
+    if (!modal) return Promise.resolve(window.confirm(message || title));
+    const ok = document.getElementById('app-confirm-ok');
+    const cancel = document.getElementById('app-confirm-cancel');
+    document.getElementById('app-confirm-title').textContent = title;
+    document.getElementById('app-confirm-message').textContent = message;
+    ok.textContent = confirmLabel;
+    cancel.textContent = cancelLabel;
+    ok.className = `btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'}`;
+    modal.classList.toggle('is-danger', danger);
+    modal.classList.remove('hidden');
+    const previousFocus = document.activeElement;
+    setTimeout(() => (danger ? cancel : ok).focus(), 30);
+
+    return new Promise((resolve) => {
+        const finish = (result) => {
+            modal.classList.add('hidden');
+            ok.removeEventListener('click', onOk);
+            modal.querySelectorAll('[data-confirm-cancel]').forEach((el) => el.removeEventListener('click', onCancel));
+            document.removeEventListener('keydown', onKey, true);
+            previousFocus?.focus?.();
+            resolve(result);
+        };
+        const onOk = () => finish(true);
+        const onCancel = () => finish(false);
+        const onKey = (event) => {
+            if (event.key === 'Escape') { event.stopPropagation(); finish(false); }
+            if (event.key === 'Enter' && document.activeElement === ok) { event.preventDefault(); finish(true); }
+        };
+        ok.addEventListener('click', onOk);
+        modal.querySelectorAll('[data-confirm-cancel]').forEach((el) => el.addEventListener('click', onCancel));
+        document.addEventListener('keydown', onKey, true);
+    });
+}
+window.appConfirm = appConfirm;
+
+// Any avatar that fails to load falls back to the default picture instead of its alt text.
+document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || img.dataset.avatarFallback) return;
+    const hint = `${img.id} ${img.className} ${img.alt}`.toLowerCase();
+    if (!hint.includes('avatar')) return;
+    img.dataset.avatarFallback = '1';
+    img.src = '../../assets/images/default-avatar.svg';
+}, true);
+
 let currentUser = null;
 let currentConversation = null;
 let conversations = [];
@@ -1234,50 +1283,93 @@ function renderProfileModal(user) {
     reportButton?.classList.toggle('hidden', !!user?.isSelf);
 }
 
+const MINI_PROFILE_STATUS = {
+    online: 'Çevrimiçi',
+    away: 'Boşta',
+    busy: 'Rahatsız etmeyin',
+    invisible: 'Çevrimdışı',
+    offline: 'Çevrimdışı'
+};
+
 function renderMiniProfile(user) {
     const container = document.getElementById('mini-profile-card');
     if (!container) return;
 
     user = normalizeUserMediaFields(user || {});
-    const displayName = user?.displayName || user?.display_name || user?.username || 'Kullanici';
+    const displayName = user?.displayName || user?.display_name || user?.username || 'Kullanıcı';
     const avatar = getAvatarUrl(user?.avatarUrl || user?.avatar_url || '');
+    const status = MINI_PROFILE_STATUS[user?.status] ? user.status : 'offline';
     const customStatus = user?.customStatus || user?.custom_status || '';
-    const linksMarkup = buildProfileLinksMarkup(user, { mini: true });
-    const achievementsMarkup = buildProfileAchievementsMarkup(user, { mini: true });
-    const badgeMarkup = buildProfileBadgeMarkup(user);
     const joinDateLabel = user?.joinDate
-        ? new Date(user.joinDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' })
+        ? new Date(user.joinDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })
         : '';
     const bannerUrl = user?.profileBannerUrl || user?.profile_banner_url || '';
+    const verified = !!(user?.isVerified || user?.is_verified);
+
+    // Small round badge icons: verified, custom badge, featured achievements.
+    const icons = [];
+    if (verified) {
+        icons.push('<span class="mp-badge-icon is-verified" title="Doğrulanmış hesap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 7"/></svg></span>');
+    }
+    if (user?.badgeIconUrl) {
+        icons.push(`<span class="mp-badge-icon" title="${escapeHtml(user.badgeLabel || 'Rozet')}"><img src="${normalizeMediaUrl(user.badgeIconUrl)}" alt=""></span>`);
+    }
+    (user?.achievements?.featured || []).slice(0, 4).forEach((achievement) => {
+        const image = achievement?.imageUrl || achievement?.image_url || achievement?.iconUrl || '';
+        icons.push(`<span class="mp-badge-icon" title="${escapeHtml(achievement?.name || 'Başarım')}">${image
+            ? `<img src="${normalizeMediaUrl(image)}" alt="">`
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>'}</span>`);
+    });
+    const pillLabel = user?.badgeLabel || '';
+    const pillStyle = user?.badgeColor ? ` style="--mp-pill:${escapeHtml(user.badgeColor)}"` : '';
+
+    let primaryAction = '';
+    if (user?.isSelf) {
+        primaryAction = `<button type="button" class="mp-btn mp-btn-primary" data-mini-profile-open>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            Profili görüntüle</button>`;
+    } else if (!user?.isFriend) {
+        primaryAction = `<button type="button" class="mp-btn mp-btn-primary" data-mini-profile-add-friend>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+            Arkadaş ekle</button>`;
+    }
 
     container.dataset.profileDesign = getProfileDesignValue(user);
     container.innerHTML = `
-        <div class="mini-profile-banner"${bannerUrl ? ` style="background-image:url('${normalizeMediaUrl(bannerUrl)}')"` : ''}>
-            <div class="mini-profile-banner-fallback${bannerUrl ? ' hidden' : ''}"></div>
+        <div class="mp-banner${bannerUrl ? ' has-image' : ''}"${bannerUrl ? ` style="background-image:url('${normalizeMediaUrl(bannerUrl)}')"` : ''}>
+            <button type="button" class="mp-more" data-mini-profile-open title="Profili aç" aria-label="Profili aç">
+                <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+            </button>
         </div>
-        <div class="mini-profile-body">
-            <div class="mini-profile-head">
-                <div class="avatar avatar-lg">
-                    <img src="${avatar}" alt="${escapeHtml(displayName)}" onerror="this.src='${DEFAULT_AVATAR}'">
-                    <span class="status-indicator ${escapeHtml(user?.status || 'offline')}"></span>
-                </div>
-                <div class="mini-profile-copy">
-                    <h4>${escapeHtml(displayName)}</h4>
-                    <p>@${escapeHtml(user?.username || '')}</p>
-                    ${customStatus ? `<p>${escapeHtml(customStatus)}</p>` : ''}
-                </div>
+        <div class="mp-body">
+            <div class="mp-avatar">
+                <img src="${avatar}" alt="${escapeHtml(displayName)}" onerror="this.src='${DEFAULT_AVATAR}'">
             </div>
-            ${badgeMarkup ? `<div class="mini-profile-badges">${badgeMarkup}</div>` : ''}
-            <div class="mini-profile-meta">
-                ${joinDateLabel ? `<span class="profile-meta-chip">Katilim: ${escapeHtml(joinDateLabel)}</span>` : ''}
-                <span class="profile-meta-chip">${formatProfileNumber(user?.stats?.messagesSent || 0)} mesaj</span>
+            <div class="mp-identity">
+                <h4>${escapeHtml(displayName)}${verified ? '<span class="mp-verified" title="Doğrulanmış"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 1 2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 13 2.1 9.8l3-1.7.9-3.3 3.4.4z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/></svg></span>' : ''}</h4>
+                <p class="mp-username">@${escapeHtml(user?.username || '')}</p>
+                <p class="mp-status is-${status}"><span></span>${escapeHtml(customStatus || MINI_PROFILE_STATUS[status])}</p>
             </div>
-            ${user?.bio ? `<p class="mini-profile-bio">${escapeHtml(user.bio)}</p>` : ''}
-            ${linksMarkup ? `<div class="mini-profile-links">${linksMarkup}</div>` : ''}
-            ${achievementsMarkup ? `<div class="mini-profile-achievements">${achievementsMarkup}</div>` : ''}
-            <div class="mini-profile-actions">
-                <button type="button" class="btn btn-secondary" data-mini-profile-open>Profili Ac</button>
-                <button type="button" class="btn btn-primary" data-mini-profile-message ${user?.isSelf ? 'disabled' : ''}>Mesaj</button>
+            ${(icons.length || pillLabel) ? `
+                <div class="mp-badges">
+                    <div class="mp-badge-icons">${icons.join('')}</div>
+                    ${pillLabel ? `<span class="mp-pill"${pillStyle}>${escapeHtml(pillLabel)}</span>` : ''}
+                </div>` : ''}
+            <div class="mp-divider"></div>
+            <section class="mp-section">
+                <h5>Hakkımda</h5>
+                <p>${escapeHtml(user?.bio || 'Henüz bir şey yazmamış.')}</p>
+            </section>
+            ${joinDateLabel ? `
+                <section class="mp-section">
+                    <h5>AethroWire üyeliği</h5>
+                    <p>${escapeHtml(joinDateLabel)}</p>
+                </section>` : ''}
+            <div class="mp-actions">
+                ${primaryAction}
+                ${user?.isSelf ? '' : `<button type="button" class="mp-btn mp-btn-outline" data-mini-profile-message>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    Mesaj gönder</button>`}
             </div>
         </div>
     `;
@@ -1664,10 +1756,20 @@ function renderLocationShareContent(payload) {
         ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
         : '';
     const mapUrl = buildLocationShareMapUrl(payload);
+    const liveActive = payload?.live && payload?.liveUntil && new Date(payload.liveUntil).getTime() > Date.now();
+    const badge = payload?.live
+        ? (liveActive ? `Canlı · ${escapeHtml(liveUntilLabel(payload.liveUntil))}'e kadar` : 'Canlı konum sona erdi')
+        : 'Konum';
+    const mapPreview = hasCoordinates ? `
+            <div class="share-card-map" aria-hidden="true">
+                <div class="share-card-map-tiles">${locTilesHtml(latitude, longitude, 15, 320, 140)}</div>
+                <svg class="share-card-map-pin" viewBox="0 0 24 32"><path d="M12 0C5.4 0 0 5.2 0 11.6 0 20.3 12 32 12 32s12-11.7 12-20.4C24 5.2 18.6 0 12 0Z"/><circle cx="12" cy="11.5" r="4.6"/></svg>
+            </div>` : '';
 
     return `
-        <div class="share-card share-card-location">
-            <div class="share-card-badge">Konum</div>
+        <div class="share-card share-card-location${liveActive ? ' is-live' : ''}">
+            ${mapPreview}
+            <div class="share-card-badge">${badge}</div>
             <div class="share-card-header compact">
                 <div class="share-card-meta">
                     <div class="share-card-title">${escapeHtml(title)}</div>
@@ -1914,7 +2016,7 @@ function createChatItem(conversation) {
     const placeholderAttr = conversation.isPlaceholder ? 'data-placeholder="true"' : '';
 
     return `
-        <div class="chat-item${currentConversation?.id === conversation.id ? ' active' : ''}${conversation.isPlaceholder ? ' placeholder' : ''}" 
+        <div class="chat-item${currentConversation?.id === conversation.id ? ' active' : ''}${conversation.isPlaceholder ? ' placeholder' : ''}${unread > 0 ? ' has-unread' : ''}" 
              ${conversationAttr}
              ${userAttr}
              ${placeholderAttr}
@@ -1930,7 +2032,7 @@ function createChatItem(conversation) {
                 </div>
                 <div class="chat-item-preview">
                     <span class="chat-item-message">${escapeHtml(lastMessage)}</span>
-                    ${unread > 0 ? `<span class="chat-item-unread">${unread}</span>` : ''}
+                    ${unread > 0 ? `<span class="chat-item-unread">${unread > 99 ? '99+' : unread}</span>` : ''}
                 </div>
             </div>
         </div>
@@ -2342,6 +2444,61 @@ function updateAudioToggleVisual(button, isPlaying) {
     button.setAttribute('aria-label', isPlaying ? 'Ses kaydını duraklat' : 'Ses kaydını oynat');
 }
 
+const AUDIO_WAVE_BARS = 44;
+const audioWaveCache = new Map(); // url -> Promise<{ peaks, duration }>
+
+function audioDuration(player, audio) {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    const stored = Number(player.dataset.duration);
+    return Number.isFinite(stored) && stored > 0 ? stored : 0;
+}
+
+// Deterministic placeholder bars until (or if) the real waveform is decoded.
+function seededWave(seed, count) {
+    let h = 2166136261;
+    for (const ch of String(seed || 'x')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const out = [];
+    for (let k = 0; k < count; k++) {
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        out.push(0.25 + ((h >>> 0) % 1000) / 1000 * 0.65);
+    }
+    return out;
+}
+
+function decodeAudioWave(url) {
+    if (audioWaveCache.has(url)) return audioWaveCache.get(url);
+    const job = (async () => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('audio fetch failed');
+        const buffer = await response.arrayBuffer();
+        const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const ctx = new Ctx(1, 2, 44100);
+        const audioBuffer = await ctx.decodeAudioData(buffer);
+        const data = audioBuffer.getChannelData(0);
+        const block = Math.max(1, Math.floor(data.length / AUDIO_WAVE_BARS));
+        const peaks = [];
+        for (let k = 0; k < AUDIO_WAVE_BARS; k++) {
+            let sum = 0;
+            for (let n = 0; n < block; n++) {
+                const v = data[k * block + n] || 0;
+                sum += v * v;
+            }
+            peaks.push(Math.sqrt(sum / block));
+        }
+        const max = Math.max(...peaks, 0.0001);
+        return { peaks: peaks.map((v) => Math.max(0.12, v / max)), duration: audioBuffer.duration };
+    })();
+    audioWaveCache.set(url, job);
+    job.catch(() => audioWaveCache.delete(url));
+    return job;
+}
+
+function renderAudioWave(player, peaks) {
+    const wave = player.querySelector('[data-audio-wave]');
+    if (!wave) return;
+    wave.innerHTML = peaks.map((v) => `<span style="height:${Math.round(v * 100)}%"></span>`).join('');
+}
+
 function syncAudioPlayer(player) {
     if (!player) return;
 
@@ -2350,14 +2507,22 @@ function syncAudioPlayer(player) {
     const progress = player.querySelector('[data-audio-progress]');
     const current = player.querySelector('[data-audio-current]');
     const duration = player.querySelector('[data-audio-duration]');
-    if (!audio || !toggle || !progress) return;
+    const wave = player.querySelector('[data-audio-wave]');
+    if (!audio || !toggle) return;
 
-    const total = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const total = audioDuration(player, audio);
     const currentTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-    progress.value = String(total > 0 ? (currentTime / total) * 100 : 0);
+    const ratio = total > 0 ? Math.min(1, currentTime / total) : 0;
+    if (progress) progress.value = String(ratio * 100);
 
     if (current) current.textContent = formatAudioTime(currentTime);
     if (duration) duration.textContent = formatAudioTime(total);
+    if (wave) {
+        const bars = wave.children;
+        const played = Math.round(ratio * bars.length);
+        for (let k = 0; k < bars.length; k++) bars[k].classList.toggle('is-played', k < played);
+        wave.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+    }
 
     const isPlaying = !audio.paused && !audio.ended;
     player.classList.toggle('is-playing', isPlaying);
@@ -2378,21 +2543,65 @@ function bindAudioPlayer(player) {
 
     const audio = player.querySelector('[data-audio-source]');
     const toggle = player.querySelector('[data-audio-toggle]');
+    const wave = player.querySelector('[data-audio-wave]');
+    const speedBtn = player.querySelector('[data-audio-speed]');
+    const volume = player.querySelector('[data-audio-volume]');
     const progress = player.querySelector('[data-audio-progress]');
     const label = player.querySelector('.message-audio-label');
-    if (!audio || !toggle || !progress) return;
+    if (!audio || !toggle) return;
 
     const sync = () => syncAudioPlayer(player);
 
+    if (wave) {
+        renderAudioWave(player, seededWave(player.dataset.waveSeed || audio.src, AUDIO_WAVE_BARS));
+        // Note: decoding the file (OfflineAudioContext) crashes the Electron 28
+        // renderer on WebM/Opus voice notes, so the bars use a stable pattern.
+
+        const seekTo = (clientX) => {
+            const rect = wave.getBoundingClientRect();
+            const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+            const total = audioDuration(player, audio);
+            if (total > 0) audio.currentTime = ratio * total;
+            sync();
+        };
+        let dragging = false;
+        wave.addEventListener('pointerdown', (event) => {
+            dragging = true;
+            wave.setPointerCapture?.(event.pointerId);
+            seekTo(event.clientX);
+        });
+        wave.addEventListener('pointermove', (event) => { if (dragging) seekTo(event.clientX); });
+        wave.addEventListener('pointerup', () => { dragging = false; });
+        wave.addEventListener('keydown', (event) => {
+            const total = audioDuration(player, audio);
+            if (!total) return;
+            if (event.key === 'ArrowRight') audio.currentTime = Math.min(total, audio.currentTime + 5);
+            else if (event.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+            else return;
+            event.preventDefault();
+            sync();
+        });
+    }
+
+    speedBtn?.addEventListener('click', () => {
+        const speeds = [1, 1.5, 2];
+        const next = speeds[(speeds.indexOf(audio.playbackRate) + 1) % speeds.length] || 1;
+        audio.playbackRate = next;
+        speedBtn.textContent = `${next}x`;
+    });
+
+    volume?.addEventListener('input', () => {
+        audio.volume = Number(volume.value);
+        player.classList.toggle('is-silent', audio.volume === 0);
+    });
+
     toggle.addEventListener('click', async () => {
         if (audio.dataset.loadError) return;
-
         try {
             if (!audio.paused) {
                 audio.pause();
                 return;
             }
-
             pauseOtherAudioPlayers(audio);
             await audio.play();
         } catch (error) {
@@ -2402,14 +2611,27 @@ function bindAudioPlayer(player) {
         }
     });
 
-    progress.addEventListener('input', () => {
-        const total = Number.isFinite(audio.duration) ? audio.duration : 0;
+    progress?.addEventListener('input', () => {
+        const total = audioDuration(player, audio);
         if (total <= 0) return;
         audio.currentTime = (Number(progress.value) / 100) * total;
         sync();
     });
 
-    audio.addEventListener('loadedmetadata', sync);
+    // MediaRecorder WebM files report an infinite duration until seeked once.
+    audio.addEventListener('loadedmetadata', () => {
+        if (!Number.isFinite(audio.duration)) {
+            const restore = () => {
+                audio.removeEventListener('timeupdate', restore);
+                audio.currentTime = 0;
+                sync();
+            };
+            audio.addEventListener('timeupdate', restore);
+            try { audio.currentTime = 1e7; } catch (_) { /* ignore */ }
+        }
+        sync();
+    });
+    audio.addEventListener('durationchange', sync);
     audio.addEventListener('timeupdate', sync);
     audio.addEventListener('play', sync);
     audio.addEventListener('pause', sync);
@@ -2419,9 +2641,7 @@ function bindAudioPlayer(player) {
     });
     audio.addEventListener('error', () => {
         audio.dataset.loadError = 'true';
-        if (label) {
-            label.textContent = 'Ses kaydı yüklenemedi';
-        }
+        if (label) label.textContent = 'Ses kaydı yüklenemedi';
         toggle.disabled = true;
         sync();
     });
@@ -2494,28 +2714,38 @@ function createMessageBubble(message) {
 
         case 'audio':
             const audUrl = normalizeMediaUrl(fileUrl);
+            const isVoiceNote = /^voice-note-/i.test(fileName || '') || !fileName;
             contentHtml = `
                 <div class="message-audio">
-                    <div class="message-audio-player">
-                        <button class="message-audio-toggle" type="button" data-audio-toggle aria-label="Ses kaydını oynat">
-                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M8 6.82v10.36c0 .79.87 1.26 1.54.84l8.2-5.18a1 1 0 0 0 0-1.68l-8.2-5.18A1 1 0 0 0 8 6.82Z"/>
-                            </svg>
-                        </button>
-                        <div class="message-audio-track">
-                            <div class="message-audio-head">
-                                <span class="message-audio-label">${escapeHtml(fileName || 'Ses kaydı')}</span>
-                                <span class="message-audio-format">Voice</span>
+                    <div class="message-audio-player vm-player" data-wave-seed="${escapeHtml(String(message.id || ''))}">
+                        <div class="vm-head">
+                            <span class="vm-head-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2"/></svg>
+                            </span>
+                            <div class="vm-head-text">
+                                <strong class="message-audio-label">${escapeHtml(isVoiceNote ? 'Sesli mesaj' : fileName)}</strong>
+                                <small>${fileSize ? escapeHtml(formatFileSize(fileSize)) : 'Ses kaydı'}</small>
                             </div>
-                            <input class="message-audio-progress" type="range" min="0" max="100" step="0.1" value="0" data-audio-progress aria-label="Ses kaydı ilerlemesi">
-                            <div class="message-audio-meta">
-                                <span data-audio-current>00:00</span>
-                                <span data-audio-duration>00:00</span>
-                            </div>
-                            <audio class="message-audio-element" preload="metadata" src="${audUrl}" data-audio-source>
-                                Ses dosyası desteklenmiyor
-                            </audio>
                         </div>
+                        <div class="vm-body">
+                            <button class="message-audio-toggle vm-play" type="button" data-audio-toggle aria-label="Ses kaydını oynat">
+                                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6.82v10.36c0 .79.87 1.26 1.54.84l8.2-5.18a1 1 0 0 0 0-1.68l-8.2-5.18A1 1 0 0 0 8 6.82Z"/></svg>
+                            </button>
+                            <div class="vm-wave" data-audio-wave role="slider" tabindex="0" aria-label="Ses kaydı konumu" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+                            <button class="vm-speed" type="button" data-audio-speed title="Oynatma hızı">1x</button>
+                        </div>
+                        <div class="vm-times">
+                            <span data-audio-current>00:00</span>
+                            <span data-audio-duration>00:00</span>
+                        </div>
+                        <div class="vm-foot">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                            <input class="vm-volume" type="range" min="0" max="1" step="0.05" value="1" data-audio-volume aria-label="Ses düzeyi">
+                        </div>
+                        <input class="message-audio-progress" type="range" min="0" max="100" step="0.1" value="0" data-audio-progress hidden aria-hidden="true" tabindex="-1">
+                        <audio class="message-audio-element" preload="metadata" src="${audUrl}" data-audio-source>
+                            Ses dosyası desteklenmiyor
+                        </audio>
                     </div>
                 </div>
             `;
@@ -3016,10 +3246,11 @@ function setupEventListeners() {
         createReminderFromPayload(payload, currentConversation?.id);
     });
 
-    chatMessages?.addEventListener('click', (event) => {
+    // Any avatar/name marked as a profile trigger (DMs, server messages, member lists).
+    document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
         const trigger = target?.closest('.user-profile-trigger');
-        if (!trigger) return;
+        if (!trigger || trigger.id === 'user-name') return;
         event.preventDefault();
         event.stopPropagation();
         const userId = Number(trigger.dataset.userId);
@@ -3096,6 +3327,14 @@ function setupEventListeners() {
         if (openButton && miniProfileActiveUserId) {
             hideMiniProfile();
             await viewUserProfile(miniProfileActiveUserId);
+            return;
+        }
+
+        const addFriendButton = target?.closest('[data-mini-profile-add-friend]');
+        if (addFriendButton && miniProfileActiveUserId && !addFriendButton.disabled) {
+            addFriendButton.disabled = true;
+            await sendFriendRequest(miniProfileActiveUserId);
+            addFriendButton.innerHTML = 'İstek gönderildi';
             return;
         }
 
@@ -3221,9 +3460,16 @@ function setupEventListeners() {
     });
 
     document.getElementById('expression-picker-close')?.addEventListener('click', closeExpressionPicker);
+    document.getElementById('expression-picker')?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        closeExpressionPicker();
+        messageInput?.focus();
+    });
     document.querySelectorAll('[data-expression-tab]').forEach((button) => {
         button.addEventListener('click', () => {
             setExpressionTab(button.dataset.expressionTab);
+            focusExpressionSearch();
         });
     });
     document.querySelectorAll('[data-attachment-action]').forEach((button) => {
@@ -3275,6 +3521,11 @@ function setupEventListeners() {
             content?.classList.toggle('hidden');
         });
     });
+
+    initInfoPanelActions();
+    initShareSheets();
+    initAddFriendForm();
+    initMessageSearchFilters();
 
     // Message search
     document.getElementById('search-messages-btn')?.addEventListener('click', toggleMessageSearch);
@@ -3412,6 +3663,9 @@ function setupEventListeners() {
         syncPollOptionIndexes();
     });
     document.getElementById('voice-note-btn')?.addEventListener('click', toggleVoiceNoteRecording);
+    document.getElementById('voice-note-pause')?.addEventListener('click', toggleVoiceNotePause);
+    document.getElementById('voice-note-cancel')?.addEventListener('click', () => finishVoiceNote(false));
+    document.getElementById('voice-note-send')?.addEventListener('click', () => finishVoiceNote(true));
 
     // Hide context menu on click
     document.addEventListener('click', () => {
@@ -3785,7 +4039,7 @@ function switchTab(tab) {
     document.getElementById('server-panel')?.classList.toggle('hidden', !serverMode);
     document.querySelector('.sidebar-search')?.classList.toggle('hidden', serverMode);
     document.getElementById('server-stage')?.classList.toggle('hidden', !serverMode);
-    document.getElementById('server-members')?.classList.toggle('hidden', !serverMode);
+    window.onServerTabChange?.(serverMode);
     if (serverMode) {
         document.getElementById('chat-empty')?.classList.add('hidden');
         document.getElementById('chat-active')?.classList.add('hidden');
@@ -3883,13 +4137,17 @@ function openNewChatModal(mode = 'chat') {
     }
     if (input) {
         input.value = '';
-        input.placeholder = mode === 'add-friend' ? 'Kullanıcı ara...' : 'Arkadaş ara...';
+        input.placeholder = mode === 'add-friend' ? '@kullanıcıadı' : 'Arkadaş ara...';
     }
+    modal?.classList.toggle('is-add-friend', mode === 'add-friend');
+    const sendBtn = document.getElementById('add-friend-send-btn');
+    if (sendBtn) sendBtn.disabled = true;
     if (results) {
         results.innerHTML = '';
     }
     if (noteInput) noteInput.value = '';
-    if (noteGroup) noteGroup.classList.toggle('hidden', mode !== 'add-friend');
+    // The add-friend form is just a username field (no note, no result list).
+    if (noteGroup) noteGroup.classList.add('hidden');
     
     openModal('new-chat-modal');
     
@@ -4482,7 +4740,7 @@ function showInAppNotification(title, body, avatarUrl, conversationId) {
 }
 
 async function searchUsers(e) {
-    const query = e.target.value.trim();
+    const query = e.target.value.trim().replace(/^@/, '');
     
     if (newChatMode === 'chat') {
         renderFriendSearchResults(filterFriends(query));
@@ -4506,7 +4764,8 @@ async function searchUsers(e) {
         if (data.success) {
             // Backend returns data.data array
             const users = data.data || data.users || [];
-            renderUserSearchResults(users);
+            lastFriendSearchUsers = users;
+            if (newChatMode !== 'add-friend') renderUserSearchResults(users);
         }
     } catch (error) {
         console.error('Search users error:', error);
@@ -5127,7 +5386,13 @@ function toggleExpressionPicker(tab = 'emoji') {
     picker.classList.toggle('hidden', !shouldOpen);
     if (shouldOpen) {
         closeAttachmentMenu();
+        focusExpressionSearch();
     }
+}
+
+function focusExpressionSearch() {
+    const pickers = { emoji: emojiPicker, sticker: stickerPicker, gif: gifPicker };
+    requestAnimationFrame(() => pickers[activeExpressionTab]?.focusSearch?.());
 }
 
 function toggleEmojiPicker() {
@@ -5375,14 +5640,117 @@ async function joinSharedGroup(groupId) {
     }
 }
 
+// ---- Share sheets (poll / event / date / reminder) helpers --------------------
+function pad2(n) { return String(n).padStart(2, '0'); }
+function toLocalDateValue(date) { return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`; }
+function toLocalTimeValue(date) { return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`; }
+function toLocalDateTimeValue(date) { return `${toLocalDateValue(date)}T${toLocalTimeValue(date)}`; }
+
+// Combines "<prefix>-day" + "<prefix>-time" into the hidden "<prefix>-target-at".
+function syncWhenFields(prefix) {
+    const day = document.getElementById(`${prefix}-day`)?.value;
+    const time = document.getElementById(`${prefix}-time`)?.value || '09:00';
+    const target = document.getElementById(`${prefix}-target-at`);
+    if (target) target.value = day ? `${day}T${time}` : '';
+}
+
+function applyWhenPreset(prefix, preset) {
+    const now = new Date();
+    const d = new Date(now);
+    let time = document.getElementById(`${prefix}-time`)?.value || '09:00';
+    switch (preset) {
+        case 'today': break;
+        case 'tomorrow': d.setDate(d.getDate() + 1); break;
+        case 'weekend': d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); break;
+        case 'nextweek': d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); break;
+        case 'in30': d.setMinutes(d.getMinutes() + 30); time = toLocalTimeValue(d); break;
+        case 'in60': d.setHours(d.getHours() + 1); time = toLocalTimeValue(d); break;
+        case 'tonight': time = '20:00'; if (now.getHours() >= 20) d.setDate(d.getDate() + 1); break;
+        case 'tomorrow9': d.setDate(d.getDate() + 1); time = '09:00'; break;
+        default: return;
+    }
+    const dayInput = document.getElementById(`${prefix}-day`);
+    const timeInput = document.getElementById(`${prefix}-time`);
+    if (dayInput) dayInput.value = toLocalDateValue(d);
+    if (timeInput) timeInput.value = time;
+    syncWhenFields(prefix);
+}
+
+function setActiveChip(group, chip) {
+    group?.querySelectorAll('.loc-chip').forEach((el) => el.classList.toggle('active', el === chip));
+}
+
+function setEventMode(mode) {
+    const value = mode === 'online' ? 'online' : 'physical';
+    const input = document.getElementById('event-mode');
+    if (input) input.value = value;
+    document.querySelectorAll('[data-segment="event-mode"] button').forEach((btn) => btn.classList.toggle('active', btn.dataset.value === value));
+    document.getElementById('event-location')?.classList.toggle('hidden', value !== 'physical');
+    document.getElementById('event-url')?.classList.toggle('hidden', value !== 'online');
+}
+
+function syncEventTimes() {
+    const day = document.getElementById('event-day')?.value;
+    const start = document.getElementById('event-start-time')?.value || '20:00';
+    const end = document.getElementById('event-end-time')?.value || start;
+    const startsAt = document.getElementById('event-starts-at');
+    const endsAt = document.getElementById('event-ends-at');
+    if (!day) {
+        if (startsAt) startsAt.value = '';
+        if (endsAt) endsAt.value = '';
+        return;
+    }
+    const startDate = new Date(`${day}T${start}`);
+    const endDate = new Date(`${day}T${end}`);
+    // An end time before the start means the event runs past midnight.
+    if (endDate <= startDate) endDate.setDate(endDate.getDate() + 1);
+    if (startsAt) startsAt.value = toLocalDateTimeValue(startDate);
+    if (endsAt) endsAt.value = toLocalDateTimeValue(endDate);
+}
+
+function initShareSheets() {
+    document.querySelectorAll('[data-preset-target]').forEach((group) => {
+        const prefix = group.dataset.presetTarget;
+        group.addEventListener('click', (event) => {
+            const chip = event.target.closest('.loc-chip');
+            if (!chip) return;
+            setActiveChip(group, chip);
+            applyWhenPreset(prefix, chip.dataset.preset);
+        });
+        ['day', 'time'].forEach((part) => {
+            document.getElementById(`${prefix}-${part}`)?.addEventListener('input', () => {
+                setActiveChip(group, null);
+                syncWhenFields(prefix);
+            });
+        });
+    });
+    document.querySelector('[data-chip-group="poll-duration"]')?.addEventListener('click', (event) => {
+        const chip = event.target.closest('.loc-chip');
+        if (!chip) return;
+        setActiveChip(chip.parentElement, chip);
+        const minutes = Number(chip.dataset.minutes) || 0;
+        const input = document.getElementById('poll-expires-at');
+        if (input) input.value = minutes ? toLocalDateTimeValue(new Date(Date.now() + minutes * 60000)) : '';
+    });
+    document.querySelector('[data-segment="event-mode"]')?.addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-value]');
+        if (btn) setEventMode(btn.dataset.value);
+    });
+}
+
 function resetEventShareForm() {
     const fields = ['event-title', 'event-description', 'event-starts-at', 'event-ends-at', 'event-url', 'event-location'];
     fields.forEach((id) => {
         const element = document.getElementById(id);
         if (element) element.value = '';
     });
-    const modeInput = document.getElementById('event-mode');
-    if (modeInput) modeInput.value = 'physical';
+    const dayInput = document.getElementById('event-day');
+    if (dayInput) dayInput.value = toLocalDateValue(new Date());
+    const startTime = document.getElementById('event-start-time');
+    const endTime = document.getElementById('event-end-time');
+    if (startTime) startTime.value = '20:00';
+    if (endTime) endTime.value = '22:00';
+    setEventMode('physical');
 }
 
 function openEventShareModal() {
@@ -5395,6 +5763,7 @@ function openEventShareModal() {
 }
 
 async function createEventShare() {
+    syncEventTimes();
     const title = document.getElementById('event-title')?.value?.trim();
     const description = document.getElementById('event-description')?.value?.trim();
     const startsAt = document.getElementById('event-starts-at')?.value;
@@ -5435,11 +5804,15 @@ async function createEventShare() {
 }
 
 function resetDateShareForm() {
-    const fields = ['date-share-title', 'date-share-target-at', 'date-share-note'];
+    const fields = ['date-share-title', 'date-share-target-at'];
     fields.forEach((id) => {
         const element = document.getElementById(id);
         if (element) element.value = '';
     });
+    const group = document.querySelector('[data-preset-target="date-share"]');
+    const tomorrow = group?.querySelector('[data-preset="tomorrow"]');
+    setActiveChip(group, tomorrow);
+    applyWhenPreset('date-share', 'tomorrow');
 }
 
 function openDateShareModal() {
@@ -5452,6 +5825,7 @@ function openDateShareModal() {
 }
 
 async function createDateShare() {
+    syncWhenFields('date-share');
     const title = document.getElementById('date-share-title')?.value?.trim();
     const targetAt = document.getElementById('date-share-target-at')?.value;
     const note = document.getElementById('date-share-note')?.value?.trim();
@@ -5480,12 +5854,294 @@ async function createDateShare() {
     closeModal('date-share-modal');
 }
 
-function resetLocationShareForm() {
-    const fields = ['location-share-title', 'location-share-address', 'location-share-latitude', 'location-share-longitude', 'location-share-note'];
-    fields.forEach((id) => {
-        const element = document.getElementById(id);
-        if (element) element.value = '';
+// ---- Location share: map picker -------------------------------------------------
+// Tiles: Esri Canvas basemaps (no key, works from file://). Search / reverse geocoding: Nominatim.
+const LOC_TILE = 256;
+const LOC_MIN_ZOOM = 3;
+const LOC_MAX_ZOOM = 16; // Esri Canvas tiles stop at 16
+const LOC_DEFAULT = { lat: 41.0369, lon: 28.985, zoom: 15 }; // Taksim, İstanbul
+const locState = {
+    lat: LOC_DEFAULT.lat,
+    lon: LOC_DEFAULT.lon,
+    zoom: LOC_DEFAULT.zoom,
+    place: null,          // { name, address }
+    mode: 'selected',
+    liveMinutes: 60,
+    geocodeTimer: null,
+    geocodeSeq: 0,
+    initialized: false
+};
+let activeLiveLocation = null; // { messageId, conversationId, until, watchId, lastLat, lastLon, lastSent }
+
+function locProject(lat, lon, zoom) {
+    const scale = LOC_TILE * Math.pow(2, zoom);
+    const sin = Math.sin((Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 180);
+    return {
+        x: ((lon + 180) / 360) * scale,
+        y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale
+    };
+}
+
+function locUnproject(x, y, zoom) {
+    const scale = LOC_TILE * Math.pow(2, zoom);
+    const lon = (x / scale) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * y) / scale;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat, lon };
+}
+
+function locTileStyle() {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--color-bg-primary').trim();
+    const m = bg.match(/^#?([0-9a-f]{6})$/i);
+    if (!m) return 'World_Dark_Gray_Base';
+    const n = parseInt(m[1], 16);
+    const luminance = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return luminance > 0.6 ? 'World_Light_Gray_Base' : 'World_Dark_Gray_Base';
+}
+
+// Tile mosaic (HTML) centred on lat/lon for a box of `width` x `height`.
+function locTilesHtml(lat, lon, zoom, width, height) {
+    const z = Math.round(zoom);
+    const center = locProject(lat, lon, z);
+    const left = center.x - width / 2;
+    const top = center.y - height / 2;
+    const max = Math.pow(2, z);
+    const style = locTileStyle();
+    const x0 = Math.floor(left / LOC_TILE);
+    const y0 = Math.floor(top / LOC_TILE);
+    const x1 = Math.floor((left + width) / LOC_TILE);
+    const y1 = Math.floor((top + height) / LOC_TILE);
+    const html = [];
+    for (let ty = y0; ty <= y1; ty++) {
+        if (ty < 0 || ty >= max) continue;
+        for (let tx = x0; tx <= x1; tx++) {
+            const wrapped = ((tx % max) + max) % max;
+            html.push(`<img src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/${z}/${ty}/${wrapped}" alt="" draggable="false" style="left:${Math.round(tx * LOC_TILE - left)}px;top:${Math.round(ty * LOC_TILE - top)}px">`);
+        }
+    }
+    return html.join('');
+}
+
+function renderLocTiles(layer, lat, lon, zoom, width, height) {
+    if (layer) layer.innerHTML = locTilesHtml(lat, lon, zoom, width, height);
+}
+
+function drawLocMap() {
+    const map = document.getElementById('loc-map');
+    if (!map) return;
+    renderLocTiles(document.getElementById('loc-map-tiles'), locState.lat, locState.lon, locState.zoom, map.clientWidth, map.clientHeight);
+}
+
+function setLocCenter(lat, lon, zoom = locState.zoom, { geocode = true } = {}) {
+    locState.lat = Math.max(-85, Math.min(85, lat));
+    locState.lon = ((lon + 540) % 360) - 180;
+    locState.zoom = Math.max(LOC_MIN_ZOOM, Math.min(LOC_MAX_ZOOM, Math.round(zoom)));
+    drawLocMap();
+    if (geocode) scheduleLocReverseGeocode();
+}
+
+function setLocPlace(name, address, status = 'ready') {
+    locState.place = name ? { name, address: address || '' } : null;
+    const nameEl = document.getElementById('loc-place-name');
+    const addrEl = document.getElementById('loc-place-address');
+    const badge = document.getElementById('loc-place-badge');
+    if (nameEl) nameEl.textContent = name || 'Seçili nokta';
+    if (addrEl) addrEl.textContent = address || `${locState.lat.toFixed(5)}, ${locState.lon.toFixed(5)}`;
+    if (badge) {
+        badge.textContent = status === 'loading' ? 'Aranıyor…' : status === 'error' ? 'Adres yok' : 'Hazır';
+        badge.dataset.status = status;
+    }
+}
+
+function scheduleLocReverseGeocode() {
+    clearTimeout(locState.geocodeTimer);
+    setLocPlace(locState.place?.name || 'Seçili nokta', 'Adres aranıyor…', 'loading');
+    locState.geocodeTimer = setTimeout(locReverseGeocode, 700);
+}
+
+async function locReverseGeocode() {
+    const seq = ++locState.geocodeSeq;
+    try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=tr&zoom=17&lat=${locState.lat}&lon=${locState.lon}`;
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const data = await response.json();
+        if (seq !== locState.geocodeSeq) return;
+        const a = data.address || {};
+        const name = data.name || a.amenity || a.attraction || a.road || a.neighbourhood || a.suburb || 'Seçili nokta';
+        const parts = [a.suburb || a.neighbourhood, a.town || a.city || a.county || a.province, a.country].filter(Boolean);
+        setLocPlace(name, [...new Set(parts)].join(', ') || data.display_name || '', 'ready');
+    } catch (error) {
+        if (seq !== locState.geocodeSeq) return;
+        setLocPlace('Seçili nokta', '', 'error');
+    }
+}
+
+async function locSearch(query) {
+    const box = document.getElementById('loc-search-results');
+    if (!box) return;
+    const q = String(query || '').trim();
+    if (q.length < 2) {
+        box.classList.add('hidden');
+        return;
+    }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="loc-search-empty">Aranıyor…</div>';
+    try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=tr&limit=6&q=${encodeURIComponent(q)}`;
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const results = await response.json();
+        if (!Array.isArray(results) || !results.length) {
+            box.innerHTML = '<div class="loc-search-empty">Sonuç bulunamadı</div>';
+            return;
+        }
+        box.innerHTML = results.map((item) => {
+            const name = item.name || String(item.display_name || '').split(',')[0];
+            return `<button type="button" class="loc-search-item" data-lat="${escapeHtml(item.lat)}" data-lon="${escapeHtml(item.lon)}" data-name="${escapeHtml(name)}" data-address="${escapeHtml(item.display_name || '')}">
+                <strong>${escapeHtml(name)}</strong><span>${escapeHtml(item.display_name || '')}</span>
+            </button>`;
+        }).join('');
+    } catch (error) {
+        box.innerHTML = '<div class="loc-search-empty">Arama yapılamadı. İnternet bağlantını kontrol et.</div>';
+    }
+}
+
+function getDevicePosition() {
+    return new Promise((resolve, reject) => {
+        if (!navigator?.geolocation) {
+            reject(new Error('unsupported'));
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
     });
+}
+
+async function locGoToDevice() {
+    const badge = document.getElementById('loc-place-badge');
+    if (badge) { badge.textContent = 'Konum alınıyor…'; badge.dataset.status = 'loading'; }
+    try {
+        const position = await getDevicePosition();
+        setLocCenter(position.coords.latitude, position.coords.longitude, Math.max(locState.zoom, 16));
+        return position;
+    } catch (error) {
+        console.error('Location lookup error:', error);
+        showToast('Cihaz konumu alınamadı. Haritadan bir nokta seçebilirsin.', 'error');
+        setLocPlace(locState.place?.name || 'Seçili nokta', locState.place?.address || '', 'ready');
+        return null;
+    }
+}
+
+function setLocMode(mode) {
+    locState.mode = mode;
+    const label = document.getElementById('loc-mode-label');
+    if (label) label.textContent = mode === 'current' ? 'Mevcut konum' : mode === 'live' ? 'Canlı konum' : 'Seçili konum';
+    document.getElementById('loc-live-durations')?.classList.toggle('hidden', mode !== 'live');
+    if (mode === 'current' || mode === 'live') locGoToDevice();
+}
+
+function initLocationPicker() {
+    if (locState.initialized) return;
+    const map = document.getElementById('loc-map');
+    if (!map) return;
+    locState.initialized = true;
+
+    let drag = null;
+    map.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const c = locProject(locState.lat, locState.lon, locState.zoom);
+        drag = { x: event.clientX, y: event.clientY, cx: c.x, cy: c.y, moved: false };
+        map.setPointerCapture?.(event.pointerId);
+        map.classList.add('is-dragging');
+    });
+    map.addEventListener('pointermove', (event) => {
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+        const p = locUnproject(drag.cx - dx, drag.cy - dy, locState.zoom);
+        setLocCenter(p.lat, p.lon, locState.zoom, { geocode: false });
+    });
+    const endDrag = () => {
+        if (!drag) return;
+        const moved = drag.moved;
+        drag = null;
+        map.classList.remove('is-dragging');
+        if (moved) {
+            if (locState.mode !== 'selected') {
+                document.querySelector('input[name="loc-mode"][value="selected"]').checked = true;
+                setLocMode('selected');
+            }
+            scheduleLocReverseGeocode();
+        }
+    };
+    map.addEventListener('pointerup', endDrag);
+    map.addEventListener('pointercancel', endDrag);
+    map.addEventListener('wheel', (event) => {
+        event.preventDefault();
+        setLocCenter(locState.lat, locState.lon, locState.zoom + (event.deltaY < 0 ? 1 : -1), { geocode: false });
+    }, { passive: false });
+    map.addEventListener('keydown', (event) => {
+        const step = 60;
+        const c = locProject(locState.lat, locState.lon, locState.zoom);
+        const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        if (moves[event.key]) {
+            event.preventDefault();
+            const p = locUnproject(c.x + moves[event.key][0], c.y + moves[event.key][1], locState.zoom);
+            setLocCenter(p.lat, p.lon);
+        } else if (event.key === '+' || event.key === '=') {
+            setLocCenter(locState.lat, locState.lon, locState.zoom + 1, { geocode: false });
+        } else if (event.key === '-') {
+            setLocCenter(locState.lat, locState.lon, locState.zoom - 1, { geocode: false });
+        }
+    });
+
+    document.getElementById('loc-zoom-in')?.addEventListener('click', () => setLocCenter(locState.lat, locState.lon, locState.zoom + 1, { geocode: false }));
+    document.getElementById('loc-zoom-out')?.addEventListener('click', () => setLocCenter(locState.lat, locState.lon, locState.zoom - 1, { geocode: false }));
+    document.getElementById('loc-locate-btn')?.addEventListener('click', locGoToDevice);
+
+    let searchTimer = null;
+    const input = document.getElementById('loc-search-input');
+    input?.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        // Nominatim asks for at most one request per second.
+        searchTimer = setTimeout(() => locSearch(input.value), 900);
+    });
+    document.getElementById('loc-search-form')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        clearTimeout(searchTimer);
+        locSearch(input.value);
+    });
+    document.getElementById('loc-search-results')?.addEventListener('click', (event) => {
+        const item = event.target.closest('.loc-search-item');
+        if (!item) return;
+        document.getElementById('loc-search-results').classList.add('hidden');
+        document.querySelector('input[name="loc-mode"][value="selected"]').checked = true;
+        setLocMode('selected');
+        setLocCenter(Number(item.dataset.lat), Number(item.dataset.lon), 16, { geocode: false });
+        const parts = String(item.dataset.address || '').split(',').map((part) => part.trim());
+        setLocPlace(item.dataset.name, parts.slice(1, 4).join(', '), 'ready');
+    });
+
+    document.querySelectorAll('input[name="loc-mode"]').forEach((radio) => {
+        radio.addEventListener('change', () => setLocMode(radio.value));
+    });
+    document.getElementById('loc-live-durations')?.addEventListener('click', (event) => {
+        const chip = event.target.closest('.loc-chip');
+        if (!chip) return;
+        locState.liveMinutes = Number(chip.dataset.minutes) || 60;
+        document.querySelectorAll('#loc-live-durations .loc-chip').forEach((el) => el.classList.toggle('active', el === chip));
+    });
+}
+
+function resetLocationShareForm() {
+    const input = document.getElementById('loc-search-input');
+    if (input) input.value = '';
+    document.getElementById('loc-search-results')?.classList.add('hidden');
+    const selected = document.querySelector('input[name="loc-mode"][value="selected"]');
+    if (selected) selected.checked = true;
+    locState.mode = 'selected';
+    document.getElementById('loc-live-durations')?.classList.add('hidden');
+    const label = document.getElementById('loc-mode-label');
+    if (label) label.textContent = 'Seçili konum';
 }
 
 function parseCoordinateInput(value) {
@@ -5500,96 +6156,118 @@ function openLocationShareModal() {
         showToast('Önce bir sohbet seçin', 'warning');
         return;
     }
+    initLocationPicker();
     resetLocationShareForm();
     openModal('location-share-modal');
+    requestAnimationFrame(() => {
+        setLocCenter(locState.lat, locState.lon, locState.zoom);
+    });
 }
 
+// Kept for the old "Cihazdan Al" entry point.
 function fillCurrentLocationFields() {
-    if (!navigator?.geolocation) {
-        showToast('Tarayıcı konum paylaşımını desteklemiyor', 'error');
-        return;
-    }
+    locGoToDevice();
+}
 
-    const button = document.getElementById('fill-current-location-btn');
-    if (button instanceof HTMLButtonElement) {
-        button.disabled = true;
-        button.textContent = 'Konum aliniyor...';
-    }
-
-    navigator.geolocation.getCurrentPosition((position) => {
-        const latitudeField = document.getElementById('location-share-latitude');
-        const longitudeField = document.getElementById('location-share-longitude');
-        const titleField = document.getElementById('location-share-title');
-
-        if (latitudeField) latitudeField.value = position.coords.latitude.toFixed(6);
-        if (longitudeField) longitudeField.value = position.coords.longitude.toFixed(6);
-        if (titleField && !titleField.value.trim()) {
-            titleField.value = 'Canli Konum';
-        }
-
-        if (button instanceof HTMLButtonElement) {
-            button.disabled = false;
-            button.textContent = 'Cihazdan Al';
-        }
-
-        showToast('Konum alanlari dolduruldu', 'success');
-    }, (error) => {
-        console.error('Location lookup error:', error);
-        if (button instanceof HTMLButtonElement) {
-            button.disabled = false;
-            button.textContent = 'Cihazdan Al';
-        }
-        showToast('Konum alinamadi. Elle girebilirsiniz.', 'error');
-    }, {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0
-    });
+function liveUntilLabel(until) {
+    const date = new Date(until);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 }
 
 async function createLocationShare() {
-    const title = document.getElementById('location-share-title')?.value?.trim();
-    const address = document.getElementById('location-share-address')?.value?.trim();
-    const note = document.getElementById('location-share-note')?.value?.trim();
-    const latitude = parseCoordinateInput(document.getElementById('location-share-latitude')?.value);
-    const longitude = parseCoordinateInput(document.getElementById('location-share-longitude')?.value);
-    const hasLatitudeInput = document.getElementById('location-share-latitude')?.value?.trim();
-    const hasLongitudeInput = document.getElementById('location-share-longitude')?.value?.trim();
-    const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
-
-    if (!title && !address && !hasCoordinates) {
-        showToast('En az adres, baslik veya koordinat girin', 'error');
-        return;
+    const button = document.getElementById('create-location-share-btn');
+    if (button) button.disabled = true;
+    try {
+        let lat = locState.lat;
+        let lon = locState.lon;
+        if (locState.mode === 'current' || locState.mode === 'live') {
+            const position = await getDevicePosition().catch(() => null);
+            if (!position) {
+                showToast('Cihaz konumu alınamadı. "Seçili konum" ile haritadan paylaşabilirsin.', 'error');
+                return;
+            }
+            lat = position.coords.latitude;
+            lon = position.coords.longitude;
+        }
+        const live = locState.mode === 'live';
+        const until = live ? new Date(Date.now() + locState.liveMinutes * 60000).toISOString() : null;
+        const payload = {
+            kind: 'location',
+            shareId: generateStructuredShareId('location'),
+            title: locState.mode === 'selected' ? (locState.place?.name || 'Konum') : (live ? 'Canlı konum' : 'Mevcut konum'),
+            address: locState.mode === 'selected' ? (locState.place?.address || '') : '',
+            note: '',
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lon.toFixed(6)),
+            mode: locState.mode,
+            live,
+            liveUntil: until
+        };
+        await sendStructuredShareMessage(payload);
+        closeModal('location-share-modal');
+        if (live) startLiveLocationUpdates(payload);
+    } finally {
+        if (button) button.disabled = false;
     }
+}
 
-    if ((hasLatitudeInput && !Number.isFinite(latitude)) || (hasLongitudeInput && !Number.isFinite(longitude))) {
-        showToast('Koordinat alanlari sayi olmali', 'error');
-        return;
-    }
+// Live location: after sending, keep the card's coordinates fresh by editing the
+// message while the app is open, until the chosen time runs out.
+function startLiveLocationUpdates(payload) {
+    stopLiveLocationUpdates();
+    const conversationId = currentConversation?.id;
+    if (!conversationId || !navigator?.geolocation) return;
+    const state = { payload, conversationId, until: new Date(payload.liveUntil).getTime(), lastLat: payload.latitude, lastLon: payload.longitude, lastSent: Date.now(), messageId: null };
+    activeLiveLocation = state;
+    state.watchId = navigator.geolocation.watchPosition(async (position) => {
+        if (activeLiveLocation !== state) return;
+        if (Date.now() > state.until) {
+            stopLiveLocationUpdates();
+            return;
+        }
+        const { latitude, longitude } = position.coords;
+        const movedMeters = Math.hypot((latitude - state.lastLat) * 111320, (longitude - state.lastLon) * 111320 * Math.cos(latitude * Math.PI / 180));
+        if (movedMeters < 25 || Date.now() - state.lastSent < 60000) return;
+        if (!state.messageId) {
+            const el = [...document.querySelectorAll('.message.sent[data-structured-share-payload]')]
+                .find((node) => String(node.dataset.structuredSharePayload || '').includes(payload.shareId));
+            state.messageId = el?.dataset.messageId || null;
+        }
+        if (!state.messageId) return;
+        const updated = { ...payload, latitude: Number(latitude.toFixed(6)), longitude: Number(longitude.toFixed(6)) };
+        try {
+            const token = await window.electronAPI.store.get('token');
+            await fetch(`${API_URL}/chats/${state.conversationId}/messages/${state.messageId}`, {
+                method: 'PUT',
+                headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content: buildStructuredShareContent(updated) })
+            });
+            state.lastLat = latitude;
+            state.lastLon = longitude;
+            state.lastSent = Date.now();
+        } catch (error) {
+            console.warn('Live location update failed:', error);
+        }
+    }, () => stopLiveLocationUpdates(), { enableHighAccuracy: true, maximumAge: 30000 });
+    state.stopTimer = setTimeout(stopLiveLocationUpdates, Math.max(0, state.until - Date.now()));
+}
 
-    if (hasCoordinates && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180)) {
-        showToast('Koordinat araligi gecersiz', 'error');
-        return;
-    }
-
-    await sendStructuredShareMessage({
-        kind: 'location',
-        shareId: generateStructuredShareId('location'),
-        title: title || address || 'Konum',
-        address: address || '',
-        note,
-        latitude: hasCoordinates ? latitude : null,
-        longitude: hasCoordinates ? longitude : null
-    });
-    closeModal('location-share-modal');
+function stopLiveLocationUpdates() {
+    if (!activeLiveLocation) return;
+    if (activeLiveLocation.watchId != null) navigator.geolocation.clearWatch(activeLiveLocation.watchId);
+    clearTimeout(activeLiveLocation.stopTimer);
+    activeLiveLocation = null;
 }
 
 function resetReminderShareForm() {
-    const fields = ['reminder-share-title', 'reminder-share-target-at', 'reminder-share-note'];
+    const fields = ['reminder-share-title', 'reminder-share-target-at'];
     fields.forEach((id) => {
         const element = document.getElementById(id);
         if (element) element.value = '';
     });
+    const group = document.querySelector('[data-preset-target="reminder-share"]');
+    setActiveChip(group, group?.querySelector('[data-preset="in60"]'));
+    applyWhenPreset('reminder-share', 'in60');
 }
 
 function openReminderShareModal() {
@@ -5602,6 +6280,7 @@ function openReminderShareModal() {
 }
 
 async function createReminderShare() {
+    syncWhenFields('reminder-share');
     const title = document.getElementById('reminder-share-title')?.value?.trim();
     const remindAt = document.getElementById('reminder-share-target-at')?.value;
     const note = document.getElementById('reminder-share-note')?.value?.trim();
@@ -5706,11 +6385,16 @@ function updateInfoPanel() {
     
     if (infoAvatar) infoAvatar.src = getAvatarUrl(otherUser.avatarUrl || otherUser.avatar_url);
     if (infoName) infoName.textContent = otherUser.displayName || otherUser.display_name || otherUser.username || 'Kullanıcı';
+    const infoUsername = document.getElementById('info-username');
+    if (infoUsername) infoUsername.textContent = otherUser.username ? `@${otherUser.username}` : '';
     if (infoStatus) {
-        infoStatus.textContent = otherUser.status === 'online' 
-            ? 'Çevrimiçi' 
+        const online = otherUser.status === 'online';
+        infoStatus.textContent = online
+            ? 'Çevrimiçi'
             : `Son görülme: ${formatTime(otherUser.lastSeen || otherUser.last_seen)}`;
+        infoStatus.classList.toggle('is-online', online);
     }
+    updateInfoMuteLabels();
     
     // Load media and files
     loadConversationMedia();
@@ -5918,6 +6602,7 @@ async function changeUserStatus(status) {
             // Update local user status
             currentUser.status = status;
             await window.electronAPI.store.set('user', currentUser);
+            window.refreshServerMembers?.();
             
             // Update UI
             const statusIndicator = document.getElementById('user-status-indicator');
@@ -5981,6 +6666,17 @@ function updateUserStatus(userId, status) {
     }
 }
 
+// ---- Voice note recording ------------------------------------------------
+// While recording, the input turns into a bar: live waveform, timer,
+// pause/resume, discard and send (WhatsApp/Discord style).
+let voiceNoteCancelled = false;
+let voiceNotePausedMs = 0;
+let voiceNotePausedAt = null;
+let voiceNoteAudioContext = null;
+let voiceNoteAnalyser = null;
+let voiceNoteWaveTimer = null;
+const voiceNoteLevels = [];
+
 async function toggleVoiceNoteRecording() {
     if (!currentConversation) {
         showToast('Önce bir sohbet seçin', 'warning');
@@ -5988,7 +6684,7 @@ async function toggleVoiceNoteRecording() {
     }
 
     if (isVoiceRecording && voiceRecorder) {
-        voiceRecorder.stop();
+        finishVoiceNote(true);
         return;
     }
 
@@ -5997,7 +6693,12 @@ async function toggleVoiceNoteRecording() {
         voiceRecorder = new MediaRecorder(stream);
         voiceRecordingChunks = [];
         isVoiceRecording = true;
+        voiceNoteCancelled = false;
+        voiceNotePausedMs = 0;
+        voiceNotePausedAt = null;
         voiceRecordingStartedAt = Date.now();
+        voiceNoteLevels.length = 0;
+        startVoiceNoteWaveform(stream);
         updateVoiceNoteUI(true);
 
         voiceRecorder.ondataavailable = (event) => {
@@ -6009,16 +6710,19 @@ async function toggleVoiceNoteRecording() {
         voiceRecorder.onstop = async () => {
             isVoiceRecording = false;
             voiceRecorder = null;
+            stopVoiceNoteWaveform();
             updateVoiceNoteUI(false);
             stream.getTracks().forEach(track => track.stop());
 
-            const blob = new Blob(voiceRecordingChunks, { type: 'audio/webm' });
-            const file = new File([blob], `voice-note-${Date.now()}.webm`, { type: 'audio/webm' });
+            const chunks = voiceRecordingChunks;
             voiceRecordingChunks = [];
+            if (voiceNoteCancelled || !chunks.length) return;
+            const blob = new Blob(chunks, { type: 'audio/webm' });
+            const file = new File([blob], `voice-note-${Date.now()}.webm`, { type: 'audio/webm' });
             await uploadAndSendFile(file);
         };
 
-        voiceRecorder.start();
+        voiceRecorder.start(250);
     } catch (error) {
         console.error('Voice note error:', error);
         showToast('Mikrofon erişimi sağlanamadı', 'error');
@@ -6026,16 +6730,102 @@ async function toggleVoiceNoteRecording() {
     }
 }
 
+function finishVoiceNote(send) {
+    if (!voiceRecorder) return;
+    voiceNoteCancelled = !send;
+    if (voiceRecorder.state === 'paused') voiceRecorder.resume();
+    voiceRecorder.stop();
+}
+
+function toggleVoiceNotePause() {
+    if (!voiceRecorder) return;
+    if (voiceRecorder.state === 'recording') {
+        voiceRecorder.pause();
+        voiceNotePausedAt = Date.now();
+    } else if (voiceRecorder.state === 'paused') {
+        voiceRecorder.resume();
+        if (voiceNotePausedAt) voiceNotePausedMs += Date.now() - voiceNotePausedAt;
+        voiceNotePausedAt = null;
+    }
+    document.getElementById('voice-note-bar')?.classList.toggle('is-paused', voiceRecorder.state === 'paused');
+    const pauseBtn = document.getElementById('voice-note-pause');
+    if (pauseBtn) {
+        const paused = voiceRecorder.state === 'paused';
+        pauseBtn.title = paused ? 'Devam et' : 'Duraklat';
+        pauseBtn.setAttribute('aria-label', pauseBtn.title);
+    }
+}
+
+function voiceNoteElapsedSeconds() {
+    if (!voiceRecordingStartedAt) return 0;
+    const pausedNow = voiceNotePausedAt ? Date.now() - voiceNotePausedAt : 0;
+    return Math.max(0, Math.floor((Date.now() - voiceRecordingStartedAt - voiceNotePausedMs - pausedNow) / 1000));
+}
+
+function startVoiceNoteWaveform(stream) {
+    try {
+        voiceNoteAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const source = voiceNoteAudioContext.createMediaStreamSource(stream);
+        voiceNoteAnalyser = voiceNoteAudioContext.createAnalyser();
+        voiceNoteAnalyser.fftSize = 512;
+        source.connect(voiceNoteAnalyser);
+        const data = new Uint8Array(voiceNoteAnalyser.fftSize);
+        voiceNoteWaveTimer = setInterval(() => {
+            if (voiceRecorder?.state === 'paused') return;
+            voiceNoteAnalyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let k = 0; k < data.length; k++) {
+                const v = (data[k] - 128) / 128;
+                sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            voiceNoteLevels.push(Math.min(1, rms * 4.5));
+            if (voiceNoteLevels.length > 400) voiceNoteLevels.shift();
+            renderVoiceNoteWave();
+        }, 120);
+    } catch (error) {
+        console.warn('Voice note waveform unavailable:', error);
+    }
+}
+
+function stopVoiceNoteWaveform() {
+    if (voiceNoteWaveTimer) clearInterval(voiceNoteWaveTimer);
+    voiceNoteWaveTimer = null;
+    voiceNoteAnalyser = null;
+    voiceNoteAudioContext?.close().catch(() => {});
+    voiceNoteAudioContext = null;
+}
+
+function renderVoiceNoteWave() {
+    const wave = document.getElementById('voice-note-wave');
+    if (!wave) return;
+    const barSlot = 7; // 3px bar + 4px gap
+    const count = Math.max(8, Math.floor(wave.clientWidth / barSlot));
+    const recent = voiceNoteLevels.slice(-count);
+    const padded = new Array(Math.max(0, count - recent.length)).fill(0).concat(recent);
+    if (wave.childElementCount !== count) {
+        wave.innerHTML = '<span></span>'.repeat(count);
+    }
+    const bars = wave.children;
+    for (let k = 0; k < count; k++) {
+        const level = padded[k];
+        bars[k].style.height = `${Math.max(12, Math.round(level * 100))}%`;
+        bars[k].classList.toggle('is-quiet', level < 0.04);
+    }
+}
+
 function updateVoiceNoteUI(recording) {
     const btn = document.getElementById('voice-note-btn');
     const input = document.getElementById('message-input');
-    const status = document.getElementById('voice-note-status');
-    const timer = document.getElementById('voice-note-time');
+    const bar = document.getElementById('voice-note-bar');
+    const shell = document.querySelector('.chat-input-area .chat-input-shell');
+    const timer = document.getElementById('voice-note-bar-time');
     if (btn) btn.classList.toggle('recording', recording);
-    if (status) status.classList.toggle('hidden', !recording);
-    if (input) {
-        input.placeholder = recording ? 'Ses kaydı alınıyor...' : 'Mesaj yazın...';
-    }
+    bar?.classList.toggle('hidden', !recording);
+    bar?.classList.remove('is-paused');
+    shell?.classList.toggle('hidden', recording);
+    document.getElementById('voice-note-status')?.classList.add('hidden');
+    if (input) input.placeholder = 'Mesaj yazın...';
 
     if (!recording) {
         voiceRecordingStartedAt = null;
@@ -6044,20 +6834,21 @@ function updateVoiceNoteUI(recording) {
             voiceRecordingTimer = null;
         }
         if (timer) timer.textContent = '00:00';
+        const wave = document.getElementById('voice-note-wave');
+        if (wave) wave.innerHTML = '';
+        input?.focus();
         return;
     }
 
     const syncTimer = () => {
-        if (!timer || !voiceRecordingStartedAt) return;
-        const elapsedSeconds = Math.max(0, Math.floor((Date.now() - voiceRecordingStartedAt) / 1000));
-        const minutes = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
-        const seconds = String(elapsedSeconds % 60).padStart(2, '0');
-        timer.textContent = `${minutes}:${seconds}`;
+        if (!timer) return;
+        const elapsed = voiceNoteElapsedSeconds();
+        timer.textContent = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
     };
-
     syncTimer();
+    renderVoiceNoteWave();
     if (voiceRecordingTimer) clearInterval(voiceRecordingTimer);
-    voiceRecordingTimer = setInterval(syncTimer, 1000);
+    voiceRecordingTimer = setInterval(syncTimer, 250);
 }
 
 function updateMessageInUI(message) {
@@ -6686,7 +7477,7 @@ async function handleChatContextAction(action, id, contactId) {
             if (id) await clearConversationWallpaper(id);
             break;
         case 'remove-friend':
-            if (id && confirm('Bu kişiyi arkadaşlıktan çıkarmak istediğinize emin misiniz?')) {
+            if (id && await appConfirm({ title: 'Arkadaşlıktan çıkar', message: 'Bu kişiyi arkadaş listenden çıkarmak istediğine emin misin?', confirmLabel: 'Çıkar' })) {
                 await removeFriend(id);
             }
             break;
@@ -6704,12 +7495,12 @@ async function handleChatContextAction(action, id, contactId) {
             if (id) await blockUserFromMenu(id);
             break;
         case 'delete':
-            if (confirm('Bu sohbeti silmek istediğinize emin misiniz?')) {
+            if (await appConfirm({ title: 'Sohbeti sil', message: 'Bu sohbet ve içindeki mesajlar listenden silinecek. Bu işlem geri alınamaz.', confirmLabel: 'Sohbeti sil' })) {
                 await deleteConversation(id);
             }
             break;
         case 'leave':
-            if (confirm('Bu gruptan ayrılmak istediğinize emin misiniz?')) {
+            if (await appConfirm({ title: 'Gruptan ayrıl', message: 'Bu gruptan ayrılmak istediğine emin misin? Tekrar katılmak için davet gerekir.', confirmLabel: 'Ayrıl' })) {
                 await leaveGroup(id);
             }
             break;
@@ -6750,7 +7541,7 @@ async function toggleConversationMute(conversationId, mute) {
 async function blockUserFromMenu(userId) {
     if (!userId) return;
     
-    if (!confirm('Bu kullanıcıyı engellemek istediğinize emin misiniz?')) return;
+    if (!await appConfirm({ title: 'Kullanıcıyı engelle', message: 'Engellediğin kişi sana mesaj gönderemez ve seni arayamaz.', confirmLabel: 'Engelle' })) return;
     
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7126,7 +7917,7 @@ async function addGroupCustomEmoji() {
 
 async function removeGroupCustomEmojiById(emojiId) {
     if (!currentGroupInfo?.id || !emojiId) return;
-    if (!confirm('Bu grup emojisini kaldırmak istediğinize emin misiniz?')) return;
+    if (!await appConfirm({ title: 'Emojiyi kaldır', message: 'Bu grup emojisi kaldırılacak.', confirmLabel: 'Kaldır' })) return;
 
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7313,7 +8104,7 @@ function getRoleLabel(role) {
 async function removeGroupMemberById(userId) {
     if (!currentGroupInfo?.id) return;
     
-    if (!confirm('Bu üyeyi gruptan çıkarmak istediğinize emin misiniz?')) return;
+    if (!await appConfirm({ title: 'Üyeyi çıkar', message: 'Bu üye gruptan çıkarılacak.', confirmLabel: 'Çıkar' })) return;
     
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7571,7 +8362,7 @@ async function updateGroupShareableSetting(isShareable) {
 async function deleteGroupConfirm() {
     if (!currentGroupInfo?.id) return;
     
-    if (!confirm('Bu grubu silmek istediğinize emin misiniz? Bu işlem geri alınamaz.')) return;
+    if (!await appConfirm({ title: 'Grubu sil', message: 'Grup tüm üyeler için silinecek. Bu işlem geri alınamaz.', confirmLabel: 'Grubu sil' })) return;
     
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7600,7 +8391,7 @@ async function deleteGroupConfirm() {
 async function leaveGroupConfirm() {
     if (!currentGroupInfo?.id) return;
     
-    if (!confirm('Bu gruptan ayrılmak istediğinize emin misiniz?')) return;
+    if (!await appConfirm({ title: 'Gruptan ayrıl', message: 'Bu gruptan ayrılmak istediğine emin misin? Tekrar katılmak için davet gerekir.', confirmLabel: 'Ayrıl' })) return;
     
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7724,7 +8515,7 @@ async function saveEditMessage(messageId) {
 }
 
 async function deleteMessage(messageId) {
-    if (!confirm('Bu mesajı silmek istediğinize emin misiniz?')) return;
+    if (!await appConfirm({ title: 'Mesajı sil', message: 'Bu mesaj silinecek.', confirmLabel: 'Sil' })) return;
     
     try {
         const token = await window.electronAPI.store.get('token');
@@ -7951,6 +8742,318 @@ window.scrollToMessage = scrollToMessage;
 
 // Message Search State
 let searchResults = [];
+
+// ---- Chat info panel (redesigned) ---------------------------------------------
+function currentConversationMuted() {
+    const conv = conversations.find((c) => c.id == currentConversation?.id) || currentConversation;
+    return !!(conv?.isMuted ?? conv?.is_muted);
+}
+
+function updateInfoMuteLabels() {
+    const muted = currentConversationMuted();
+    const quick = document.getElementById('info-mute-label');
+    const row = document.getElementById('info-mute-row-label');
+    if (quick) quick.textContent = muted ? 'Sessizde' : 'Bildirim';
+    if (row) row.textContent = muted ? 'Bildirimleri aç' : 'Bildirimleri sessize al';
+    document.getElementById('info-mute-btn')?.classList.toggle('is-active', muted);
+}
+
+// Counts next to "Medya / Dosyalar / ..." follow whatever the loaders render.
+function updateInfoCounts() {
+    const count = (selector) => document.querySelectorAll(selector).length;
+    const set = (id, n) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = n > 0 ? String(n) : '';
+    };
+    const media = count('#info-media-grid .media-grid-item');
+    set('info-count-media', media);
+    set('info-count-files', count('#info-files-list .file-item'));
+    set('info-count-links', count('#info-links-list .link-item'));
+    set('info-count-pinned', count('#info-pinned-list .pinned-item'));
+    set('info-count-starred', count('#info-starred-list .starred-item'));
+    set('info-count-dates', count('#info-dates-list .info-date-item'));
+
+    const preview = document.getElementById('info-media-preview');
+    const grid = document.getElementById('info-media-preview-grid');
+    const label = document.getElementById('info-media-preview-count');
+    if (preview && grid) {
+        const items = [...document.querySelectorAll('#info-media-grid .media-grid-item')].slice(0, 3);
+        preview.classList.toggle('hidden', items.length === 0);
+        // Only rebuild when the first three items actually change; rebuilding on
+        // every pass re-triggers the observer below and loops forever.
+        const signature = items.map((item) => item.dataset.url || '').join('|');
+        if (grid.dataset.signature === signature) {
+            if (label) label.textContent = media ? `${media} öğe` : '';
+            return;
+        }
+        grid.dataset.signature = signature;
+        grid.innerHTML = items.map((item) => {
+            const url = item.dataset.url || '';
+            const isVideo = !!item.querySelector('video');
+            return `<button type="button" class="info-media-thumb" data-url="${escapeHtml(url)}">${isVideo
+                ? `<video src="${escapeHtml(url)}" muted preload="metadata"></video>`
+                : `<img src="${escapeHtml(url)}" alt="" loading="lazy">`}</button>`;
+        }).join('');
+        if (label) label.textContent = media ? `${media} öğe` : '';
+    }
+}
+
+function initInfoPanelActions() {
+    const content = document.querySelector('#info-panel .info-panel-content');
+    if (content && window.MutationObserver) {
+        let queued = false;
+        new MutationObserver((mutations) => {
+            // Ignore our own writes (preview grid, counters) to avoid a feedback loop.
+            const relevant = mutations.some((mutation) => {
+                const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+                return target && !target.closest('#info-media-preview, .info-row-count');
+            });
+            if (!relevant || queued) return;
+            queued = true;
+            requestAnimationFrame(() => {
+                queued = false;
+                updateInfoCounts();
+            });
+        }).observe(content, { childList: true, subtree: true });
+    }
+
+    document.getElementById('info-call-btn')?.addEventListener('click', () => startCall('voice'));
+    document.getElementById('info-video-btn')?.addEventListener('click', () => startCall('video'));
+    document.getElementById('info-profile-btn')?.addEventListener('click', () => {
+        const id = currentConversation?.otherUser?.id || currentConversation?.otherUser?.user_id;
+        if (id) viewUserProfile(id);
+    });
+    const toggleMute = async () => {
+        if (!currentConversation?.id) return;
+        await toggleConversationMute(currentConversation.id, !currentConversationMuted());
+        const conv = conversations.find((c) => c.id == currentConversation.id);
+        if (conv) currentConversation.isMuted = conv.isMuted;
+        updateInfoMuteLabels();
+    };
+    document.getElementById('info-mute-btn')?.addEventListener('click', toggleMute);
+    document.getElementById('info-mute-row')?.addEventListener('click', toggleMute);
+    document.getElementById('info-search-row')?.addEventListener('click', () => {
+        const panel = document.getElementById('message-search-panel');
+        if (panel?.classList.contains('hidden')) toggleMessageSearch();
+        document.getElementById('message-search-input')?.focus();
+    });
+    document.getElementById('info-customize-row')?.addEventListener('click', () => {
+        if (currentConversation?.id) openChatWallpaperPicker(currentConversation.id);
+    });
+    document.getElementById('block-user-btn')?.addEventListener('click', () => {
+        const id = currentConversation?.otherUser?.id || currentConversation?.otherUser?.user_id;
+        if (id) blockUserFromMenu(id);
+    });
+    document.getElementById('delete-chat-btn')?.addEventListener('click', async () => {
+        if (!currentConversation?.id) return;
+        if (await appConfirm({ title: 'Sohbeti sil', message: 'Bu sohbet ve içindeki mesajlar listenden silinecek. Bu işlem geri alınamaz.', confirmLabel: 'Sohbeti sil' })) {
+            await deleteConversation(currentConversation.id);
+        }
+    });
+    document.getElementById('info-media-preview-grid')?.addEventListener('click', (event) => {
+        const thumb = event.target.closest('.info-media-thumb');
+        if (thumb?.dataset.url && typeof openImageViewer === 'function') openImageViewer(thumb.dataset.url);
+    });
+}
+
+// ---- Add friend (by username) ---------------------------------------------------
+let lastFriendSearchUsers = [];
+
+function initAddFriendForm() {
+    const input = document.getElementById('user-search-input');
+    const send = document.getElementById('add-friend-send-btn');
+    if (!input || !send) return;
+    input.addEventListener('input', () => {
+        send.disabled = input.value.replace(/^@/, '').trim().length < 2;
+    });
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && newChatMode === 'add-friend' && !send.disabled) {
+            event.preventDefault();
+            send.click();
+        }
+    });
+    send.addEventListener('click', async () => {
+        const username = input.value.replace(/^@/, '').trim().toLowerCase();
+        if (username.length < 2) return;
+        send.disabled = true;
+        try {
+            let match = lastFriendSearchUsers.find((user) => String(user.username || '').toLowerCase() === username);
+            if (!match) {
+                const token = await window.electronAPI.store.get('token');
+                const response = await fetch(`${API_URL}/users/search?q=${encodeURIComponent(username)}`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const data = await response.json();
+                const users = data.data || data.users || [];
+                match = users.find((user) => String(user.username || '').toLowerCase() === username);
+            }
+            if (!match) {
+                showToast(`@${username} adlı kullanıcı bulunamadı`, 'error');
+                return;
+            }
+            await sendFriendRequest(match.id);
+        } catch (error) {
+            console.error('Add friend error:', error);
+            showToast('İstek gönderilemedi', 'error');
+        } finally {
+            send.disabled = input.value.replace(/^@/, '').trim().length < 2;
+        }
+    });
+}
+
+// ---- Message search filters & recent searches -------------------------------------
+const RECENT_SEARCH_KEY = 'aethrowire.recentMessageSearches';
+
+function loadRecentSearches() {
+    try {
+        const list = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || '[]');
+        return Array.isArray(list) ? list.filter((item) => typeof item === 'string').slice(0, 6) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveRecentSearch(query) {
+    const value = String(query || '').trim();
+    if (value.length < 2) return;
+    const list = [value, ...loadRecentSearches().filter((item) => item !== value)].slice(0, 6);
+    try { localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(list)); } catch (_) { /* ignore */ }
+}
+
+function renderMessageSearchHome() {
+    const input = document.getElementById('message-search-input');
+    const home = document.getElementById('msg-search-home');
+    const empty = !input?.value.trim();
+    home?.classList.toggle('hidden', !empty);
+    const recentWrap = document.getElementById('msg-search-recent');
+    const list = document.getElementById('msg-search-recent-list');
+    const recent = loadRecentSearches();
+    recentWrap?.classList.toggle('hidden', recent.length === 0);
+    if (list) {
+        list.innerHTML = recent.map((item) => `
+            <button class="msg-search-recent-item" type="button" data-recent-search="${escapeHtml(item)}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+                <span>${escapeHtml(item)}</span>
+                <svg class="msg-search-recent-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 17 7 7M7 15V7h8"/></svg>
+            </button>
+        `).join('');
+    }
+}
+
+// "kimden:ali tarih:dün var:dosya sabit:evet merhaba" -> { text, from, date, has, pinned }
+function parseMessageSearchQuery(raw) {
+    const result = { text: '', from: '', date: '', has: [], pinned: false };
+    const rest = [];
+    String(raw || '').trim().split(/\s+/).forEach((part) => {
+        const match = part.match(/^(kimden|tarih|var|sabit):(.*)$/i);
+        if (!match) {
+            if (part) rest.push(part);
+            return;
+        }
+        const key = match[1].toLocaleLowerCase('tr');
+        const value = match[2].toLocaleLowerCase('tr');
+        if (key === 'kimden') result.from = value.replace(/^@/, '');
+        else if (key === 'tarih') result.date = value;
+        else if (key === 'var' && value) result.has.push(value);
+        else if (key === 'sabit') result.pinned = value !== 'hayır';
+    });
+    result.text = rest.join(' ').toLocaleLowerCase('tr');
+    return result;
+}
+
+function hasSearchFilters(parsed) {
+    return !!(parsed.from || parsed.date || parsed.has.length || parsed.pinned);
+}
+
+function messageMatchesDate(createdAt, dateFilter) {
+    if (!dateFilter) return true;
+    const date = new Date(createdAt);
+    if (Number.isNaN(date.getTime())) return false;
+    const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = startOfDay(new Date());
+    const day = startOfDay(date);
+    if (dateFilter === 'bugün' || dateFilter === 'bugun') return day === today;
+    if (dateFilter === 'dün' || dateFilter === 'dun') return day === today - 86400000;
+    if (dateFilter === 'hafta') return day >= today - 6 * 86400000;
+    if (dateFilter === 'ay') return day >= today - 30 * 86400000;
+    const m = dateFilter.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    if (m) return day === new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+    return true;
+}
+
+// Filters run on the messages loaded in the conversation view.
+function searchMessagesWithFilters(parsed) {
+    const container = document.getElementById('chat-messages');
+    searchResults = [];
+    container?.querySelectorAll('.message[data-message-id]').forEach((el) => {
+        const content = el.querySelector('.message-content')?.textContent || el.dataset.previewText || '';
+        const sender = (el.dataset.senderName || '').toLocaleLowerCase('tr');
+        const isMine = el.classList.contains('sent');
+        if (parsed.text && !content.toLocaleLowerCase('tr').includes(parsed.text)) return;
+        if (parsed.from) {
+            const me = parsed.from === 'ben' || parsed.from === 'sen';
+            if (me ? !isMine : !sender.includes(parsed.from)) return;
+        }
+        if (parsed.pinned && el.dataset.isPinned !== 'true') return;
+        if (!messageMatchesDate(el.dataset.createdAt, parsed.date)) return;
+        for (const has of parsed.has) {
+            if (has.startsWith('dosya') && !el.querySelector('.message-image, .message-video, .message-audio, .message-file, [class*="message-file"]')) return;
+            if (has.startsWith('bağlantı') || has.startsWith('baglanti') || has === 'link') {
+                if (!el.querySelector('a.external-link, a[href^="http"]')) return;
+            }
+        }
+        searchResults.push({
+            id: el.dataset.messageId,
+            content: content || el.dataset.previewText || '',
+            sender: isMine ? 'Sen' : (el.dataset.senderName || 'Kullanıcı'),
+            time: formatTime(el.dataset.createdAt)
+        });
+    });
+    renderSearchResults(parsed.text);
+}
+
+function initMessageSearchFilters() {
+    const input = document.getElementById('message-search-input');
+    if (!input) return;
+    input.addEventListener('input', renderMessageSearchHome);
+    input.addEventListener('focus', renderMessageSearchHome);
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') saveRecentSearch(input.value);
+        if (event.key === 'Escape') closeMessageSearch();
+    });
+    document.getElementById('msg-search-home')?.addEventListener('click', (event) => {
+        const filter = event.target.closest('[data-search-filter]');
+        const recent = event.target.closest('[data-recent-search]');
+        if (event.target.closest('#msg-search-clear-recent')) {
+            try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch (_) { /* ignore */ }
+            renderMessageSearchHome();
+            return;
+        }
+        if (filter) {
+            const token = filter.dataset.searchFilter;
+            input.value = `${input.value.trim()} ${token}`.trim() + (token.endsWith(':') ? '' : ' ');
+        } else if (recent) {
+            input.value = recent.dataset.recentSearch;
+        } else {
+            return;
+        }
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    document.getElementById('message-search-results')?.addEventListener('click', () => saveRecentSearch(input.value));
+    document.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && currentConversation) {
+            event.preventDefault();
+            const panel = document.getElementById('message-search-panel');
+            if (panel?.classList.contains('hidden')) toggleMessageSearch();
+            input.focus();
+            input.select();
+        }
+    });
+    renderMessageSearchHome();
+}
+
 let currentSearchIndex = -1;
 
 // Toggle message search panel
@@ -7977,6 +9080,7 @@ function closeMessageSearch() {
     if (input) input.value = '';
     if (results) results.innerHTML = '';
     if (nav) nav.classList.add('hidden');
+    renderMessageSearchHome();
     
     searchResults = [];
     currentSearchIndex = -1;
@@ -7989,6 +9093,11 @@ function closeMessageSearch() {
 
 // Search messages in current conversation
 async function searchMessages(e) {
+    const parsed = parseMessageSearchQuery(e.target.value);
+    if (hasSearchFilters(parsed) && currentConversation) {
+        searchMessagesWithFilters(parsed);
+        return;
+    }
     const query = e.target.value.trim().toLowerCase();
     const resultsContainer = document.getElementById('message-search-results');
     const nav = document.getElementById('message-search-nav');
@@ -8063,16 +9172,17 @@ function renderSearchResults(query) {
     }
     
     resultsContainer.innerHTML = searchResults.slice(0, 10).map((result, index) => {
-        const highlightedContent = result.content?.replace(
-            new RegExp(`(${escapeRegExp(query)})`, 'gi'),
-            '<mark>$1</mark>'
-        );
+        // Escape first (message text is user content), then highlight the query.
+        const safeContent = escapeHtml(result.content || '');
+        const highlightedContent = query
+            ? safeContent.replace(new RegExp(`(${escapeRegExp(escapeHtml(query))})`, 'gi'), '<mark>$1</mark>')
+            : safeContent;
         return `
             <div class="message-search-result-item" onclick="scrollToMessage('${result.id}', ${index})">
                 <div class="result-info">
                     <span class="result-sender">${escapeHtml(result.sender || 'Kullanıcı')}</span>
                     <div class="result-content">${highlightedContent || ''}</div>
-                    <span class="result-time">${result.time || ''}</span>
+                    <span class="result-time">${escapeHtml(result.time || '')}</span>
                 </div>
             </div>
         `;
@@ -8327,6 +9437,8 @@ function resetPollForm() {
     document.getElementById('poll-question').value = '';
     document.getElementById('poll-allow-multiple').checked = false;
     document.getElementById('poll-expires-at').value = '';
+    const durationGroup = document.querySelector('[data-chip-group="poll-duration"]');
+    setActiveChip(durationGroup, durationGroup?.querySelector('[data-minutes="0"]'));
     ensureMinimumPollOptions();
 }
 

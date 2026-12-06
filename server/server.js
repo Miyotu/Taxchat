@@ -13,7 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 loadSecrets();
 const app = require('./src/app');
 const { initSocket } = require('./src/socket');
-const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit, CommunityServer, ServerMember, ServerChannel, ServerMessage } = require('./src/models');
+const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit, CommunityServer, ServerMember, ServerChannel, ServerMessage, ServerCategory, ServerRole, ServerEmoji, ServerAuditLog, ServerInvite } = require('./src/models');
 const { seedDefaultAchievements } = require('./src/utils/achievements');
 const { assertMessageEncryptionReady } = require('./src/utils/messageEncryption');
 
@@ -62,6 +62,55 @@ async function startServer() {
             if (!conversationColumns.custom_emojis) {
                 await queryInterface.addColumn('conversations', 'custom_emojis', {
                     type: Sequelize.JSON,
+                    allowNull: true
+                });
+            }
+            const communityServerColumns = await queryInterface.describeTable('community_servers');
+            const serverMessageColumns = await queryInterface.describeTable('server_messages');
+            if (!serverMessageColumns.is_pinned) {
+                await queryInterface.addColumn('server_messages', 'is_pinned', {
+                    type: Sequelize.BOOLEAN,
+                    allowNull: false,
+                    defaultValue: false
+                });
+            }
+            if (!serverMessageColumns.pinned_at) {
+                await queryInterface.addColumn('server_messages', 'pinned_at', {
+                    type: Sequelize.DATE,
+                    allowNull: true
+                });
+            }
+            await ServerCategory.sync();
+            await ServerRole.sync();
+            await ServerEmoji.sync();
+            await ServerAuditLog.sync();
+            await ServerInvite.sync();
+            const ensureColumns = async (table, defs) => {
+                const cols = await queryInterface.describeTable(table);
+                for (const [name, def] of Object.entries(defs)) {
+                    if (!cols[name]) await queryInterface.addColumn(table, name, def);
+                }
+            };
+            await ensureColumns('server_messages', {
+                message_type: { type: Sequelize.STRING(20), allowNull: false, defaultValue: 'text' },
+                file_url: { type: Sequelize.STRING(255), allowNull: true },
+                file_name: { type: Sequelize.STRING(255), allowNull: true },
+                file_size: { type: Sequelize.INTEGER, allowNull: true },
+                reply_to_id: { type: Sequelize.INTEGER, allowNull: true },
+                edited_at: { type: Sequelize.DATE, allowNull: true }
+            });
+            await ensureColumns('server_channels', {
+                type: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'text' },
+                position: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
+                category_id: { type: Sequelize.INTEGER, allowNull: true }
+            });
+            await ensureColumns('server_members', {
+                role: { type: Sequelize.STRING(20), allowNull: false, defaultValue: 'member' },
+                role_ids: { type: Sequelize.JSON, allowNull: true }
+            });
+            if (!communityServerColumns.icon_url) {
+                await queryInterface.addColumn('community_servers', 'icon_url', {
+                    type: Sequelize.STRING(255),
                     allowNull: true
                 });
             }

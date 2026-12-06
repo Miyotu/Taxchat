@@ -1,8 +1,34 @@
-// GIF Picker - Giphy Integration with Favorites
+// GIF Picker - GIPHY search, trending, quick categories and favourites
 
 const GIPHY_API_KEY = 'GlVGYHkr3WSBnllca54iNt0yFbjz7L65';
 const GIPHY_API_URL = 'https://api.giphy.com/v1/gifs';
 const FAVORITE_GIFS_KEY = 'favoriteGifs';
+const GIF_QUICK_SEARCHES = [
+    { label: 'Mutlu', query: 'mutlu happy' },
+    { label: 'Kahkaha', query: 'laugh' },
+    { label: 'Alkış', query: 'applause' },
+    { label: 'Dans', query: 'dance' },
+    { label: 'Tamam', query: 'ok thumbs up' },
+    { label: 'Aşk', query: 'love' },
+    { label: 'Şaşkın', query: 'shocked' },
+    { label: 'Üzgün', query: 'sad' },
+    { label: 'Merhaba', query: 'hello wave' },
+    { label: 'Teşekkürler', query: 'thank you' }
+];
+
+function escapeGifHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeGifUrl(value) {
+    const url = String(value || '');
+    return /^https:\/\//i.test(url) ? url : '';
+}
 
 class GifPicker {
     constructor(containerId, onSelect) {
@@ -10,12 +36,15 @@ class GifPicker {
         this.onSelect = onSelect;
         this.searchQuery = '';
         this.offset = 0;
-        this.limit = 20;
+        this.limit = 24;
         this.loading = false;
+        this.exhausted = false;
+        this.requestId = 0;
         this.gifs = [];
-        this.currentTab = 'trending'; // 'trending' or 'favorites'
+        this.currentTab = 'trending'; // 'trending' | 'favorites'
         this.favorites = this.loadFavorites();
-        
+        this.loaded = false;
+
         if (this.container) {
             this.render();
             this.setupEventListeners();
@@ -25,271 +54,304 @@ class GifPicker {
 
     loadFavorites() {
         try {
-            const stored = localStorage.getItem(FAVORITE_GIFS_KEY);
-            return stored ? JSON.parse(stored) : [];
+            const stored = JSON.parse(localStorage.getItem(FAVORITE_GIFS_KEY) || '[]');
+            return Array.isArray(stored) ? stored.filter((gif) => gif && safeGifUrl(gif.url)) : [];
         } catch {
             return [];
         }
     }
 
-    saveFavorite(gif) {
-        const exists = this.favorites.find(f => f.id === gif.id);
-        if (!exists) {
-            this.favorites.unshift(gif);
+    persistFavorites() {
+        try {
             localStorage.setItem(FAVORITE_GIFS_KEY, JSON.stringify(this.favorites));
+        } catch {
+            // Storage unavailable: favourites stay in memory for this session.
         }
     }
 
+    saveFavorite(gif) {
+        if (this.isFavorite(gif.id)) return;
+        this.favorites.unshift(gif);
+        this.persistFavorites();
+    }
+
     removeFavorite(gifId) {
-        this.favorites = this.favorites.filter(f => f.id !== gifId);
-        localStorage.setItem(FAVORITE_GIFS_KEY, JSON.stringify(this.favorites));
+        this.favorites = this.favorites.filter((gif) => gif.id !== gifId);
+        this.persistFavorites();
     }
 
     isFavorite(gifId) {
-        return this.favorites.some(f => f.id === gifId);
+        return this.favorites.some((gif) => gif.id === gifId);
     }
 
     render() {
         this.container.innerHTML = `
-            <div class="picker-container gif-picker-container">
-                <header class="gif-picker-head">
-                    <div class="gif-picker-heading"><strong>GIF seç</strong><span>Hareketli bir ifade gönder</span></div>
-                    <div class="picker-search">
-                        <input type="text" class="gif-search-input" placeholder="GIF ara..." id="gif-search-input">
-                    </div>
-                </header>
-                <div class="picker-tabs gif-picker-tabs">
-                    <button class="picker-tab ${this.currentTab === 'trending' ? 'active' : ''}" data-tab="trending">
-                        🔥 Trend
-                    </button>
-                    <button class="picker-tab ${this.currentTab === 'favorites' ? 'active' : ''}" data-tab="favorites">
-                        ⭐ Favoriler
-                    </button>
+            <div class="xp xp-gif-picker">
+                <div class="xp-search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+                    <input type="search" class="gif-search-input" placeholder="GIPHY'de ara" id="gif-search-input" autocomplete="off" spellcheck="false">
+                    <button class="xp-search-clear" type="button" aria-label="Aramayı temizle" hidden>&times;</button>
                 </div>
-                <div class="picker-content gif-content" id="gif-list">
-                    <div class="gif-loading">Yükleniyor...</div>
+                <div class="xp-chips" role="tablist" aria-label="GIF kategorileri">
+                    <button class="xp-chip active" type="button" data-tab="trending">Trend</button>
+                    <button class="xp-chip" type="button" data-tab="favorites">Favoriler <span class="xp-chip-count" id="gif-fav-count">${this.favorites.length || ''}</span></button>
+                    <span class="xp-chip-sep" aria-hidden="true"></span>
+                    ${GIF_QUICK_SEARCHES.map((item) => `
+                        <button class="xp-chip xp-chip-quick" type="button" data-quick="${escapeGifHtml(item.query)}">${escapeGifHtml(item.label)}</button>
+                    `).join('')}
                 </div>
-                <div class="gif-attribution">
-                    <span>Powered by GIPHY</span>
-                </div>
+                <div class="xp-body xp-gif-body" id="gif-list"></div>
+                <footer class="xp-footer xp-gif-attribution">
+                    <span>GIPHY tarafından</span>
+                </footer>
             </div>
         `;
     }
 
-    async loadTrending() {
-        if (this.currentTab === 'favorites') {
-            this.renderFavorites();
-            return;
-        }
-
-        this.loading = true;
-        this.updateLoadingState();
-
-        try {
-            const response = await fetch(
-                `${GIPHY_API_URL}/trending?api_key=${GIPHY_API_KEY}&limit=${this.limit}&offset=${this.offset}&rating=g`
-            );
-            const data = await response.json();
-            
-            if (data.data) {
-                this.gifs = this.offset === 0 ? data.data : [...this.gifs, ...data.data];
-                this.renderGifs();
-            }
-        } catch (error) {
-            console.error('GIF yükleme hatası:', error);
-            this.showError();
-        }
-
-        this.loading = false;
+    setActiveChip({ tab = null, quick = null } = {}) {
+        this.container.querySelectorAll('.xp-chip').forEach((chip) => {
+            const active = (tab && chip.dataset.tab === tab) || (quick && chip.dataset.quick === quick);
+            chip.classList.toggle('active', !!active);
+        });
     }
 
-    async search(query) {
-        if (!query.trim()) {
+    get listEl() {
+        return this.container.querySelector('#gif-list');
+    }
+
+    renderSkeleton() {
+        const list = this.listEl;
+        if (!list) return;
+        const heights = [120, 90, 150, 100, 130, 80, 140, 110];
+        list.innerHTML = `<div class="xp-gif-grid is-skeleton">${heights.map((h) => `<div class="xp-gif-skeleton" style="height:${h}px"></div>`).join('')}</div>`;
+    }
+
+    renderMessage(icon, title, text) {
+        const list = this.listEl;
+        if (list) {
+            list.innerHTML = `<div class="xp-empty"><span>${icon}</span><strong>${escapeGifHtml(title)}</strong>${text ? `<p>${escapeGifHtml(text)}</p>` : ''}</div>`;
+        }
+    }
+
+    gifTile(gif) {
+        const isFav = this.isFavorite(gif.id);
+        const ratio = gif.width && gif.height ? `aspect-ratio:${gif.width}/${gif.height};` : '';
+        return `
+            <div class="xp-gif" role="button" tabindex="0" data-gif-url="${escapeGifHtml(gif.url)}" data-gif-id="${escapeGifHtml(gif.id)}"
+                 data-gif-preview="${escapeGifHtml(gif.preview)}" data-gif-w="${Number(gif.width) || ''}" data-gif-h="${Number(gif.height) || ''}"
+                 style="${ratio}" title="${escapeGifHtml(gif.title || 'GIF')}">
+                <img src="${escapeGifHtml(gif.preview)}" alt="${escapeGifHtml(gif.title || 'GIF')}" loading="lazy" draggable="false">
+                <button class="xp-gif-fav${isFav ? ' favorited' : ''}" type="button" data-action="favorite"
+                        aria-label="${isFav ? 'Favorilerden kaldır' : 'Favorilere ekle'}" title="${isFav ? 'Favorilerden kaldır' : 'Favorilere ekle'}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                </button>
+            </div>
+        `;
+    }
+
+    normalizeGiphy(item) {
+        const full = item?.images?.fixed_height || item?.images?.original || {};
+        const small = item?.images?.fixed_width_small || item?.images?.fixed_height_small || full;
+        return {
+            id: String(item?.id || ''),
+            url: safeGifUrl(full.url),
+            preview: safeGifUrl(small.url) || safeGifUrl(full.url),
+            width: Number(small.width || full.width) || 0,
+            height: Number(small.height || full.height) || 0,
+            title: String(item?.title || '').slice(0, 120)
+        };
+    }
+
+    appendGifs(gifs, reset) {
+        const list = this.listEl;
+        if (!list) return;
+        let grid = list.querySelector('.xp-gif-grid:not(.is-skeleton)');
+        if (reset || !grid) {
+            list.innerHTML = '<div class="xp-gif-grid"></div>';
+            grid = list.querySelector('.xp-gif-grid');
+        }
+        grid.insertAdjacentHTML('beforeend', gifs.map((gif) => this.gifTile(gif)).join(''));
+    }
+
+    async fetchGifs(reset) {
+        if (this.currentTab === 'favorites') return;
+        if (this.loading && !reset) return;
+        if (reset) {
             this.offset = 0;
             this.gifs = [];
-            this.loadTrending();
-            return;
+            this.exhausted = false;
+            this.renderSkeleton();
         }
+        if (this.exhausted) return;
 
+        const requestId = ++this.requestId;
         this.loading = true;
-        this.searchQuery = query;
-        this.updateLoadingState();
+        const query = this.searchQuery;
+        const endpoint = query
+            ? `${GIPHY_API_URL}/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(query)}&limit=${this.limit}&offset=${this.offset}&rating=pg-13&lang=tr`
+            : `${GIPHY_API_URL}/trending?api_key=${GIPHY_API_KEY}&limit=${this.limit}&offset=${this.offset}&rating=pg-13`;
 
         try {
-            const response = await fetch(
-                `${GIPHY_API_URL}/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(query)}&limit=${this.limit}&offset=${this.offset}&rating=g&lang=tr`
-            );
+            const response = await fetch(endpoint);
             const data = await response.json();
-            
-            if (data.data) {
-                this.gifs = this.offset === 0 ? data.data : [...this.gifs, ...data.data];
-                this.renderGifs();
+            if (requestId !== this.requestId) return; // a newer search replaced this one
+            const gifs = (Array.isArray(data?.data) ? data.data : [])
+                .map((item) => this.normalizeGiphy(item))
+                .filter((gif) => gif.id && gif.url && gif.preview);
+            if (!gifs.length && this.offset === 0) {
+                this.renderMessage('🫥', 'GIF bulunamadı', query ? `"${query}" için sonuç yok.` : '');
+                this.exhausted = true;
+                return;
             }
+            this.gifs.push(...gifs);
+            this.appendGifs(gifs, this.offset === 0);
+            this.offset += this.limit;
+            if (gifs.length < this.limit) this.exhausted = true;
+            this.loaded = true;
         } catch (error) {
-            console.error('GIF arama hatası:', error);
-            this.showError();
+            if (requestId !== this.requestId) return;
+            console.error('GIF yükleme hatası:', error);
+            if (this.offset === 0) this.renderMessage('⚠️', 'GIF\'ler yüklenemedi', 'İnternet bağlantını kontrol edip tekrar dene.');
+        } finally {
+            if (requestId === this.requestId) this.loading = false;
         }
-
-        this.loading = false;
     }
 
-    renderGifs() {
-        const gifList = document.getElementById('gif-list');
-        if (!gifList) return;
+    loadTrending() {
+        this.currentTab = 'trending';
+        this.searchQuery = '';
+        return this.fetchGifs(true);
+    }
 
-        if (this.gifs.length === 0) {
-            gifList.innerHTML = '<div class="gif-empty">GIF bulunamadı</div>';
-            return;
-        }
-
-        gifList.innerHTML = `
-            <div class="gif-masonry">
-                ${this.gifs.map(gif => {
-                    const isFav = this.isFavorite(gif.id);
-                    return `
-                        <div class="gif-item" data-gif-url="${gif.images.fixed_height.url}" data-gif-id="${gif.id}">
-                            <img src="${gif.images.fixed_height_small.url}" alt="${gif.title}" loading="lazy">
-                            <button class="gif-favorite-btn ${isFav ? 'favorited' : ''}" data-action="favorite" title="${isFav ? 'Favorilerden Kaldır' : 'Favorilere Ekle'}">
-                                ${isFav ? '★' : '☆'}
-                            </button>
-                        </div>
-                    `;
-                }).join('')}
-            </div>
-        `;
+    search(query) {
+        this.currentTab = 'trending';
+        this.searchQuery = String(query || '').trim();
+        return this.fetchGifs(true);
     }
 
     renderFavorites() {
-        const gifList = document.getElementById('gif-list');
-        if (!gifList) return;
-
-        if (this.favorites.length === 0) {
-            gifList.innerHTML = '<div class="gif-empty">Henüz favori GIF yok</div>';
+        this.currentTab = 'favorites';
+        this.requestId += 1; // drop any in-flight GIPHY response
+        this.loading = false;
+        if (!this.favorites.length) {
+            this.renderMessage('⭐', 'Henüz favori GIF yok', 'Bir GIF\'in üzerindeki yıldıza tıklayarak buraya ekleyebilirsin.');
             return;
         }
-
-        gifList.innerHTML = `
-            <div class="gif-masonry">
-                ${this.favorites.map(gif => `
-                    <div class="gif-item" data-gif-url="${gif.url}" data-gif-id="${gif.id}">
-                        <img src="${gif.preview}" alt="Favori GIF" loading="lazy">
-                        <button class="gif-favorite-btn favorited" data-action="favorite" title="Favorilerden Kaldır">★</button>
-                    </div>
-                `).join('')}
-            </div>
-        `;
+        this.appendGifs(this.favorites, true);
     }
 
-    updateLoadingState() {
-        const gifList = document.getElementById('gif-list');
-        if (gifList && this.loading && this.offset === 0) {
-            gifList.innerHTML = '<div class="gif-loading">Yükleniyor...</div>';
-        }
+    updateFavCount() {
+        const count = this.container.querySelector('#gif-fav-count');
+        if (count) count.textContent = this.favorites.length || '';
     }
 
-    showError() {
-        const gifList = document.getElementById('gif-list');
-        if (gifList) {
-            gifList.innerHTML = '<div class="gif-error">GIF yüklenirken hata oluştu</div>';
-        }
+    selectGif(tile) {
+        const url = safeGifUrl(tile?.dataset.gifUrl);
+        if (url) this.onSelect?.(url);
     }
 
     setupEventListeners() {
-        // Use event delegation on the container for all events
-        // This ensures events work even if DOM is re-rendered
-        
-        // Handle all clicks via delegation
-        this.container.addEventListener('click', (e) => {
-            const tab = e.target.closest('.picker-tab');
-            if (tab) {
-                this.currentTab = tab.dataset.tab;
-                this.container.querySelectorAll('.picker-tab').forEach(t => {
-                    t.classList.toggle('active', t.dataset.tab === this.currentTab);
-                });
-                
-                if (this.currentTab === 'favorites') {
+        this.container.addEventListener('click', (event) => {
+            if (event.target.closest('.xp-search-clear')) {
+                const input = this.container.querySelector('#gif-search-input');
+                input.value = '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
+                return;
+            }
+
+            const chip = event.target.closest('.xp-chip');
+            if (chip) {
+                const input = this.container.querySelector('#gif-search-input');
+                if (chip.dataset.tab === 'favorites') {
+                    this.setActiveChip({ tab: 'favorites' });
                     this.renderFavorites();
-                } else {
-                    this.offset = 0;
-                    this.gifs = [];
+                } else if (chip.dataset.tab === 'trending') {
+                    if (input) input.value = '';
+                    this.toggleClear(false);
+                    this.setActiveChip({ tab: 'trending' });
                     this.loadTrending();
+                } else if (chip.dataset.quick) {
+                    if (input) input.value = chip.textContent.trim();
+                    this.toggleClear(true);
+                    this.setActiveChip({ quick: chip.dataset.quick });
+                    this.search(chip.dataset.quick);
                 }
                 return;
             }
 
-            // Favorite button
-            const favBtn = e.target.closest('.gif-favorite-btn');
+            const favBtn = event.target.closest('.xp-gif-fav');
             if (favBtn) {
-                e.stopPropagation();
-                const gifItem = favBtn.closest('.gif-item');
-                const gifId = gifItem.dataset.gifId;
-                const gifUrl = gifItem.dataset.gifUrl;
-                const gifPreview = gifItem.querySelector('img')?.src;
-
+                event.stopPropagation();
+                const tile = favBtn.closest('.xp-gif');
+                const gifId = tile.dataset.gifId;
                 if (this.isFavorite(gifId)) {
                     this.removeFavorite(gifId);
-                    favBtn.classList.remove('favorited');
-                    favBtn.innerHTML = '☆';
-                    favBtn.title = 'Favorilere Ekle';
-                    
                     if (this.currentTab === 'favorites') {
                         this.renderFavorites();
+                    } else {
+                        favBtn.classList.remove('favorited');
+                        favBtn.title = 'Favorilere ekle';
                     }
                 } else {
-                    this.saveFavorite({ id: gifId, url: gifUrl, preview: gifPreview });
+                    this.saveFavorite({
+                        id: gifId,
+                        url: tile.dataset.gifUrl,
+                        preview: tile.dataset.gifPreview,
+                        width: Number(tile.dataset.gifW) || 0,
+                        height: Number(tile.dataset.gifH) || 0,
+                        title: tile.title || ''
+                    });
                     favBtn.classList.add('favorited');
-                    favBtn.innerHTML = '★';
-                    favBtn.title = 'Favorilerden Kaldır';
+                    favBtn.title = 'Favorilerden kaldır';
                 }
+                this.updateFavCount();
                 return;
             }
 
-            // GIF selection
-            const gifItem = e.target.closest('.gif-item');
-            if (gifItem && !e.target.closest('.gif-favorite-btn')) {
-                const gifUrl = gifItem.dataset.gifUrl;
-                if (this.onSelect && gifUrl) {
-                    this.onSelect(gifUrl);
-                    this.hide();
-                }
+            const tile = event.target.closest('.xp-gif');
+            if (tile) this.selectGif(tile);
+        });
+
+        this.container.addEventListener('keydown', (event) => {
+            const tile = event.target.closest?.('.xp-gif');
+            if (tile && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                this.selectGif(tile);
             }
         });
 
-        // Search input - use event delegation
-        this.container.addEventListener('input', (e) => {
-            if (e.target.matches('#gif-search-input, .gif-search-input')) {
-                clearTimeout(this.searchTimeout);
-                this.searchTimeout = setTimeout(() => {
-                    this.offset = 0;
-                    this.gifs = [];
-                    this.currentTab = 'trending';
-                    this.container.querySelectorAll('.picker-tab').forEach(t => {
-                        t.classList.toggle('active', t.dataset.tab === 'trending');
-                    });
-                    
-                    if (e.target.value.trim()) {
-                        this.search(e.target.value);
-                    } else {
-                        this.loadTrending();
-                    }
-                }, 300);
-            }
+        this.container.addEventListener('input', (event) => {
+            if (!event.target.matches('#gif-search-input')) return;
+            const value = event.target.value;
+            this.toggleClear(!!value.trim());
+            clearTimeout(this.searchTimeout);
+            this.searchTimeout = setTimeout(() => {
+                if (value.trim()) {
+                    this.setActiveChip({});
+                    this.search(value);
+                } else {
+                    this.setActiveChip({ tab: 'trending' });
+                    this.loadTrending();
+                }
+            }, 320);
         });
 
-        // Infinite scroll
-        this.container.addEventListener('scroll', (e) => {
-            if (e.target.matches('#gif-list, .gif-content')) {
-                if (this.currentTab === 'favorites') return;
-                if (e.target.scrollTop + e.target.clientHeight >= e.target.scrollHeight - 100 && !this.loading) {
-                    this.offset += this.limit;
-                    if (this.searchQuery) {
-                        this.search(this.searchQuery);
-                    } else {
-                        this.loadTrending();
-                    }
-                }
-            }
+        this.container.addEventListener('scroll', (event) => {
+            if (!event.target.matches('#gif-list')) return;
+            if (this.currentTab === 'favorites' || this.loading || this.exhausted) return;
+            const el = event.target;
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 160) this.fetchGifs(false);
         }, true);
+    }
+
+    toggleClear(show) {
+        const clear = this.container.querySelector('.xp-search-clear');
+        if (clear) clear.hidden = !show;
+    }
+
+    focusSearch() {
+        this.container?.querySelector('#gif-search-input')?.focus();
     }
 
     show() { this.container?.classList.remove('hidden'); }

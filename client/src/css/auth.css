@@ -101,7 +101,7 @@
     height: 48px;
     object-fit: contain;
     border-radius: var(--radius-lg);
-    filter: drop-shadow(0 8px 18px rgba(88, 101, 242, 0.28));
+    filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--color-primary) 28%, transparent));
 }
 
 .register-progress {
@@ -304,7 +304,7 @@
 
 .verification-code-input:focus {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(88, 101, 242, 0.18);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
     outline: none;
 }
 
@@ -460,7 +460,7 @@
 
 .captcha-answer-input:focus {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(88, 101, 242, 0.18);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 
 .captcha-unavailable {
@@ -850,8 +850,8 @@
 .age-restricted-card {
     max-width: 520px;
     text-align: center;
-    border: 1px solid rgba(168, 85, 247, 0.28);
-    background: radial-gradient(circle at top, rgba(168, 85, 247, 0.14), transparent 48%), var(--color-bg-secondary);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+    background: radial-gradient(circle at top, color-mix(in srgb, var(--color-primary) 14%, transparent), transparent 48%), var(--color-bg-secondary);
 }
 
 .age-restricted-card .auth-brand-logo {
@@ -883,4 +883,10 @@
     background: rgba(255, 255, 255, 0.025);
     color: var(--color-text-tertiary);
     font-size: var(--font-sm);
+}
+
+
+input[type="checkbox"],
+input[type="radio"] {
+    accent-color: var(--color-primary);
 }

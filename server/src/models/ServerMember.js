@@ -19,6 +19,10 @@ const ServerMember = sequelize.define('ServerMember', {
         type: DataTypes.STRING(20),
         allowNull: false,
         defaultValue: 'member'
+    },
+    role_ids: {
+        type: DataTypes.JSON,
+        allowNull: true
     }
 }, {
     tableName: 'server_members',

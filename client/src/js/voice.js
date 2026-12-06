@@ -83,6 +83,12 @@ function getAvatarUrl(url) {
     return resolveServerAssetUrl(url, 'avatars') || DEFAULT_AVATAR;
 }
 
+function escapeVoiceHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+}
+
 class VoiceChannelManager {
     constructor() {
         this.currentChannel = null;
@@ -168,6 +174,35 @@ class VoiceChannelManager {
         window.socketManager.on('voice-lobby-denied', (data) => this.handleLobbyDenied(data));
         window.socketManager.on('voice-lobby-wait', (data) => this.handleLobbyWait(data));
         window.socketManager.on('voice-lobby-updated', (data) => this.handleLobbyUpdated(data));
+        window.socketManager.on('connection-status', (status) => {
+            if (!status?.connected) {
+                if (this.currentChannel) this.socketDropped = true;
+                return;
+            }
+            if (this.socketDropped && this.currentChannel) this.rejoinAfterReconnect();
+            this.socketDropped = false;
+        });
+    }
+
+    // The server drops us from the room when the socket dies; join again and let
+    // the members re-offer, with fresh peer connections.
+    rejoinAfterReconnect() {
+        this.peerConnections.forEach((pc) => {
+            try { pc.close(); } catch (_) {}
+        });
+        this.peerConnections.clear();
+        this.videoTransceivers.clear();
+        this.remoteStreams.clear();
+        Array.from(this.remoteSpeakingWatchers.keys()).forEach((userId) => this.stopRemoteSpeaking(userId));
+        document.querySelectorAll('[id^="voice-audio-"]').forEach((el) => el.remove());
+        this.participants.clear();
+        this.pendingJoin = true;
+        window.socketManager.joinVoiceChannel(this.currentChannel, this.currentConversationId);
+        if (this.isMuted) window.socketManager.toggleVoiceMute(true);
+        if (this.isDeafened) window.socketManager.toggleVoiceDeafen(true);
+        if (this.isVideoOn) window.socketManager.toggleVoiceVideo(true);
+        if (this.isStreaming) window.socketManager.toggleVoiceStream(true);
+        this.notifyState();
     }
 
     async loadVoiceSettings() {
@@ -295,6 +330,11 @@ class VoiceChannelManager {
 
     async joinChannel(conversationId, channelId = null) {
         console.log('🎤 Joining voice channel:', conversationId, channelId);
+        if (this.currentChannel && this.currentChannel !== channelId) {
+            this.leaveChannel();
+        } else if (this.currentChannel && this.currentChannel === channelId) {
+            return;
+        }
         
         try {
             await this.loadVoiceSettings();
@@ -309,6 +349,7 @@ class VoiceChannelManager {
             
             this.currentChannel = channelId;
             this.currentConversationId = conversationId;
+            this.pendingJoin = true;
             window.socketManager.joinVoiceChannel(channelId, conversationId);
             
             // Update UI
@@ -373,10 +414,12 @@ class VoiceChannelManager {
         
         // Update UI
         this.hideVoicePanel();
+        this.notifyState();
     }
 
     toggleMute() {
         this.isMuted = !this.isMuted;
+        this.mutedByDeafen = false;
         this.applyLocalMuteState();
         
         window.socketManager.toggleVoiceMute(this.isMuted);
@@ -388,9 +431,14 @@ class VoiceChannelManager {
     toggleDeafen() {
         this.isDeafened = !this.isDeafened;
         
-        // When deafened, also mute
+        // When deafened, also mute; undeafening gives the mic back if deafen took it
         if (this.isDeafened && !this.isMuted) {
             this.isMuted = true;
+            this.mutedByDeafen = true;
+            this.applyLocalMuteState();
+        } else if (!this.isDeafened && this.mutedByDeafen) {
+            this.isMuted = false;
+            this.mutedByDeafen = false;
             this.applyLocalMuteState();
         }
         
@@ -464,12 +512,24 @@ class VoiceChannelManager {
         }
 
         try {
+            // Analyse a clone of the raw microphone. The sending track gets disabled
+            // while quiet; measuring that track would hear silence forever and
+            // never open the mic again.
+            const micTrack = this.rawAudioTrack || this.localStream.getAudioTracks()[0];
+            if (!micTrack) return;
+            this.vadTrack = micTrack.clone();
+            this.vadTrack.enabled = true;
             this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            const source = this.audioContext.createMediaStreamSource(this.localStream);
+            this.audioContext.resume?.().catch(() => {});
+            const source = this.audioContext.createMediaStreamSource(new MediaStream([this.vadTrack]));
             const analyser = this.audioContext.createAnalyser();
             analyser.fftSize = 512;
             source.connect(analyser);
             const data = new Uint8Array(analyser.fftSize);
+            // Settings slider is 0-100; speech RMS is roughly 2-20 on this scale.
+            const level = threshold / 10;
+            const HANG_MS = 600;
+            let lastVoiceAt = 0;
 
             this.vadTimer = setInterval(() => {
                 analyser.getByteTimeDomainData(data);
@@ -479,11 +539,14 @@ class VoiceChannelManager {
                     sum += v * v;
                 }
                 const rms = Math.sqrt(sum / data.length) * 100;
-                const isActive = rms >= threshold;
+                const now = Date.now();
+                if (rms >= level) lastVoiceAt = now;
+                const isActive = now - lastVoiceAt < HANG_MS;
+                if (isActive === this.vadActive) return;
                 this.vadActive = isActive;
                 this.setSpeakingState(this.getCurrentUserId(), isActive && !this.isMuted);
                 this.applyLocalMuteState();
-            }, 150);
+            }, 100);
         } catch (error) {
             console.warn('Voice activation setup failed:', error);
         }
@@ -493,6 +556,10 @@ class VoiceChannelManager {
         if (this.vadTimer) {
             clearInterval(this.vadTimer);
             this.vadTimer = null;
+        }
+        if (this.vadTrack) {
+            this.vadTrack.stop();
+            this.vadTrack = null;
         }
         if (this.audioContext) {
             this.audioContext.close().catch(() => {});
@@ -529,6 +596,7 @@ class VoiceChannelManager {
         const id = String(userId);
         const wasSpeaking = this.speakingUsers.has(id);
         if (isSpeaking === wasSpeaking) return;
+        queueMicrotask(() => this.notifyState());
 
         if (isSpeaking) {
             this.speakingUsers.add(id);
@@ -610,15 +678,17 @@ class VoiceChannelManager {
         try {
             if (this.isVideoOn) {
                 // Add video track
-                const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                const videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }
+                });
                 const videoTrack = videoStream.getVideoTracks()[0];
 
                 if (!this.screenStream) {
                     this.peerConnections.forEach((pc, id) => {
                         let transceiver = this.videoTransceivers.get(id);
                         if (!transceiver) {
-                            transceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
-                            this.videoTransceivers.set(id, transceiver);
+                            transceiver = pc.getTransceivers().find(t => t.mid !== null && t.receiver?.track?.kind === 'video') || null;
+                            if (transceiver) this.videoTransceivers.set(id, transceiver);
                         }
                         if (transceiver?.sender) {
                             transceiver.sender.replaceTrack(videoTrack).catch(() => {});
@@ -687,6 +757,7 @@ class VoiceChannelManager {
         
         const { userId } = data;
         this.participants.delete(userId);
+        document.getElementById(`voice-audio-${userId}`)?.remove();
         this.videoTransceivers.delete(userId);
         this.remoteStreams.delete(userId);
         this.stopRemoteSpeaking(userId);
@@ -763,15 +834,17 @@ class VoiceChannelManager {
             });
         }
 
-        const hasVideoTrack = this.localStream?.getVideoTracks().length > 0;
-        let videoTransceiver = null;
-        if (hasVideoTrack) {
-            videoTransceiver = pc.getTransceivers().find(t => t.sender.track?.kind === 'video') || null;
-        }
-        if (!videoTransceiver) {
+        // Only the offerer adds a video m-line. One added on the answering side is
+        // never matched to the remote offer, so camera/screen would not be sent.
+        let videoTransceiver = pc.getTransceivers().find(t => t.sender.track?.kind === 'video') || null;
+        if (!videoTransceiver && isInitiator) {
             videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
         }
-        this.videoTransceivers.set(userId, videoTransceiver);
+        if (videoTransceiver) {
+            this.videoTransceivers.set(userId, videoTransceiver);
+            const outgoing = this.screenStream?.getVideoTracks?.()[0] || null;
+            if (outgoing) videoTransceiver.sender.replaceTrack(outgoing).catch(() => {});
+        }
 
         if (!this.currentBitrate) {
             this.currentBitrate = Math.min(
@@ -824,6 +897,18 @@ class VoiceChannelManager {
         
         try {
             await pc.setRemoteDescription(new RTCSessionDescription(offer));
+            // Bind our outgoing video to the offer's video line and open it for sending.
+            const video = pc.getTransceivers().find(t => t.mid !== null && !t.stopped && t.receiver?.track?.kind === 'video');
+            if (video) {
+                if (video.direction !== 'sendrecv') video.direction = 'sendrecv';
+                this.videoTransceivers.set(fromUserId, video);
+                const outgoing = this.screenStream?.getVideoTracks?.()[0]
+                    || (this.isVideoOn ? this.localStream?.getVideoTracks?.()[0] : null)
+                    || null;
+                if (outgoing && video.sender.track !== outgoing) {
+                    await video.sender.replaceTrack(outgoing).catch(() => {});
+                }
+            }
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             window.socketManager.sendVoiceAnswer(fromUserId, answer);
@@ -879,6 +964,7 @@ class VoiceChannelManager {
             : targetStream?.getAudioTracks?.()[0];
 
         if (audioTrack) {
+            if (this.isDeafened) audioTrack.enabled = false;
             let audioElement = document.getElementById(`voice-audio-${userId}`);
             if (!audioElement) {
                 audioElement = document.createElement('audio');
@@ -899,8 +985,11 @@ class VoiceChannelManager {
             : targetStream?.getVideoTracks?.()[0];
 
         if (videoTrack) {
+            videoTrack.onunmute = () => this.notifyState();
+            videoTrack.onmute = () => this.notifyState();
             this.updateScreenShareView();
         }
+        this.notifyState();
     }
 
     startStatsLoop() {
@@ -973,6 +1062,7 @@ class VoiceChannelManager {
 
     handleJoined(data) {
         if (!data) return;
+        this.pendingJoin = false;
         this.currentChannel = data.channelId || this.currentChannel;
         this.channelInfo = data.channel || this.channelInfo;
         this.lobbyEnabled = !!this.channelInfo?.lobbyEnabled;
@@ -1070,8 +1160,8 @@ class VoiceChannelManager {
             this.peerConnections.forEach((pc, id) => {
                 let transceiver = this.videoTransceivers.get(id);
                 if (!transceiver) {
-                    transceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
-                    this.videoTransceivers.set(id, transceiver);
+                    transceiver = pc.getTransceivers().find(t => t.mid !== null && t.receiver?.track?.kind === 'video') || null;
+                    if (transceiver) this.videoTransceivers.set(id, transceiver);
                 }
                 if (transceiver?.sender) {
                     transceiver.sender.replaceTrack(screenTrack).catch(() => {});
@@ -1146,9 +1236,9 @@ class VoiceChannelManager {
                         <div class="voice-screen-picker-header">Paylaşılacak ekranı seçin</div>
                         <div class="voice-screen-picker-grid">
                             ${sources.map(source => `
-                                <button class="voice-screen-picker-item" data-source-id="${source.id}">
-                                    <img src="${source.thumbnail}" alt="${source.name}">
-                                    <span>${source.name}</span>
+                                <button class="voice-screen-picker-item" data-source-id="${escapeVoiceHtml(source.id)}">
+                                    <img src="${escapeVoiceHtml(source.thumbnail)}" alt="">
+                                    <span>${escapeVoiceHtml(source.name)}</span>
                                 </button>
                             `).join('')}
                         </div>
@@ -1198,6 +1288,11 @@ class VoiceChannelManager {
 
     updateScreenShareView() {
         this.ensureScreenOverlay();
+        if (this.isServerVoice()) {
+            this.screenOverlay?.classList.add('hidden');
+            this.notifyState();
+            return;
+        }
 
         if (this.screenStream) {
             if (this.screenVideo) {
@@ -1250,11 +1345,27 @@ class VoiceChannelManager {
 
     handleError(data) {
         console.error('🔴 Voice error:', data);
-        this.showError(data.error || 'Ses kanalı hatası');
+        const message = data?.message || data?.error || 'Ses kanalı hatası';
+        if (this.pendingJoin && this.currentChannel) {
+            // The server refused the join: release the mic and drop the "connected" state.
+            this.pendingJoin = false;
+            this.leaveChannel();
+        }
+        this.showError(message);
+        window.showToast?.(message, 'error');
     }
 
     // UI Methods
+    isServerVoice() {
+        return String(this.currentChannel || '').startsWith('srv-');
+    }
+
     showVoicePanel() {
+        if (this.isServerVoice()) {
+            document.getElementById('voice-panel')?.classList.remove('active');
+            this.notifyState();
+            return;
+        }
         let panel = document.getElementById('voice-panel');
         if (!panel) {
             panel = this.createVoicePanel();
@@ -1378,7 +1489,7 @@ class VoiceChannelManager {
                     <div class="voice-lobby-item">
                         <div class="voice-lobby-user">
                             <img src="${getAvatarUrl(user.avatarUrl || user.avatar)}" alt="" onerror="this.src='${DEFAULT_AVATAR}'">
-                            <span>${user.displayName || user.username}</span>
+                            <span>${escapeVoiceHtml(user.displayName || user.username)}</span>
                         </div>
                         <div class="voice-lobby-actions">
                             <button class="btn btn-sm" data-action="approve" data-user-id="${user.id}">Onayla</button>
@@ -1412,6 +1523,7 @@ class VoiceChannelManager {
     }
 
     updateVoiceControls() {
+        this.notifyState();
         const muteBtn = document.getElementById('voice-mute-btn');
         const deafenBtn = document.getElementById('voice-deafen-btn');
         const videoBtn = document.getElementById('voice-video-btn');
@@ -1432,6 +1544,7 @@ class VoiceChannelManager {
     }
 
     updateParticipantsUI() {
+        this.notifyState();
         const list = document.getElementById('voice-participants-list');
         if (!list) return;
         
@@ -1451,12 +1564,12 @@ class VoiceChannelManager {
             item.innerHTML = `
                 <div class="voice-participant-avatar">
                     ${participant.avatar ? 
-                        `<img src="${participant.avatar}" alt="${participant.displayName}" onerror="this.src='${DEFAULT_AVATAR}'">` : 
-                        `<span>${participant.displayName?.charAt(0) || '?'}</span>`
+                        `<img src="${escapeVoiceHtml(participant.avatar)}" alt="" onerror="this.src='${DEFAULT_AVATAR}'">` : 
+                        `<span>${escapeVoiceHtml(participant.displayName?.charAt(0) || '?')}</span>`
                     }
                     ${participant.isMuted ? '<span class="muted-indicator">🔇</span>' : ''}
                 </div>
-                <span class="voice-participant-name">${participant.displayName || participant.username}</span>
+                <span class="voice-participant-name">${escapeVoiceHtml(participant.displayName || participant.username)}</span>
                 <span class="voice-participant-stats ${quality}">${bitrate} kbps • %${lossPercent}</span>
                 ${participant.isMuted ? '<span class="status-icon muted">🔇</span>' : ''}
                 ${participant.isDeafened ? '<span class="status-icon deafened">🔈</span>' : ''}
@@ -1465,6 +1578,12 @@ class VoiceChannelManager {
             `;
             list.appendChild(item);
         });
+    }
+
+    notifyState() {
+        window.dispatchEvent(new CustomEvent('aethro:voice-state', {
+            detail: { channelId: this.currentChannel }
+        }));
     }
 
     showError(message) {

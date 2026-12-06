@@ -33,7 +33,8 @@ router.get('/', (req, res) => {
             groups: '/api/groups',
             premium: '/api/premium',
             calls: '/api/calls',
-            admin: '/api/admin'
+            admin: '/api/admin',
+            servers: '/api/servers'
         }
     });
 });

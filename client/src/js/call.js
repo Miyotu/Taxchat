@@ -187,7 +187,13 @@ function removeCallParticipant(userId) {
     pendingIceByPeer.delete(userId);
     teardownMeshPlayback(userId);
     document.getElementById(`remote-tile-${userId}`)?.remove();
+    if (normalizePeerId(remotePresenterId) === userId) {
+        remoteScreenShareActive = false;
+        remotePresenterId = null;
+        hideRemoteScreenShare();
+    }
     updateVideoGridLayout();
+    applyOutgoingVideoQuality();
 }
 
 function updateVideoGridLayout() {
@@ -205,6 +211,161 @@ function updateVideoGridLayout() {
         // Group mode renders dynamic tiles; hide the static 1:1 remote tile.
         staticRemote.classList.toggle('hidden', isGroupMode());
     }
+    applyStageLayout();
+}
+
+// --- Stage / grid layout ----------------------------------------------------
+// Grid mode: every tile is 16:9 and the column count is chosen so tiles are as
+// large as possible. Stage mode: one focused item (a screen share or a pinned
+// participant) fills #stage-focus; the rest sit in a scrolling side column.
+const GRID_GAP = 10;
+let pinnedTileId = null;          // participant the user clicked to focus
+let autoFocusScreen = true;       // put a new screen share on stage automatically
+let remotePresenterId = null;     // userId of the remote participant streaming
+let dynamicTileSeq = 0;
+let stageResizeObserver = null;
+let layoutFrame = 0;
+
+function isTileVisible(tile) {
+    return !!tile && !tile.classList.contains('hidden');
+}
+
+function currentFocusId() {
+    if (pinnedTileId) {
+        const pinned = document.getElementById(pinnedTileId);
+        if (isTileVisible(pinned)) return pinnedTileId;
+        pinnedTileId = null;
+    }
+    const screenTile = document.getElementById('screen-share-view');
+    if (autoFocusScreen && isTileVisible(screenTile)) return 'screen-share-view';
+    return null;
+}
+
+function resumeTileVideos(tile) {
+    tile?.querySelectorAll('video').forEach((video) => {
+        if (video.srcObject) video.play().catch(() => {});
+    });
+}
+
+function insertTileSorted(tile) {
+    const grid = elements.videoGrid || document.getElementById('video-grid');
+    if (!grid || !tile) return;
+    const order = Number(tile.dataset.order || 500);
+    const next = [...grid.children].find((child) => Number(child.dataset.order || 500) > order);
+    if (next) grid.insertBefore(tile, next);
+    else grid.appendChild(tile);
+}
+
+function applyStageLayout() {
+    const area = document.getElementById('main-video-area');
+    const focusSlot = document.getElementById('stage-focus');
+    if (!area || !focusSlot) return;
+    const focusId = currentFocusId();
+
+    [...focusSlot.children].forEach((child) => {
+        if (child.id !== focusId) {
+            insertTileSorted(child);
+            resumeTileVideos(child);
+        }
+    });
+    if (focusId) {
+        const focused = document.getElementById(focusId);
+        if (focused && focused.parentElement !== focusSlot) {
+            focusSlot.appendChild(focused);
+            resumeTileVideos(focused);
+        }
+    }
+    area.classList.toggle('is-stage', !!focusId);
+    scheduleGridLayout();
+}
+
+function scheduleGridLayout() {
+    if (layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => {
+        layoutFrame = 0;
+        layoutVideoGrid();
+    });
+}
+
+function layoutVideoGrid() {
+    const grid = elements.videoGrid || document.getElementById('video-grid');
+    const area = document.getElementById('main-video-area');
+    if (!grid || !area) return;
+    if (area.classList.contains('is-stage')) {
+        grid.style.removeProperty('--tile-w');
+        return;
+    }
+    const tiles = [...grid.children].filter((tile) => tile.classList.contains('video-tile') && isTileVisible(tile));
+    const count = Math.max(tiles.length, 1);
+    const width = grid.clientWidth;
+    const height = grid.clientHeight;
+    if (!width || !height) return;
+
+    let best = 0;
+    for (let cols = 1; cols <= count; cols += 1) {
+        const rows = Math.ceil(count / cols);
+        const byWidth = (width - GRID_GAP * (cols - 1)) / cols;
+        const byHeight = ((height - GRID_GAP * (rows - 1)) / rows) * (16 / 9);
+        best = Math.max(best, Math.min(byWidth, byHeight));
+    }
+    grid.style.setProperty('--tile-w', `${Math.max(120, Math.floor(best))}px`);
+}
+
+function initStageLayout() {
+    const area = document.getElementById('main-video-area');
+    if (!area || area.dataset.stageReady) return;
+    area.dataset.stageReady = '1';
+
+    if (window.ResizeObserver) {
+        stageResizeObserver = new ResizeObserver(() => scheduleGridLayout());
+        stageResizeObserver.observe(area);
+    } else {
+        window.addEventListener('resize', scheduleGridLayout);
+    }
+
+    // Click a tile to put it on stage; click the stage again to go back to the grid.
+    area.addEventListener('click', (event) => {
+        const tile = event.target.closest('.video-tile');
+        if (!tile || !tile.id) return;
+        const focused = currentFocusId();
+        if (tile.id === focused) {
+            if (pinnedTileId === tile.id) pinnedTileId = null;
+            if (tile.id === 'screen-share-view') autoFocusScreen = false;
+        } else if (tile.id === 'screen-share-view') {
+            pinnedTileId = null;
+            autoFocusScreen = true;
+        } else {
+            pinnedTileId = tile.id;
+        }
+        applyStageLayout();
+    });
+
+    area.addEventListener('dblclick', (event) => {
+        if (!event.target.closest('.video-tile')) return;
+        toggleStageFullscreen();
+    });
+}
+
+function toggleStageFullscreen() {
+    const area = document.getElementById('main-video-area');
+    if (!area) return;
+    if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+    } else {
+        area.requestFullscreen?.().catch((error) => console.warn('Fullscreen failed:', error));
+    }
+}
+
+function getTileForUser(userId) {
+    if (isGroupMode()) {
+        const id = normalizePeerId(userId);
+        return id == null ? null : document.getElementById(`remote-tile-${id}`);
+    }
+    return document.getElementById('remote-tile');
+}
+
+function hasLiveVideo(stream) {
+    return !!stream?.getVideoTracks?.().some((track) => track.readyState === 'live' && !track.muted);
 }
 
 function ensureRemoteTile(userId, displayName, avatarUrl) {
@@ -224,27 +385,31 @@ function ensureRemoteTile(userId, displayName, avatarUrl) {
     tile = document.createElement('div');
     tile.className = 'video-tile remote-dyn';
     tile.id = `remote-tile-${userId}`;
+    dynamicTileSeq += 1;
+    tile.dataset.order = String(10 + dynamicTileSeq);
     tile.innerHTML = `
         <video id="remote-video-${userId}" autoplay playsinline muted></video>
         <audio id="remote-audio-${userId}" class="mesh-audio-keepalive" autoplay playsinline muted></audio>
         <audio id="remote-audio-out-${userId}" class="mesh-audio-out" autoplay playsinline></audio>
         <div class="video-placeholder" id="remote-placeholder-${userId}">
             <div class="avatar-wrapper">
-                <img class="remote-avatar-dyn" src="${avatarUrl || DEFAULT_AVATAR}" alt="Avatar" onerror="this.src='${DEFAULT_AVATAR}'">
+                <img class="remote-avatar-dyn" alt="Avatar">
             </div>
         </div>
+        <div class="tile-live-badge">YAYINDA</div>
         <div class="tile-info">
-            <span class="tile-name">${displayName || 'Katılımcı'}</span>
-            <div class="tile-indicators"></div>
+            <span class="tile-name"></span>
+            <div class="tile-indicators">
+                <svg class="indicator muted-indicator hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-label="Mikrofon kapalı"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>
+            </div>
         </div>
     `;
-
-    const localTile = document.getElementById('local-tile');
-    if (localTile) {
-        grid.insertBefore(tile, localTile);
-    } else {
-        grid.appendChild(tile);
-    }
+    // Names come from other users: set as text, never as HTML.
+    tile.querySelector('.tile-name').textContent = displayName || 'Katılımcı';
+    const avatarImg = tile.querySelector('img.remote-avatar-dyn');
+    avatarImg.onerror = () => { avatarImg.onerror = null; avatarImg.src = DEFAULT_AVATAR; };
+    avatarImg.src = avatarUrl || DEFAULT_AVATAR;
+    insertTileSorted(tile);
     updateVideoGridLayout();
     return tile;
 }
@@ -552,22 +717,31 @@ async function createMeshPeer(userId, isInitiator) {
         });
     }
 
-    // Ensure bidirectional audio receiving even if only audio call
-    const hasAudioSender = pc.getTransceivers().some(t => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio');
-    if (!hasAudioSender && !localStream?.getAudioTracks()?.length) {
-        pc.addTransceiver('audio', { direction: 'recvonly' });
-    }
-
+    // Only the offerer creates extra m-lines. A transceiver added with
+    // addTransceiver() on the answering side is never matched to the remote
+    // offer, so the answerer would end up with a second, unused video line and
+    // its camera/screen would never reach anyone (voice-only group calls).
     const hasVideoTrack = localStream?.getVideoTracks().length > 0;
     let transceiver = pc.getTransceivers().find(t => t.sender.track?.kind === 'video') || null;
-    if (!transceiver && hasVideoTrack) {
-        transceiver = pc.getTransceivers().find(t => t.receiver?.track?.kind === 'video') || null;
+    if (isInitiator) {
+        const hasAudio = pc.getTransceivers().some(t => t.sender?.track?.kind === 'audio');
+        if (!hasAudio) pc.addTransceiver('audio', { direction: 'sendrecv' });
+        if (!transceiver) {
+            // sendrecv even without a camera: camera/screen can be attached later with replaceTrack
+            transceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
+        }
     }
-    if (!transceiver) {
-        // Keep a video m-line for later camera/screen share without needing full renegotiation glitches
-        transceiver = pc.addTransceiver('video', { direction: hasVideoTrack ? 'sendrecv' : 'recvonly' });
+    if (transceiver) peerVideoTransceivers.set(userId, transceiver);
+
+    const screenTrack = screenStream?.getVideoTracks?.()[0];
+    if (screenTrack && transceiver?.sender) {
+        try {
+            transceiver.direction = 'sendrecv';
+            await transceiver.sender.replaceTrack(screenTrack);
+        } catch (error) {
+            console.warn('Could not send screen share to new peer', userId, error);
+        }
     }
-    peerVideoTransceivers.set(userId, transceiver);
 
     pc.onicecandidate = (event) => {
         if (event.candidate && currentCall?.id) {
@@ -587,6 +761,14 @@ async function createMeshPeer(userId, isInitiator) {
 
     pc.onconnectionstatechange = () => {
         console.log('🔗 Mesh connection state for', userId, ':', pc.connectionState);
+        if (pc.connectionState === 'connected') {
+            applyOutgoingVideoQuality();
+            if (screenStream && currentCall?.id) {
+                // Tell the newcomer that what they receive is a stream, not a camera.
+                window.socketManager.socket?.emit('call:screen-share-start', { callId: currentCall.id });
+            }
+            announceLocalMediaState();
+        }
         if (pc.connectionState === 'failed') {
             console.warn('Mesh peer failed — attempting ICE restart:', userId);
             try {
@@ -687,7 +869,15 @@ function handleMeshRemoteTrack(userId, event) {
                 videoEl2.muted = true;
                 playMediaElement(videoEl2, `📹 Remote video unmute ${userId}`);
             }
+            if (normalizePeerId(remotePresenterId) === userId) refreshRemoteScreenShare();
         };
+        event.track.onmute = () => {
+            if (!hasLiveVideo(stream)) placeholder?.classList.remove('hidden');
+        };
+        event.track.onended = () => {
+            if (!hasLiveVideo(stream)) placeholder?.classList.remove('hidden');
+        };
+        if (normalizePeerId(remotePresenterId) === userId) refreshRemoteScreenShare();
     }
 
     updateParticipantsList();
@@ -744,12 +934,36 @@ async function handleMeshOffer(data) {
 
     try {
         await pc.setRemoteDescription(new RTCSessionDescription(stripSignalMeta(data.offer)));
+        await adoptMeshTransceivers(fromUserId, pc);
         await processPendingIceForPeer(fromUserId);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         sendMeshAnswer(currentCall.id, answer, fromUserId);
     } catch (error) {
         console.error('Error handling mesh offer:', error);
+    }
+}
+
+// After applying a remote offer, bind our outgoing audio/video to the m-lines
+// the offer created, and open them for sending.
+async function adoptMeshTransceivers(userId, pc) {
+    const live = pc.getTransceivers().filter((t) => t.mid !== null && !t.stopped && t.currentDirection !== 'stopped');
+    const video = live.find((t) => t.receiver?.track?.kind === 'video');
+    if (video) {
+        if (video.direction !== 'sendrecv') video.direction = 'sendrecv';
+        peerVideoTransceivers.set(userId, video);
+        const outgoing = screenStream?.getVideoTracks?.()[0] || localStream?.getVideoTracks?.()[0] || null;
+        if (outgoing && video.sender.track !== outgoing) {
+            try { await video.sender.replaceTrack(outgoing); } catch (error) { console.warn('adopt video failed', error); }
+        }
+    }
+    const audio = live.find((t) => t.receiver?.track?.kind === 'audio');
+    const micTrack = localStream?.getAudioTracks?.()[0] || null;
+    if (audio && micTrack) {
+        if (audio.direction !== 'sendrecv') audio.direction = 'sendrecv';
+        if (!audio.sender.track) {
+            try { await audio.sender.replaceTrack(micTrack); } catch (error) { console.warn('adopt audio failed', error); }
+        }
     }
 }
 
@@ -824,6 +1038,9 @@ async function replaceTrackOnAllPeers(kind, track) {
                 if (kind === 'video') {
                     const transceiver = peerVideoTransceivers.get(userId);
                     if (transceiver?.sender) {
+                        if (track && transceiver.direction !== 'sendrecv' && !transceiver.stopped) {
+                            transceiver.direction = 'sendrecv'; // callers renegotiate afterwards
+                        }
                         await transceiver.sender.replaceTrack(track);
                     } else {
                         const sender = pc.getSenders().find(s => s.track?.kind === 'video' || s.track === null);
@@ -927,6 +1144,7 @@ function resolveServerAssetUrl(url, fallbackDir = '') {
 
 // Helper: Get avatar URL
 function getAvatarUrl(url) {
+    if (!url || url === DEFAULT_AVATAR || /^(\.\.\/|data:|blob:)/.test(String(url))) return url || DEFAULT_AVATAR;
     return resolveServerAssetUrl(url, 'avatars') || DEFAULT_AVATAR;
 }
 
@@ -1212,10 +1430,7 @@ function bindRemoteVideo(fallbackTrack = null) {
     elements.remotePlaceholder?.classList.add('hidden');
     playMediaElement(elements.remoteVideo, '📹 Remote video');
 
-    if (remoteScreenShareActive && elements.screenShareVideo) {
-        elements.screenShareVideo.srcObject = new MediaStream(videoTracks);
-        playMediaElement(elements.screenShareVideo, '📺 Remote screen share');
-    }
+    if (remoteScreenShareActive) refreshRemoteScreenShare();
 }
 
 async function handleRemoteAnswer(data) {
@@ -1552,26 +1767,15 @@ function setupEventListeners() {
         }
     });
     
-    // Video tile click for fullscreen toggle
-    document.getElementById('remote-tile')?.addEventListener('click', () => {
-        toggleVideoFullscreen('remote-tile');
-    });
-    document.getElementById('local-tile')?.addEventListener('click', () => {
-        toggleVideoFullscreen('local-tile');
-    });
-    document.getElementById('screen-share-view')?.addEventListener('click', () => {
-        toggleVideoFullscreen('screen-share-view');
-    });
-    document.getElementById('fullscreen-btn')?.addEventListener('click', () => {
-        const targetId = elements.screenShareView?.classList.contains('active')
-            ? 'screen-share-view'
-            : 'remote-tile';
-        toggleVideoFullscreen(targetId);
-    });
+    // Tiles: click = focus on stage, double click = fullscreen (see initStageLayout)
+    initStageLayout();
+    document.getElementById('fullscreen-btn')?.addEventListener('click', toggleStageFullscreen);
     
     // Participants panel close
     document.getElementById('close-participants-btn')?.addEventListener('click', () => {
         document.getElementById('participants-panel')?.classList.add('hidden');
+        document.getElementById('toggle-participants-btn')?.classList.remove('active');
+        scheduleGridLayout();
     });
     
     // More options dropdown items
@@ -1579,9 +1783,12 @@ function setupEventListeners() {
     document.getElementById('echo-cancel-toggle')?.addEventListener('click', toggleEchoCancellation);
     document.getElementById('stats-toggle')?.addEventListener('click', toggleStats);
     
-    // Stream quality change
+    // Stream + camera quality change
     document.getElementById('stream-quality-select')?.addEventListener('change', updateStreamQuality);
     document.getElementById('stream-fps-select')?.addEventListener('change', updateStreamQuality);
+    document.getElementById('camera-resolution-select')?.addEventListener('change', updateCameraQuality);
+    document.getElementById('camera-fps-select')?.addEventListener('change', updateCameraQuality);
+    loadQualityPreferences();
     
     // Ended call buttons
     document.getElementById('call-again-btn')?.addEventListener('click', callAgain);
@@ -1843,31 +2050,41 @@ function setupSocketListeners() {
     // Screen share started by remote user
     window.socketManager.on('screen-share-started', (data) => {
         console.log('📺 Remote user started screen share:', data);
+        const presenter = normalizePeerId(data?.userId) ?? normalizePeerId(remoteUser?.id);
+        if (presenter != null && isSelfId(presenter)) return;
+        // The presenter re-announces when someone joins; only a new share grabs the stage.
+        const isNewShare = !remoteScreenShareActive || normalizePeerId(remotePresenterId) !== presenter;
         remoteScreenShareActive = true;
-        showRemoteScreenShare();
-        // Show indicator that remote user is sharing screen
-        const remoteIndicator = document.getElementById('remote-screen-share-indicator');
-        if (remoteIndicator) {
-            remoteIndicator.classList.remove('hidden');
-        }
-        // Update remote name to show screen sharing
-        if (elements.remoteName) {
-            elements.remoteName.innerHTML = `${remoteUser?.displayName || 'Katılımcı'} <span class="screen-share-badge">📺 Ekran Paylaşıyor</span>`;
-        }
+        remotePresenterId = presenter;
+        showRemoteScreenShare(presenter, data?.userName, isNewShare);
     });
-    
+
     // Screen share stopped by remote user
     window.socketManager.on('screen-share-stopped', (data) => {
         console.log('📺 Remote user stopped screen share:', data);
+        const presenter = normalizePeerId(data?.userId);
+        if (presenter != null && remotePresenterId != null && presenter !== normalizePeerId(remotePresenterId)) return;
         remoteScreenShareActive = false;
+        remotePresenterId = null;
         hideRemoteScreenShare();
-        const remoteIndicator = document.getElementById('remote-screen-share-indicator');
-        if (remoteIndicator) {
-            remoteIndicator.classList.add('hidden');
-        }
-        // Restore remote name
-        if (elements.remoteName) {
-            elements.remoteName.textContent = remoteUser?.displayName || 'Katılımcı';
+    });
+
+    // Remote microphone / camera state (keeps tiles honest even before RTP notices)
+    window.socketManager.on('audio-toggled', (data) => {
+        const tile = getTileForUser(data?.userId);
+        tile?.classList.toggle('is-muted', !!data?.isMuted);
+        updateParticipantsList();
+    });
+
+    window.socketManager.on('video-toggled', (data) => {
+        const tile = getTileForUser(data?.userId);
+        if (!tile) return;
+        const placeholder = tile.querySelector('.video-placeholder');
+        if (data?.isVideoOff) {
+            placeholder?.classList.remove('hidden');
+        } else {
+            const video = tile.querySelector('video');
+            if (hasLiveVideo(video?.srcObject)) placeholder?.classList.add('hidden');
         }
     });
 }
@@ -2176,6 +2393,12 @@ function showActiveCall() {
         elements.localPlaceholder?.classList.remove('hidden');
         elements.remotePlaceholder?.classList.remove('hidden');
     }
+    const ownCameraLive = !!localStream?.getVideoTracks?.().some((track) => track.readyState === 'live' && track.enabled);
+    elements.localPlaceholder?.classList.toggle('hidden', ownCameraLive);
+    if (ownCameraLive && elements.localVideo && localStream) {
+        elements.localVideo.srcObject = localStream;
+        playMediaElement(elements.localVideo, '📹 Local preview');
+    }
     
     // Update floating video
     updateFloatingVideo();
@@ -2321,6 +2544,9 @@ async function startPeerConnection(isInitiator) {
                 console.log('📹 Remote video track unmuted');
                 bindRemoteVideo(event.track);
             };
+            event.track.onmute = () => {
+                if (!hasLiveVideo(remoteStream)) elements.remotePlaceholder?.classList.remove('hidden');
+            };
         }
         
         // Log track info for debugging
@@ -2386,11 +2612,23 @@ function showError(message) {
 
 function callAgain() {
     if (remoteUser && currentCall) {
-        const callData = {
-            targetUser: remoteUser,
-            type: currentCall.callType,
-            conversationId: currentCall.conversationId
-        };
+        // The callee never got targetUserIds; rebuild them from who was in the call.
+        const groupTargets = currentCall.targetUserIds?.length
+            ? currentCall.targetUserIds
+            : [...callParticipants.keys()].filter((id) => !isSelfId(id));
+        const callData = currentCall.isGroupCall && groupTargets.length
+            ? {
+                isGroupCall: true,
+                targetUserIds: groupTargets,
+                groupName: remoteUser.displayName,
+                type: currentCall.callType,
+                conversationId: currentCall.conversationId
+            }
+            : {
+                targetUser: remoteUser,
+                type: currentCall.callType,
+                conversationId: currentCall.conversationId
+            };
         cleanup();
         startOutgoingCall(callData);
     }
@@ -2427,7 +2665,29 @@ function toggleMicrophone() {
             micOn?.classList.add('hidden');
             micOff?.classList.remove('hidden');
         }
+        document.getElementById('local-tile')?.classList.toggle('is-muted', !audioTrack.enabled);
+        emitMediaState('audio');
+        updateParticipantsList();
     }
+}
+
+// Let the other participants know when our mic / camera changes, so their
+// tiles switch to the avatar right away instead of freezing on the last frame.
+function emitMediaState(kind) {
+    const socket = window.socketManager?.socket;
+    if (!socket || !currentCall?.id) return;
+    if (kind === 'audio') {
+        const audioTrack = localStream?.getAudioTracks?.()[0];
+        socket.emit('call:toggle-audio', { callId: currentCall.id, isMuted: !!audioTrack && !audioTrack.enabled });
+    } else {
+        const cameraOn = !!localStream?.getVideoTracks?.().some((track) => track.readyState === 'live');
+        socket.emit('call:toggle-video', { callId: currentCall.id, isVideoOff: !cameraOn && !screenStream });
+    }
+}
+
+function announceLocalMediaState() {
+    emitMediaState('audio');
+    emitMediaState('video');
 }
 
 async function toggleCamera() {
@@ -2444,12 +2704,14 @@ async function toggleCamera() {
             videoTrack.stop();
             localStream.removeTrack(videoTrack);
             
-            // Peer connection'dan da kaldır
-            await replaceTrackOnAllPeers('video', null);
-            if (!isGroupMode() && peerConnection && videoTransceiver && videoTransceiver.sender) {
-                await renegotiateCall('camera-disabled');
-            } else if (isGroupMode()) {
-                await renegotiateCall('camera-disabled');
+            // Peer connection'dan da kaldır (ekran paylaşımı sürüyorsa yayına dokunma)
+            if (!screenStream) {
+                await replaceTrackOnAllPeers('video', null);
+                if (!isGroupMode() && peerConnection && videoTransceiver && videoTransceiver.sender) {
+                    await renegotiateCall('camera-disabled');
+                } else if (isGroupMode()) {
+                    await renegotiateCall('camera-disabled');
+                }
             }
             
             // Local video'yu temizle
@@ -2482,11 +2744,7 @@ async function addCameraTrack() {
         }
         
         const videoStream = await navigator.mediaDevices.getUserMedia({
-            video: {
-                width: { ideal: 1280 },
-                height: { ideal: 720 },
-                frameRate: { ideal: 30 }
-            }
+            video: getCameraConstraints()
         });
         
         const videoTrack = videoStream.getVideoTracks()[0];
@@ -2506,8 +2764,11 @@ async function addCameraTrack() {
             elements.localVideo.srcObject = localStream;
         }
         
-        // Add to peer connection(s) — 1:1 and group mesh
-        if (isGroupMode() && peerConnections.size > 0) {
+        // Add to peer connection(s) — 1:1 and group mesh. While screen sharing the
+        // video sender carries the stream, so the camera stays a local preview.
+        if (screenStream) {
+            console.log('Camera enabled locally while screen sharing');
+        } else if (isGroupMode() && peerConnections.size > 0) {
             await replaceTrackOnAllPeers('video', videoTrack);
             await renegotiateCall('camera-enabled');
         } else if (peerConnection) {
@@ -2532,6 +2793,7 @@ async function addCameraTrack() {
         }
         
         updateCameraUI(true);
+        await applyOutgoingVideoQuality();
         console.log('Camera track added successfully');
     } catch (error) {
         console.error('Error adding camera:', error);
@@ -2556,12 +2818,18 @@ function updateCameraUI(isOn) {
         cameraOn?.classList.remove('hidden');
         cameraOff?.classList.add('hidden');
         elements.localPlaceholder?.classList.add('hidden');
+        if (elements.localVideo && localStream) {
+            elements.localVideo.srcObject = localStream;
+            playMediaElement(elements.localVideo, '📹 Local preview');
+        }
     } else {
         btn?.classList.add('muted');
         cameraOn?.classList.add('hidden');
         cameraOff?.classList.remove('hidden');
         elements.localPlaceholder?.classList.remove('hidden');
     }
+    emitMediaState('video');
+    scheduleGridLayout();
 }
 
 // Screen share state
@@ -2595,6 +2863,8 @@ async function toggleScreenShare() {
         btn?.querySelector('.icon-off')?.classList.add('hidden');
         hideScreenShare();
         screenShareStopping = false;
+        await applyOutgoingVideoQuality();
+        emitMediaState('video');
         
         console.log('Screen share stopped');
     } else {
@@ -2608,141 +2878,160 @@ async function toggleScreenShare() {
     }
 }
 
-// Show screen picker dialog
+// Show screen picker dialog (sources + stream quality, Discord style)
+function escapeCallText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+}
+
 async function showScreenPicker() {
+    let sources = [];
     try {
-        // Get available sources from Electron
-        const sources = await window.electronAPI.getDesktopSources();
-        
-        if (!sources || sources.length === 0) {
-            console.error('No screen sources available');
-            return;
-        }
-        
-        // Create screen picker modal
-        const modal = document.createElement('div');
-        modal.className = 'screen-picker-modal';
-        modal.innerHTML = `
-            <div class="screen-picker-content">
-                <h3>Paylaşılacak Ekranı Seçin</h3>
-                <div class="screen-picker-grid">
-                    ${sources.map(source => `
-                        <div class="screen-picker-item" data-source-id="${source.id}">
-                            <img src="${source.thumbnail}" alt="${source.name}">
-                            <span>${source.name}</span>
-                        </div>
-                    `).join('')}
-                </div>
-                <button class="screen-picker-cancel">İptal</button>
+        sources = await window.electronAPI.getDesktopSources();
+    } catch (error) {
+        console.error('Error loading screen sources:', error);
+    }
+    if (!sources || sources.length === 0) {
+        console.error('No screen sources available');
+        return false;
+    }
+
+    document.querySelector('.screen-picker-modal')?.remove();
+    const screensList = sources.filter((source) => String(source.id).startsWith('screen:'));
+    const windowsList = sources.filter((source) => !String(source.id).startsWith('screen:'));
+    let activeTab = screensList.length ? 'screens' : 'windows';
+    let selectedId = null;
+    const draft = { height: streamQualitySettings.height, frameRate: streamQualitySettings.frameRate };
+
+    const modal = document.createElement('div');
+    modal.className = 'screen-picker-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+        <div class="screen-picker-content">
+            <div class="screen-picker-header">
+                <h3>Ekran paylaş</h3>
+                <button class="modal-close" type="button" data-action="cancel" aria-label="Kapat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
             </div>
-        `;
-        
-        // Add styles if not exists
-        if (!document.getElementById('screen-picker-styles')) {
-            const style = document.createElement('style');
-            style.id = 'screen-picker-styles';
-            style.textContent = `
-                .screen-picker-modal {
-                    position: fixed;
-                    top: 0;
-                    left: 0;
-                    right: 0;
-                    bottom: 0;
-                    background: rgba(0, 0, 0, 0.8);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    z-index: 10000;
-                }
-                .screen-picker-content {
-                    background: var(--bg-secondary, #1a1a2e);
-                    border-radius: 12px;
-                    padding: 20px;
-                    max-width: 80%;
-                    max-height: 80%;
-                    overflow: auto;
-                }
-                .screen-picker-content h3 {
-                    color: white;
-                    margin-bottom: 20px;
-                    text-align: center;
-                }
-                .screen-picker-grid {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-                    gap: 15px;
-                    margin-bottom: 20px;
-                }
-                .screen-picker-item {
-                    cursor: pointer;
-                    border: 2px solid transparent;
-                    border-radius: 8px;
-                    padding: 10px;
-                    transition: all 0.2s;
-                    text-align: center;
-                }
-                .screen-picker-item:hover {
-                    border-color: var(--accent-color, #6c5ce7);
-                    background: rgba(108, 92, 231, 0.2);
-                }
-                .screen-picker-item img {
-                    width: 100%;
-                    border-radius: 4px;
-                    margin-bottom: 8px;
-                }
-                .screen-picker-item span {
-                    color: white;
-                    font-size: 12px;
-                    display: block;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .screen-picker-cancel {
-                    display: block;
-                    width: 100%;
-                    padding: 10px;
-                    background: #444;
-                    color: white;
-                    border: none;
-                    border-radius: 8px;
-                    cursor: pointer;
-                }
-                .screen-picker-cancel:hover {
-                    background: #555;
-                }
-            `;
-            document.head.appendChild(style);
-        }
-        
-        document.body.appendChild(modal);
-        
-        // Handle source selection
-        return new Promise((resolve) => {
-            modal.querySelectorAll('.screen-picker-item').forEach(item => {
-                item.addEventListener('click', async () => {
-                    const sourceId = item.dataset.sourceId;
-                    modal.remove();
-                    await startScreenShare(sourceId);
-                    resolve(true);
-                });
-            });
-            
-            modal.querySelector('.screen-picker-cancel').addEventListener('click', () => {
-                modal.remove();
-                resolve(false);
-            });
-            
-            modal.addEventListener('click', (e) => {
-                if (e.target === modal) {
-                    modal.remove();
-                    resolve(false);
-                }
+            <div class="screen-picker-tabs" role="tablist">
+                <button class="screen-picker-tab" type="button" data-tab="screens">Ekranlar (${screensList.length})</button>
+                <button class="screen-picker-tab" type="button" data-tab="windows">Uygulamalar (${windowsList.length})</button>
+            </div>
+            <div class="screen-picker-grid" id="screen-picker-grid"></div>
+            <div class="screen-picker-footer">
+                <div class="screen-picker-quality">
+                    <div>
+                        <label>Çözünürlük</label>
+                        <div class="quality-chips" data-kind="height">
+                            ${[720, 1080, 1440, 2160].map((h) => `<button class="quality-chip" type="button" data-value="${h}">${h === 2160 ? '4K' : `${h}p`}</button>`).join('')}
+                        </div>
+                    </div>
+                    <div>
+                        <label>Kare hızı</label>
+                        <div class="quality-chips" data-kind="frameRate">
+                            ${[15, 30, 60].map((fps) => `<button class="quality-chip" type="button" data-value="${fps}">${fps} FPS</button>`).join('')}
+                        </div>
+                    </div>
+                </div>
+                <div class="screen-picker-actions">
+                    <button class="picker-btn" type="button" data-action="cancel">İptal</button>
+                    <button class="picker-btn primary" type="button" data-action="start" disabled>Yayına başla</button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    const grid = modal.querySelector('#screen-picker-grid');
+    const startBtn = modal.querySelector('[data-action="start"]');
+
+    const renderSources = () => {
+        const list = activeTab === 'screens' ? screensList : windowsList;
+        modal.querySelectorAll('.screen-picker-tab').forEach((tab) => {
+            tab.classList.toggle('active', tab.dataset.tab === activeTab);
+        });
+        grid.innerHTML = list.length
+            ? list.map((source) => `
+                <button class="screen-picker-item${source.id === selectedId ? ' selected' : ''}" type="button" data-source-id="${escapeCallText(source.id)}">
+                    <img src="${escapeCallText(source.thumbnail)}" alt="">
+                    <span>${escapeCallText(source.name)}</span>
+                </button>
+            `).join('')
+            : '<p class="dropdown-hint">Paylaşılabilecek kaynak bulunamadı.</p>';
+    };
+
+    const renderQuality = () => {
+        modal.querySelectorAll('.quality-chips').forEach((group) => {
+            const current = draft[group.dataset.kind];
+            group.querySelectorAll('.quality-chip').forEach((chip) => {
+                chip.classList.toggle('active', Number(chip.dataset.value) === current);
             });
         });
-    } catch (error) {
-        console.error('Error showing screen picker:', error);
-    }
+    };
+
+    renderSources();
+    renderQuality();
+    document.body.appendChild(modal);
+
+    return new Promise((resolve) => {
+        const close = (result) => {
+            document.removeEventListener('keydown', onKey);
+            modal.remove();
+            resolve(result);
+        };
+        const start = async () => {
+            if (!selectedId) return;
+            const [width, height] = STREAM_RESOLUTIONS[draft.height] || STREAM_RESOLUTIONS[1080];
+            streamQualitySettings = { width, height, frameRate: draft.frameRate };
+            const qualitySelect = document.getElementById('stream-quality-select');
+            const fpsSelect = document.getElementById('stream-fps-select');
+            if (qualitySelect) qualitySelect.value = String(height);
+            if (fpsSelect) fpsSelect.value = String(draft.frameRate);
+            saveQualityPreferences();
+            const sourceId = selectedId;
+            close(true);
+            await startScreenShare(sourceId);
+        };
+        const onKey = (event) => {
+            if (event.key === 'Escape') close(false);
+            if (event.key === 'Enter' && selectedId) start();
+        };
+        document.addEventListener('keydown', onKey);
+
+        modal.addEventListener('click', (event) => {
+            if (event.target === modal) return close(false);
+            const action = event.target.closest('[data-action]')?.dataset.action;
+            if (action === 'cancel') return close(false);
+            if (action === 'start') return start();
+
+            const tab = event.target.closest('.screen-picker-tab');
+            if (tab) {
+                activeTab = tab.dataset.tab;
+                renderSources();
+                return;
+            }
+            const chip = event.target.closest('.quality-chip');
+            if (chip) {
+                draft[chip.parentElement.dataset.kind] = Number(chip.dataset.value);
+                renderQuality();
+                return;
+            }
+            const item = event.target.closest('.screen-picker-item');
+            if (item) {
+                selectedId = item.dataset.sourceId;
+                startBtn.disabled = false;
+                renderSources();
+            }
+        });
+        modal.addEventListener('dblclick', (event) => {
+            const item = event.target.closest('.screen-picker-item');
+            if (!item) return;
+            selectedId = item.dataset.sourceId;
+            start();
+        });
+    });
 }
 
 // Start screen share with selected source
@@ -2820,154 +3109,142 @@ async function startScreenShare(sourceId) {
     }
 }
 
-// Show screen share view (Discord style) - ekran Sen kısmında gösterilir
-function showScreenShare(sourceName) {
-    if (elements.screenShareVideo && screenStream) {
-        elements.screenShareVideo.srcObject = screenStream;
-        elements.screenShareVideo.play().catch(() => {});
+// --- Screen share on stage -------------------------------------------------
+function setScreenTile({ stream = null, ownerName = 'Sen' } = {}) {
+    const tile = elements.screenShareView;
+    const video = elements.screenShareVideo;
+    if (!tile || !video) return;
+    const nameEl = document.getElementById('screen-share-tile-user');
+    if (nameEl) nameEl.textContent = ownerName;
+    if (stream) {
+        const tracks = stream.getVideoTracks();
+        video.srcObject = tracks.length ? new MediaStream(tracks) : null;
+        video.muted = true;
+        if (video.srcObject) playMediaElement(video, '📺 Screen share');
+        tile.classList.remove('hidden');
+    } else {
+        video.srcObject = null;
+        tile.classList.add('hidden');
     }
+}
 
-    elements.screenShareView?.classList.add('active');
-    elements.videoGrid?.classList.add('screen-sharing');
-    elements.participantsStrip?.classList.remove('hidden');
-
-    // Local placeholder'ı gizle
-    elements.localPlaceholder?.classList.add('hidden');
-
-    // Header'daki label'ları güncelle
-    const screenShareLabel = document.getElementById('screen-share-label');
-    if (screenShareLabel) {
-        screenShareLabel.classList.remove('hidden');
-    }
+function setStreamHeader(ownerName, qualityText) {
+    const label = document.getElementById('screen-share-label');
+    const live = !!ownerName;
+    label?.classList.toggle('hidden', !live);
     if (elements.screenShareUser) {
-        elements.screenShareUser.textContent = 'Sen';
+        // No Turkish suffix guessing ("Alice'nın"): use a neutral phrase instead.
+        elements.screenShareUser.textContent = !ownerName ? ''
+            : ownerName === 'Sen' ? 'Ekranını paylaşıyorsun' : `${ownerName} ekranını paylaşıyor`;
     }
-    if (elements.streamInfo) {
-        elements.streamInfo.classList.remove('hidden');
-    }
-
-    // Update quality display
+    elements.streamInfo?.classList.toggle('hidden', !live);
     const qualityDisplay = document.getElementById('stream-quality');
     if (qualityDisplay) {
-        const quality = streamQualitySettings || { width: 1920, height: 1080, frameRate: 30 };
-        qualityDisplay.textContent = `${quality.height}p ${quality.frameRate} FPS`;
+        qualityDisplay.textContent = qualityText || '';
+        qualityDisplay.classList.toggle('hidden', !qualityText);
     }
+}
 
-    updateFloatingVideo();
+function localStreamQualityText() {
+    const q = streamQualitySettings || { height: 1080, frameRate: 30 };
+    return `${q.height}p ${q.frameRate} FPS`;
+}
+
+// Local screen share: stream on stage, own camera stays in the side column.
+function showScreenShare() {
+    autoFocusScreen = true;
+    setScreenTile({ stream: screenStream, ownerName: 'Sen' });
+    document.getElementById('local-tile')?.classList.add('is-presenting');
+    setStreamHeader('Sen', localStreamQualityText());
+    applyStageLayout();
+    updateParticipantsList();
     console.log('📺 Screen share shown');
 }
 
-// Hide screen share view
 function hideScreenShare() {
-    if (!remoteScreenShareActive) {
-        elements.screenShareView?.classList.remove('active');
-        elements.videoGrid?.classList.remove('screen-sharing');
-        elements.participantsStrip?.classList.add('hidden');
+    document.getElementById('local-tile')?.classList.remove('is-presenting');
 
-        if (elements.screenShareVideo) {
-            elements.screenShareVideo.srcObject = null;
-        }
-    } else if (elements.screenShareVideo && remoteStream) {
-        elements.screenShareVideo.srcObject = remoteStream;
-    }
-
-    // Local video'yu kamera stream'ine geri döndür
+    // Local preview goes back to the camera (or the avatar when there is none).
     if (elements.localVideo && localStream) {
         elements.localVideo.srcObject = localStream;
     }
+    const hasVideo = localStream?.getVideoTracks().some((track) => track.readyState === 'live' && track.enabled);
+    elements.localPlaceholder?.classList.toggle('hidden', !!hasVideo);
 
-    // Kamera yoksa placeholder göster
-    const hasVideo = localStream?.getVideoTracks().some(t => t.enabled);
-    if (!hasVideo) {
-        elements.localPlaceholder?.classList.remove('hidden');
+    if (remoteScreenShareActive) {
+        refreshRemoteScreenShare();
+    } else {
+        setScreenTile({ stream: null });
+        setStreamHeader(null);
+        applyStageLayout();
     }
-
-    // Header label'ları gizle (remote paylaşım yoksa)
-    if (!remoteScreenShareActive) {
-        const screenShareLabel = document.getElementById('screen-share-label');
-        if (screenShareLabel) {
-            screenShareLabel.classList.add('hidden');
-        }
-        if (elements.streamInfo) {
-            elements.streamInfo.classList.add('hidden');
-        }
-    }
-
-    updateFloatingVideo();
+    updateParticipantsList();
     console.log('📺 Screen share hidden');
 }
 
-function showRemoteScreenShare() {
-    elements.screenShareView?.classList.add('active');
-    elements.videoGrid?.classList.add('screen-sharing');
-    elements.participantsStrip?.classList.remove('hidden');
+function remotePresenterStream() {
+    if (isGroupMode()) {
+        const id = normalizePeerId(remotePresenterId);
+        return id == null ? null : remoteStreamsByUser.get(id) || null;
+    }
+    return remoteStream;
+}
 
-    if (elements.screenShareVideo && remoteStream) {
-        elements.screenShareVideo.srcObject = remoteStream;
-        elements.screenShareVideo.play().catch(() => {});
+function remotePresenterName(fallback) {
+    if (isGroupMode()) {
+        const id = normalizePeerId(remotePresenterId);
+        return callParticipants.get(id)?.displayName || fallback || 'Katılımcı';
     }
+    return remoteUser?.displayName || fallback || 'Katılımcı';
+}
 
-    const screenShareLabel = document.getElementById('screen-share-label');
-    if (screenShareLabel) {
-        screenShareLabel.classList.remove('hidden');
+function clearPresentingTiles() {
+    document.querySelectorAll('.video-tile.is-presenting:not(.local)')
+        .forEach((tile) => tile.classList.remove('is-presenting'));
+}
+
+// Remote screen share: their stream on stage, their camera slot shows "YAYINDA".
+function showRemoteScreenShare(userId = remotePresenterId, userName = '', grabStage = true) {
+    clearPresentingTiles();
+    getTileForUser(userId)?.classList.add('is-presenting');
+    if (grabStage) autoFocusScreen = true;
+    if (!screenStream) {
+        const name = remotePresenterName(userName);
+        setScreenTile({ stream: remotePresenterStream() || new MediaStream(), ownerName: name });
+        setStreamHeader(name, '');
     }
-    if (elements.screenShareUser) {
-        elements.screenShareUser.textContent = remoteUser?.displayName || 'Katılımcı';
-    }
-    if (elements.streamInfo) {
-        elements.streamInfo.classList.remove('hidden');
-    }
+    applyStageLayout();
+    updateParticipantsList();
+}
+
+// Re-attach the presenter's video once the track actually arrives or changes.
+function refreshRemoteScreenShare() {
+    if (!remoteScreenShareActive || screenStream) return;
+    const name = remotePresenterName();
+    setScreenTile({ stream: remotePresenterStream() || new MediaStream(), ownerName: name });
+    setStreamHeader(name, '');
+    getTileForUser(remotePresenterId)?.classList.add('is-presenting');
+    applyStageLayout();
 }
 
 function hideRemoteScreenShare() {
-    if (screenStream) return; // Local paylaşım aktifse görünümü kapatma
-
-    elements.screenShareView?.classList.remove('active');
-    elements.videoGrid?.classList.remove('screen-sharing');
-    elements.participantsStrip?.classList.add('hidden');
-
-    if (elements.screenShareVideo) {
-        elements.screenShareVideo.srcObject = null;
+    clearPresentingTiles();
+    if (screenStream) {
+        // Our own share keeps the stage.
+        setScreenTile({ stream: screenStream, ownerName: 'Sen' });
+        setStreamHeader('Sen', localStreamQualityText());
+    } else {
+        setScreenTile({ stream: null });
+        setStreamHeader(null);
     }
-
-    const screenShareLabel = document.getElementById('screen-share-label');
-    if (screenShareLabel) {
-        screenShareLabel.classList.add('hidden');
-    }
-    if (elements.streamInfo) {
-        elements.streamInfo.classList.add('hidden');
-    }
+    applyStageLayout();
+    updateParticipantsList();
 }
 
-// Update floating video (shows local video when screen sharing)
+// The old floating self-view overlapped the stage; the local tile now lives in
+// the side column instead, so this only makes sure the overlay stays hidden.
 function updateFloatingVideo() {
-    if (!elements.floatingVideo) return;
-    
-    if (screenStream) {
-        // When screen sharing, show local video in floating window
-        elements.floatingVideo.classList.remove('hidden');
-        
-        if (elements.floatingLocalVideo && localStream) {
-            elements.floatingLocalVideo.srcObject = localStream;
-        }
-        
-        // Show placeholder if no video track
-        const hasVideo = localStream?.getVideoTracks().some(t => t.enabled);
-        if (elements.floatingPlaceholder) {
-            if (hasVideo) {
-                elements.floatingPlaceholder.classList.add('hidden');
-            } else {
-                elements.floatingPlaceholder.classList.remove('hidden');
-                // Set avatar
-                const avatar = elements.floatingPlaceholder.querySelector('img');
-                if (avatar) {
-                    avatar.src = getAvatarUrl(currentUser?.avatarUrl || currentUser?.avatar_url);
-                }
-            }
-        }
-    } else {
-        elements.floatingVideo.classList.add('hidden');
-    }
+    elements.floatingVideo?.classList.add('hidden');
 }
 
 // Initialize draggable floating video
@@ -3022,6 +3299,8 @@ function initDraggableFloatingVideo() {
 function toggleParticipantsPanel() {
     const panel = document.getElementById('participants-panel');
     panel?.classList.toggle('hidden');
+    document.getElementById('toggle-participants-btn')?.classList.toggle('active', !panel?.classList.contains('hidden'));
+    scheduleGridLayout();
     
     // Update participants list
     updateParticipantsList();
@@ -3063,21 +3342,32 @@ function updateParticipantsList() {
         });
     }
     
-    // Update count badge
+    // Update count badges
     if (countBadge) {
         countBadge.textContent = participants.length;
     }
-    
-    // Render list
-    list.innerHTML = participants.map(p => `
-        <div class="participant-item ${p.isSelf ? 'self' : ''}">
-            <div class="avatar avatar-sm">
-                <img src="${p.avatar || DEFAULT_AVATAR}" alt="${p.name}">
+    const panelCount = document.getElementById('participants-panel-count');
+    if (panelCount) panelCount.textContent = String(participants.length);
+
+    const presenter = normalizePeerId(remotePresenterId);
+    list.innerHTML = participants.map((p) => {
+        const live = p.isSelf ? !!screenStream : (remoteScreenShareActive && normalizePeerId(p.id) === presenter)
+            || (!isGroupMode() && !p.isSelf && remoteScreenShareActive);
+        const muted = p.isSelf
+            ? document.getElementById('local-tile')?.classList.contains('is-muted')
+            : getTileForUser(p.id)?.classList.contains('is-muted');
+        return `
+            <div class="participant-item ${p.isSelf ? 'self' : ''}">
+                <div class="avatar avatar-sm">
+                    <img src="${escapeCallText(p.avatar || DEFAULT_AVATAR)}" alt="">
+                </div>
+                <span class="participant-name">${escapeCallText(p.name || 'Katılımcı')}</span>
+                ${muted ? '<span class="participant-badge" title="Mikrofon kapalı">🔇</span>' : ''}
+                ${live ? '<span class="participant-badge live">CANLI</span>' : ''}
+                ${p.isSelf ? '<span class="participant-badge">Sen</span>' : ''}
             </div>
-            <span class="participant-name">${p.name || 'Katılımcı'}</span>
-            ${p.isSelf ? '<span class="participant-badge">Sen</span>' : ''}
-        </div>
-    `).join('');
+        `;
+    }).join('');
 
     updateVideoGridLayout();
 }
@@ -3225,92 +3515,149 @@ function toggleStats() {
     closeAllDropdowns();
 }
 
-// Stream quality settings
-let streamQualitySettings = {
-    width: 1920,
-    height: 1080,
-    frameRate: 30
-};
+// --- Video quality -----------------------------------------------------------
+const STREAM_RESOLUTIONS = { 720: [1280, 720], 1080: [1920, 1080], 1440: [2560, 1440], 2160: [3840, 2160] };
+const CAMERA_RESOLUTIONS = { 360: [640, 360], 480: [854, 480], 720: [1280, 720], 1080: [1920, 1080] };
+const QUALITY_STORE_KEY = 'aethrowire.callQuality';
 
-async function applyStreamQualityToActiveShare() {
-    const track = screenStream?.getVideoTracks?.()[0];
-    if (!track?.applyConstraints) return;
+let streamQualitySettings = { width: 1920, height: 1080, frameRate: 30 };
+let cameraQualitySettings = { width: 1280, height: 720, frameRate: 30 };
+let preferredCameraId = null;
 
+function loadQualityPreferences() {
     try {
-        await track.applyConstraints({
-            width: { ideal: streamQualitySettings.width, max: streamQualitySettings.width },
-            height: { ideal: streamQualitySettings.height, max: streamQualitySettings.height },
-            frameRate: { ideal: streamQualitySettings.frameRate, max: streamQualitySettings.frameRate }
-        });
+        const saved = JSON.parse(localStorage.getItem(QUALITY_STORE_KEY) || '{}');
+        const stream = STREAM_RESOLUTIONS[saved.streamHeight];
+        if (stream) streamQualitySettings = { width: stream[0], height: stream[1], frameRate: [15, 30, 60].includes(saved.streamFps) ? saved.streamFps : 30 };
+        const camera = CAMERA_RESOLUTIONS[saved.cameraHeight];
+        if (camera) cameraQualitySettings = { width: camera[0], height: camera[1], frameRate: [15, 24, 30, 60].includes(saved.cameraFps) ? saved.cameraFps : 30 };
+    } catch (_) {
+        // Corrupt preference: keep defaults.
+    }
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(value);
+    };
+    set('stream-quality-select', streamQualitySettings.height);
+    set('stream-fps-select', streamQualitySettings.frameRate);
+    set('camera-resolution-select', cameraQualitySettings.height);
+    set('camera-fps-select', cameraQualitySettings.frameRate);
+}
 
-        const pixels = streamQualitySettings.width * streamQualitySettings.height;
-        const fpsMultiplier = streamQualitySettings.frameRate >= 60 ? 1.55 : 1;
-        const baseBitrate = pixels >= 3840 * 2160
-            ? 24000000
-            : pixels >= 2560 * 1440
-                ? 12000000
-                : pixels >= 1920 * 1080
-                    ? 6500000
-                    : 3500000;
-
-        const screenSender = videoTransceiver?.sender
-            || peerConnection?.getSenders?.().find((sender) => sender.track === track);
-        if (screenSender?.getParameters && screenSender?.setParameters) {
-            const parameters = screenSender.getParameters();
-            parameters.encodings = parameters.encodings?.length ? parameters.encodings : [{}];
-            parameters.encodings[0].maxBitrate = Math.round(baseBitrate * fpsMultiplier);
-            parameters.encodings[0].maxFramerate = streamQualitySettings.frameRate;
-            parameters.degradationPreference = 'maintain-resolution';
-            await screenSender.setParameters(parameters);
-        }
-    } catch (error) {
-        console.warn('Active screen quality update failed:', error);
+function saveQualityPreferences() {
+    try {
+        localStorage.setItem(QUALITY_STORE_KEY, JSON.stringify({
+            streamHeight: streamQualitySettings.height,
+            streamFps: streamQualitySettings.frameRate,
+            cameraHeight: cameraQualitySettings.height,
+            cameraFps: cameraQualitySettings.frameRate
+        }));
+    } catch (_) {
+        // Storage unavailable: preference lasts for this call only.
     }
 }
 
-async function updateStreamQuality(event) {
-    const qualitySelect = document.getElementById('stream-quality-select');
-    const fpsSelect = document.getElementById('stream-fps-select');
-    
-    const quality = qualitySelect?.value || '1080p30';
-    const qualityFps = quality.endsWith('60') ? 60 : 30;
-    if (event?.target === qualitySelect && fpsSelect) {
-        fpsSelect.value = String(qualityFps);
-    }
-    const fps = parseInt(fpsSelect?.value || String(qualityFps));
-    
-    switch (quality) {
-        case '720p30':
-        case '720p60':
-            streamQualitySettings.width = 1280;
-            streamQualitySettings.height = 720;
-            break;
-        case '1080p30':
-        case '1080p60':
-            streamQualitySettings.width = 1920;
-            streamQualitySettings.height = 1080;
-            break;
-        case '1440p30':
-        case '1440p60':
-            streamQualitySettings.width = 2560;
-            streamQualitySettings.height = 1440;
-            break;
-        case '2160p30':
-        case '2160p60':
-            streamQualitySettings.width = 3840;
-            streamQualitySettings.height = 2160;
-            break;
-    }
-    streamQualitySettings.frameRate = fps;
-    
-    console.log('Stream quality updated:', streamQualitySettings);
+function getCameraConstraints() {
+    const { width, height, frameRate } = cameraQualitySettings;
+    const constraints = {
+        width: { ideal: width },
+        height: { ideal: height },
+        frameRate: { ideal: frameRate, max: frameRate }
+    };
+    if (preferredCameraId) constraints.deviceId = { exact: preferredCameraId };
+    return constraints;
+}
 
-    const qualityDisplay = document.getElementById('stream-quality');
-    if (qualityDisplay) {
-        qualityDisplay.textContent = `${streamQualitySettings.height}p ${streamQualitySettings.frameRate} FPS`;
+// Every RTCRtpSender that currently carries our video (1:1 or one per mesh peer).
+function getVideoSenders() {
+    if (isGroupMode()) {
+        return [...peerVideoTransceivers.values()].map((t) => t?.sender).filter(Boolean);
     }
+    if (videoTransceiver?.sender) return [videoTransceiver.sender];
+    return peerConnection?.getSenders?.().filter((sender) => sender.track?.kind === 'video') || [];
+}
 
-    await applyStreamQualityToActiveShare();
+function targetBitrate({ width, height, frameRate }, isScreen) {
+    const pixels = width * height;
+    let base;
+    if (isScreen) {
+        base = pixels >= 3840 * 2160 ? 20000000 : pixels >= 2560 * 1440 ? 10000000 : pixels >= 1920 * 1080 ? 6000000 : 3000000;
+    } else {
+        base = pixels >= 1920 * 1080 ? 3500000 : pixels >= 1280 * 720 ? 1800000 : pixels >= 854 * 480 ? 900000 : 500000;
+    }
+    const fpsFactor = frameRate >= 60 ? 1.5 : frameRate <= 15 ? 0.6 : 1;
+    // In a mesh every peer gets its own copy; share the uplink between them.
+    const peers = isGroupMode() ? Math.max(1, peerVideoTransceivers.size) : 1;
+    return Math.round((base * fpsFactor) / Math.sqrt(peers));
+}
+
+async function applyOutgoingVideoQuality() {
+    const isScreen = !!screenStream;
+    const settings = isScreen ? streamQualitySettings : cameraQualitySettings;
+    const maxBitrate = targetBitrate(settings, isScreen);
+    await Promise.all(getVideoSenders().map(async (sender) => {
+        if (!sender?.getParameters || !sender?.setParameters || !sender.track) return;
+        try {
+            const parameters = sender.getParameters();
+            parameters.encodings = parameters.encodings?.length ? parameters.encodings : [{}];
+            parameters.encodings[0].maxBitrate = maxBitrate;
+            parameters.encodings[0].maxFramerate = settings.frameRate;
+            parameters.degradationPreference = isScreen ? 'maintain-resolution' : 'balanced';
+            await sender.setParameters(parameters);
+        } catch (error) {
+            console.warn('Video sender quality update failed:', error);
+        }
+    }));
+}
+
+async function applyStreamQualityToActiveShare() {
+    const track = screenStream?.getVideoTracks?.()[0];
+    if (track?.applyConstraints) {
+        try {
+            await track.applyConstraints({
+                width: { ideal: streamQualitySettings.width, max: streamQualitySettings.width },
+                height: { ideal: streamQualitySettings.height, max: streamQualitySettings.height },
+                frameRate: { ideal: streamQualitySettings.frameRate, max: streamQualitySettings.frameRate }
+            });
+        } catch (error) {
+            console.warn('Active screen quality update failed:', error);
+        }
+    }
+    await applyOutgoingVideoQuality();
+}
+
+async function updateStreamQuality() {
+    const height = Number(document.getElementById('stream-quality-select')?.value || 1080);
+    const fps = Number(document.getElementById('stream-fps-select')?.value || 30);
+    const [width, resolvedHeight] = STREAM_RESOLUTIONS[height] || STREAM_RESOLUTIONS[1080];
+    streamQualitySettings = { width, height: resolvedHeight, frameRate: fps };
+    saveQualityPreferences();
+    if (screenStream) {
+        setStreamHeader('Sen', localStreamQualityText());
+        await applyStreamQualityToActiveShare();
+    }
+}
+
+async function updateCameraQuality() {
+    const height = Number(document.getElementById('camera-resolution-select')?.value || 720);
+    const fps = Number(document.getElementById('camera-fps-select')?.value || 30);
+    const [width, resolvedHeight] = CAMERA_RESOLUTIONS[height] || CAMERA_RESOLUTIONS[720];
+    cameraQualitySettings = { width, height: resolvedHeight, frameRate: fps };
+    saveQualityPreferences();
+
+    const track = localStream?.getVideoTracks?.()[0];
+    if (track?.applyConstraints) {
+        try {
+            await track.applyConstraints({
+                width: { ideal: width },
+                height: { ideal: resolvedHeight },
+                frameRate: { ideal: fps, max: fps }
+            });
+        } catch (error) {
+            console.warn('Camera quality update failed:', error);
+        }
+    }
+    if (!screenStream) await applyOutgoingVideoQuality();
 }
 
 // Load available media devices
@@ -3453,8 +3800,14 @@ async function switchAudioOutput(deviceId) {
 // Switch video input device (camera)
 async function switchVideoInput(deviceId) {
     try {
+        preferredCameraId = deviceId || null;
+        if (!localStream?.getVideoTracks?.().length) {
+            // Camera is off: just remember the choice for the next time it turns on.
+            closeAllDropdowns();
+            return;
+        }
         const newStream = await navigator.mediaDevices.getUserMedia({
-            video: { deviceId: { exact: deviceId } }
+            video: getCameraConstraints()
         });
         
         const newVideoTrack = newStream.getVideoTracks()[0];
@@ -3474,9 +3827,12 @@ async function switchVideoInput(deviceId) {
             elements.localVideo.srcObject = localStream;
         }
         
-        // Replace track in peer connection(s)
-        await replaceTrackOnAllPeers('video', newVideoTrack);
-        await renegotiateCall('camera-switched');
+        // Replace track in peer connection(s) unless a screen share owns the sender
+        if (!screenStream) {
+            await replaceTrackOnAllPeers('video', newVideoTrack);
+            await renegotiateCall('camera-switched');
+            await applyOutgoingVideoQuality();
+        }
         
         console.log('Switched to camera:', deviceId);
         closeAllDropdowns();
@@ -3565,11 +3921,7 @@ async function getMedia(withVideo = false) {
                 googTypingNoiseDetection: true
             }]
         },
-        video: withVideo ? {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 }
-        } : false
+        video: withVideo ? getCameraConstraints() : false
     };
     
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -3716,6 +4068,16 @@ function cleanup() {
     
     const screenVideo = document.getElementById('screen-share-video');
     if (screenVideo) screenVideo.srcObject = null;
+    remoteScreenShareActive = false;
+    remotePresenterId = null;
+    pinnedTileId = null;
+    autoFocusScreen = true;
+    clearPresentingTiles();
+    document.getElementById('local-tile')?.classList.remove('is-presenting', 'is-muted');
+    document.getElementById('remote-tile')?.classList.remove('is-muted');
+    setScreenTile({ stream: null });
+    setStreamHeader(null);
+    applyStageLayout();
     
     remoteStream = null;
     remoteAudioStream = null;
