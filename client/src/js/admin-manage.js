@@ -243,8 +243,8 @@ function badgeEditor(badge, rarities) {
                     <div class="field"><label for="badge-text">Açıklama</label><textarea id="badge-text" name="description" rows="3" maxlength="255" placeholder="Bu rozet neden veriliyor?">${esc(badge?.description || '')}</textarea></div>
                     <fieldset class="rarities"><legend>Nadirlik</legend>${rarities.map((rarity) => `<label class="rarity" style="--rarity:${esc(rarity.color)}"><input type="radio" name="rarity" value="${esc(rarity.key)}"${rarity.key === (badge?.rarity || 'common') ? ' checked' : ''}><i></i><span>${esc(rarity.label)}</span></label>`).join('')}</fieldset>
                     <details class="badge-more"${badge?.autoRule === 'register_before' || badge?.isActive === false ? ' open' : ''}><summary>Diğer ayarlar</summary>
-                        <label class="check"><input type="checkbox" name="isActive"${badge?.isActive === false ? '' : ' checked'}><span>Profillerde görünsün</span></label>
-                        <label class="check"><input type="checkbox" name="auto"${badge?.autoRule === 'register_before' ? ' checked' : ''}><span>Kayıt olan herkese otomatik ver<small>Var olan kullanıcılara da hemen verilir.</small></span></label>
+                        <label class="check"><input type="checkbox" role="switch" class="switch" name="isActive"${badge?.isActive === false ? '' : ' checked'}><span>Profillerde görünsün</span></label>
+                        <label class="check"><input type="checkbox" role="switch" class="switch" name="auto"${badge?.autoRule === 'register_before' ? ' checked' : ''}><span>Kayıt olan herkese otomatik ver<small>Var olan kullanıcılara da hemen verilir.</small></span></label>
                         <div class="field" data-until><label for="badge-until">Otomatik verme bitişi</label><input type="datetime-local" id="badge-until" name="autoUntil" value="${local(badge?.autoUntil)}"><small>Boş bırakırsan süresiz.</small></div>
                     </details>
                     <p class="form-error" role="alert" hidden></p>

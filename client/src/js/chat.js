@@ -667,6 +667,8 @@ function resolveServerAssetUrl(url, fallbackDir = '') {
     const value = String(url).trim();
     if (!value) return '';
     if (value.startsWith('data:') || value.startsWith('blob:') || value.startsWith('file:')) return value;
+    // Pictures that ship with the app (the bot's avatar) need no download.
+    if (/^(?:\.\.\/\.\.)?\/assets\/images\//.test(value)) return `../../${value.replace(/^(?:\.\.\/)*\/?/, '')}`;
     if (/^[A-Za-z]:[\\/]/.test(value)) {
         return `file:///${value.replace(/\\/g, '/')}`;
     }
@@ -1612,7 +1614,7 @@ function renderProfileModal(user, { note = '' } = {}) {
 
 async function copyUserId(userId) {
     try {
-        await navigator.clipboard.writeText(String(userId));
+        await window.copyText(String(userId));
         showToast('Kullanıcı ID kopyalandı', 'success');
     } catch (_error) {
         showToast('Kopyalanamadı', 'error');
@@ -8519,7 +8521,7 @@ async function copyGroupInviteCode() {
     if (!currentGroupInviteCode) return;
 
     try {
-        await navigator.clipboard.writeText(currentGroupInviteCode);
+        await window.copyText(currentGroupInviteCode);
         showToast('Davet kodu kopyalandı', 'success');
     } catch (error) {
         console.error('Copy invite code error:', error);
@@ -9415,7 +9417,7 @@ function copyMessage(messageId) {
     const contentElement = msgElement?.querySelector('.message-content');
     const textToCopy = contentElement?.textContent || msgElement?.dataset.previewText || '';
     if (!textToCopy) return;
-    navigator.clipboard.writeText(textToCopy)
+    window.copyText(textToCopy)
         .then(() => showToast('Kopyalandı', 'success'))
         .catch(() => showToast('Kopyalanamadı', 'error'));
 }

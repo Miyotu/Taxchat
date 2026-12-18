@@ -1,7 +1,7 @@
 // Voice Channel Handler - Discord-style voice rooms
 const { groupCallError } = require('../utils/moderationRules');
 const { VoiceChannel, VoiceState, User, Conversation, ConversationMember } = require('../models');
-const { isServerVoiceId } = require('./serverVoiceHandler');
+const { isServerVoiceId, voiceSocketOf } = require('./serverVoiceHandler');
 
 // Aktif ses kanallarındaki kullanıcıları takip et
 const voiceRooms = new Map(); // channelId -> Set<userId>
@@ -409,32 +409,38 @@ module.exports = (io, socket) => {
         }
     });
     
+    // Aynı hesabın başka pencereleri sinyali almasın: sunucu kanalında yalnızca kanaldaki bağlantıya gider.
+    // Only people who share a voice channel with us: nobody can offer a connection from outside.
+    const signalRoom = (targetUserId) => {
+        const serverVoice = voiceSocketOf(socket.userId, targetUserId);
+        if (serverVoice) return serverVoice;
+        for (const room of socket.rooms) {
+            if (!room.startsWith('voice:')) continue;
+            for (const id of io.sockets.adapter.rooms.get(room) || []) {
+                if (Number(io.sockets.sockets.get(id)?.userId) === Number(targetUserId)) return id;
+            }
+        }
+        return null;
+    };
+    const relaySignal = (event, targetUserId, payload) => {
+        const room = signalRoom(targetUserId);
+        if (room) io.to(room).emit(event, { ...payload, fromUserId: socket.userId });
+    };
+
     // WebRTC sinyalleri - ses kanalı için
     socket.on('voice:offer', (data) => {
         const { channelId, targetUserId, offer } = data;
-        io.to(`user:${targetUserId}`).emit('voice:offer', {
-            channelId,
-            fromUserId: socket.userId,
-            offer
-        });
+        relaySignal('voice:offer', targetUserId, { channelId, offer });
     });
     
     socket.on('voice:answer', (data) => {
         const { channelId, targetUserId, answer } = data;
-        io.to(`user:${targetUserId}`).emit('voice:answer', {
-            channelId,
-            fromUserId: socket.userId,
-            answer
-        });
+        relaySignal('voice:answer', targetUserId, { channelId, answer });
     });
     
     socket.on('voice:ice-candidate', (data) => {
         const { channelId, targetUserId, candidate } = data;
-        io.to(`user:${targetUserId}`).emit('voice:ice-candidate', {
-            channelId,
-            fromUserId: socket.userId,
-            candidate
-        });
+        relaySignal('voice:ice-candidate', targetUserId, { channelId, candidate });
     });
     
     // Disconnect olduğunda ses kanalından otomatik çık

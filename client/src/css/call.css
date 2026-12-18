@@ -456,13 +456,31 @@
     display: block;
 }
 
-/* A remote presenter's camera slot shows the avatar while their stream is on stage. */
-.video-tile.is-presenting:not(.local) > video {
-    visibility: hidden;
+.video-tile.is-connecting .avatar-wrapper {
+    opacity: 0.45;
 }
 
-.video-tile.is-presenting:not(.local) > .video-placeholder {
-    display: flex !important;
+.call-notice {
+    position: fixed;
+    top: 48px;
+    left: 50%;
+    z-index: 1200;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.86);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.45;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -8px);
+    transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.call-notice.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
 }
 
 /* ---------- Stage mode ---------- */

@@ -2753,6 +2753,8 @@ function setupEventListeners() {
         saveSetting('ipBlocklistEnabled', e.target.checked);
     });
 
+    setupVoiceDevices();
+
     document.getElementById('voice-push-to-talk')?.addEventListener('change', (e) => {
         saveSetting('voicePushToTalk', e.target.checked);
     });
@@ -3935,7 +3937,7 @@ async function copyBackupCodes() {
         return;
     }
     try {
-        await navigator.clipboard.writeText(twoFactorBackupCodes.join('\n'));
+        await window.copyText(twoFactorBackupCodes.join('\n'));
         showToast('Yedek kodlar kopyalandı', 'success');
     } catch (error) {
         console.error('Copy backup codes error:', error);
@@ -4966,7 +4968,7 @@ async function setupDeveloperSettings() {
         const value = idLabel?.textContent?.trim();
         if (!value || value === '—') return;
         try {
-            await navigator.clipboard.writeText(value);
+            await window.copyText(value);
             if (typeof showToast === 'function') showToast('Kullanıcı ID kopyalandı', 'success');
         } catch (_error) {
             if (typeof showToast === 'function') showToast('Kopyalanamadı', 'error');
@@ -4994,4 +4996,75 @@ async function setupServerSettings() {
 function rebaseSection(control) {
     const section = control.closest('[data-settings-dashboard]');
     if (section) settingsDashboardBaselines.set(section.id, readSettingsDashboardState(section));
+}
+
+// ---- Microphone / speaker choice and test -----------------------------------
+async function setupVoiceDevices() {
+    const input = document.getElementById('voice-input-device');
+    const output = document.getElementById('voice-output-device');
+    const button = document.getElementById('voice-mic-test');
+    const status = document.getElementById('voice-mic-test-status');
+    const bar = document.querySelector('#voice-mic-meter span');
+    if (!input || !output || !button || !navigator.mediaDevices) return;
+    const store = window.electronAPI.store;
+    let microphone = null;
+    let timer = null;
+
+    const fill = async () => {
+        const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        for (const [select, kind, key] of [[input, 'audioinput', 'voiceInputDeviceId'], [output, 'audiooutput', 'voiceOutputDeviceId']]) {
+            select.replaceChildren(new Option('Varsayılan', ''));
+            devices.filter((device) => device.kind === kind && device.deviceId && device.deviceId !== 'default')
+                .forEach((device, index) => select.add(new Option(device.label || `Aygıt ${index + 1}`, device.deviceId)));
+            select.value = (await store.get(key)) || '';
+            if (select.selectedIndex < 0) select.value = ''; // the saved device is gone
+        }
+    };
+    const stop = () => {
+        clearInterval(timer);
+        timer = null;
+        microphone?.close();
+        microphone = null;
+        bar.style.width = '0';
+        button.textContent = 'Testi başlat';
+    };
+    const start = async () => {
+        const preferences = await window.CallAudio.loadAudioPreferences();
+        const opening = microphone = new window.Microphone({
+            onProblem: (kind, label) => { status.textContent = window.CallAudio.microphoneProblemText(kind, label); }
+        });
+        button.textContent = 'Testi durdur';
+        status.textContent = 'Konuş: çubuk hareket etmeli.';
+        try {
+            await opening.open(preferences.microphone);
+        } catch (error) {
+            if (microphone !== opening) return; // stopped while it was opening
+            stop();
+            status.textContent = 'Mikrofon açılamadı. Windows mikrofon iznini kontrol et.';
+            return;
+        }
+        fill(); // device names are available once the microphone was allowed
+        clearInterval(timer);
+        timer = setInterval(() => {
+            // Settings closed or another section opened: do not keep listening.
+            if (!button.getClientRects().length) {
+                stop();
+                status.textContent = '';
+                return;
+            }
+            const level = microphone?.level() || 0;
+            bar.style.width = `${Math.min(100, Math.sqrt(level) * 180)}%`;
+            if (level >= window.CallAudio.SPEAKING_LEVEL) status.textContent = `Sesin geliyor: ${microphone.track.label || 'mikrofon'}`;
+        }, 80);
+    };
+
+    button.addEventListener('click', () => (microphone ? stop() : start()));
+    input.addEventListener('change', async () => {
+        await store.set('voiceInputDeviceId', input.value);
+        if (microphone) { stop(); start(); }
+    });
+    output.addEventListener('change', () => store.set('voiceOutputDeviceId', output.value));
+    navigator.mediaDevices.addEventListener?.('devicechange', fill);
+    window.addEventListener('pagehide', stop);
+    fill();
 }

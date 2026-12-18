@@ -2045,6 +2045,7 @@ exports.getSocketToken = async (req, res) => {
 
         const token = generateToken(user, {
             expiresIn: JWT_SOCKET_EXPIRES_IN,
+            sessionId: req.session?.session_id,
             extra: { type: 'socket' }
         });
 

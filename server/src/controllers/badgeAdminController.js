@@ -162,31 +162,66 @@ exports.listBadgeHolders = async (req, res) => {
     }
 };
 
-// Grant to one or more usernames: "ahmet, ayse @mehmet"
+const foldName = (value) => String(value || '').trim().toLocaleLowerCase('tr');
+
+// Finds people by username or, when only one person has it, by display name.
+// Commas, semicolons and lines separate names; spaces only do when the whole
+// part is nobody's name, so "Ali Veli" can be a display name or two usernames.
+async function findPeople(input) {
+    const clean = (part) => part.replace(/^@/, '').trim();
+    const parts = [...new Set(String(input || '').split(/[,;\n]+/).map(clean).filter(Boolean))].slice(0, 100);
+    const words = parts.flatMap((part) => part.split(/\s+/).map(clean)).filter(Boolean);
+    const wanted = [...new Set([...parts, ...words])];
+    const rows = wanted.length
+        ? await User.findAll({ where: { is_bot: false, [Op.or]: [{ username: wanted }, { display_name: wanted }] }, attributes: ['id', 'username', 'display_name'], limit: 2000 })
+        : [];
+    const users = new Map();
+    const missing = [];
+    const unclear = [];
+    const take = (name, report) => {
+        const key = foldName(name);
+        // A username always wins over somebody else's display name.
+        const exact = rows.find((user) => foldName(user.username) === key);
+        const matches = exact ? [exact] : rows.filter((user) => foldName(user.display_name) === key);
+        if (matches.length === 1) users.set(Number(matches[0].id), matches[0]);
+        else if (matches.length) unclear.push(`"${name}" adını ${matches.length} kişi kullanıyor: ${matches.slice(0, 5).map((user) => `@${user.username}`).join(', ')}`);
+        else if (report) missing.push(name);
+        return matches.length > 0;
+    };
+    parts.forEach((part) => {
+        const pieces = part.split(/\s+/);
+        if (!take(part, pieces.length === 1) && pieces.length > 1) pieces.map(clean).filter(Boolean).forEach((piece) => take(piece, true));
+    });
+    return { users: [...users.values()], missing, unclear, empty: !parts.length };
+}
+
+// Grant to one or more people: "ahmet, Ayşe Yılmaz, @mehmet"
 exports.grantBadge = async (req, res) => {
     try {
         const badge = await Badge.findByPk(Number(req.params.badgeId));
         if (!badge) return fail(res, 404, 'Rozet bulunamadı');
-        const names = [...new Set(String(req.body.usernames || req.body.username || '')
-            .split(/[\s,;]+/).map((name) => name.replace(/^@/, '').trim()).filter(Boolean))].slice(0, 100);
+        const found = await findPeople(req.body.usernames || req.body.username);
         const ids = (Array.isArray(req.body.userIds) ? req.body.userIds : []).map(Number).filter((id) => id > 0);
-        if (!names.length && !ids.length) return fail(res, 400, 'En az bir kullanıcı adı girin');
-        const users = await User.findAll({
-            where: { [Op.or]: [names.length ? { username: names } : null, ids.length ? { id: ids } : null].filter(Boolean) },
-            attributes: ['id', 'username']
-        });
-        const found = new Set(users.map((user) => user.username.toLowerCase()));
-        const missing = names.filter((name) => !found.has(name.toLowerCase()));
-        if (!users.length) return fail(res, 404, 'Kullanıcı bulunamadı');
+        if (found.empty && !ids.length) return fail(res, 400, 'En az bir kullanıcı adı girin');
+        const byId = ids.length ? await User.findAll({ where: { id: ids }, attributes: ['id', 'username'] }) : [];
+        const users = [...new Map([...found.users, ...byId].map((user) => [Number(user.id), user])).values()];
+        const { missing, unclear } = found;
+        const problems = [...unclear, ...(missing.length ? [`Bulunamadı: ${missing.join(', ')}`] : [])];
+        if (!users.length) return fail(res, unclear.length ? 409 : 404, unclear.length ? `${problems.join('. ')}. Kullanıcı adını yazın.` : `Kullanıcı bulunamadı: ${missing.join(', ')}`);
         const existing = new Set((await UserBadge.findAll({ where: { badge_id: badge.id, user_id: users.map((u) => u.id) }, attributes: ['user_id'], raw: true })).map((row) => Number(row.user_id)));
         const fresh = users.filter((user) => !existing.has(user.id));
         if (fresh.length) {
             await UserBadge.bulkCreate(fresh.map((user) => ({ user_id: user.id, badge_id: badge.id, granted_by: req.userId, granted_at: new Date() })), { ignoreDuplicates: true });
         }
         await logAuditFromRequest(req, 'admin.badge_grant', { targetType: 'badge', targetId: badge.id, metadata: { users: fresh.map((u) => u.username) } });
-        const parts = [`${fresh.length} kullanıcıya verildi`];
-        if (existing.size) parts.push(`${existing.size} kullanıcıda zaten vardı`);
-        if (missing.length) parts.push(`bulunamadı: ${missing.join(', ')}`);
+        // Names the account, because a display name can belong to anyone.
+        const label = (list) => (list.length <= 3 ? list.map((user) => `@${user.username}`).join(', ') : `${list.length} kullanıcı`);
+        const had = users.filter((user) => existing.has(user.id));
+        const parts = [
+            ...(fresh.length ? [`Rozet verildi: ${label(fresh)}`] : []),
+            ...(had.length ? [`Zaten vardı: ${label(had)}`] : []),
+            ...problems
+        ];
         res.json({ success: true, message: parts.join(' • '), data: { granted: fresh.length, alreadyHad: existing.size, missing } });
     } catch (error) {
         console.error('Grant badge error:', error);

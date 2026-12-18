@@ -30,6 +30,8 @@ function escapeServerText(value) {
 
 function serverMediaUrl(url) {
     if (!url) return '../../assets/images/default-avatar.svg';
+    // Pictures that ship with the app (the bot's avatar) need no download.
+    if (/^(?:\.\.\/\.\.)?\/assets\/images\//.test(url)) return `../../${url.replace(/^(?:\.\.\/)*\/?/, '')}`;
     if (/^https?:/i.test(url) || url.startsWith('data:')) return url;
     const base = SERVER_API_URL.replace(/\/api\/?$/, '');
     return url.startsWith('/') ? `${base}${url}` : `${base}/${url}`;
@@ -171,8 +173,12 @@ function renderCommunityServers() {
     window.renderServerDock?.();
 }
 
+let openServerRequest = 0;
+
 async function openCommunityServer(serverId) {
+    const request = ++openServerRequest;
     const data = await serverAuthFetch(`/servers/${serverId}`);
+    if (request !== openServerRequest) return; // another server or a channel was opened meanwhile
     activeCommunityServer = data.data;
     activeServerChannelId = null;
     Object.entries(activeCommunityServer.voicePresence || {}).forEach(([id, list]) => {
@@ -207,11 +213,10 @@ async function openCommunityServer(serverId) {
 function channelRowHtml(channel) {
     const voice = channel.type === 'voice';
     const people = voice ? (serverVoicePresence.get(Number(channel.id)) || []) : [];
-    const speaking = window.voiceChannelManager?.speakingUsers || new Set();
     const peopleHtml = people.length ? `
         <div class="srv-voice-people">
             ${people.map((person) => `
-                <div class="srv-voice-person${speaking.has(String(person.id)) ? ' is-speaking' : ''}">
+                <div class="srv-voice-person" data-person-id="${Number(person.id)}">
                     <img src="${escapeServerText(serverMediaUrl(person.avatarUrl))}" alt="">
                     <span>${escapeServerText(person.displayName || person.username)}</span>
                     ${person.isStreaming ? '<em class="srv-live">CANLI</em>' : ''}
@@ -291,6 +296,8 @@ function categoryBlockHtml(key, title, channels, { type = 'text', categoryId = n
     `;
 }
 
+let drawnServerChannels = '';
+
 function renderServerChannels() {
     if (!activeCommunityServer) return;
     const box = document.getElementById('server-channel-scroll');
@@ -300,7 +307,7 @@ function renderServerChannels() {
     const categoryIds = new Set(categories.map((category) => Number(category.id)));
     const loose = channels.filter((channel) => !channel.categoryId || !categoryIds.has(Number(channel.categoryId)));
     const byType = (list) => [...list.filter((c) => c.type !== 'voice'), ...list.filter((c) => c.type === 'voice')];
-    box.innerHTML = [
+    const html = [
         categoryBlockHtml('text', 'Metin kanalları', loose.filter((c) => c.type !== 'voice'), { type: 'text', empty: 'Metin kanalı yok' }),
         categoryBlockHtml('voice', 'Ses kanalları', loose.filter((c) => c.type === 'voice'), { type: 'voice', empty: 'Ses kanalı yok' }),
         ...categories.map((category) => categoryBlockHtml(
@@ -310,6 +317,15 @@ function renderServerChannels() {
             { type: 'text', categoryId: category.id, empty: 'Bu kategoride kanal yok' }
         ))
     ].join('');
+    // Rebuilding swallows a click that is under way, so only do it for a real change.
+    if (html !== drawnServerChannels) {
+        box.innerHTML = html;
+        drawnServerChannels = html;
+    }
+    const speaking = voiceManager()?.speakingUsers;
+    box.querySelectorAll('.srv-voice-person').forEach((row) => {
+        row.classList.toggle('is-speaking', !!speaking?.has(row.dataset.personId));
+    });
 }
 
 function toggleCategory(key) {
@@ -418,6 +434,7 @@ async function openServerChannel(channelId) {
     if (!activeCommunityServer) return;
     const channel = (activeCommunityServer.channels || []).find((item) => Number(item.id) === Number(channelId));
     if (!channel) return;
+    openServerRequest += 1;
     activeServerChannelId = channel.id;
     closeServerPopovers();
     renderServerChannels();
@@ -1024,33 +1041,31 @@ function leaveServerVoice() {
     renderVoiceStage();
 }
 
-function liveVideoTracks(stream) {
-    return stream?.getVideoTracks?.().filter((track) => track.readyState === 'live' && !track.muted) || [];
-}
+// Screen shares in the order they started, and what the viewer chose to enlarge.
+let voiceShareOrder = [];
+let voiceFocusKey = null;       // 'screen-<id>' or 'camera-<id>' picked by a click
+let voiceAutoFocus = true;      // put the newest share on stage by itself
 
-function attachVideo(video, tracks) {
+function attachVideo(video, track) {
     if (!video) return;
-    const track = tracks[0] || null;
-    const currentId = video.dataset.trackId || '';
     if (!track) {
         if (video.srcObject) video.srcObject = null;
-        video.dataset.trackId = '';
         return;
     }
-    if (currentId !== track.id) {
+    if (video.srcObject?.getVideoTracks?.()[0] !== track) {
         video.srcObject = new MediaStream([track]);
-        video.dataset.trackId = track.id;
         video.play().catch(() => {});
     }
 }
 
-function voiceTileFor(grid, person) {
-    const id = `vc-tile-${person.id}`;
+function voiceTileFor(grid, key) {
+    const id = `vc-tile-${key}`;
     let tile = document.getElementById(id);
     if (!tile) {
         tile = document.createElement('div');
         tile.id = id;
-        tile.className = 'vc-tile';
+        tile.dataset.focusKey = key;
+        tile.className = `vc-tile${key.startsWith('screen-') ? ' is-screen' : ''}`;
         tile.innerHTML = `
             <video autoplay playsinline muted></video>
             <div class="vc-tile-avatar"><img alt=""></div>
@@ -1061,6 +1076,22 @@ function voiceTileFor(grid, person) {
     }
     return tile;
 }
+
+// Click a tile with video to enlarge it, click the stage to go back to the grid.
+document.getElementById('vc-stage')?.addEventListener('click', (event) => {
+    if (event.target.closest('.vc-focus-actions')) return;
+    const tile = event.target.closest('.vc-tile.has-video');
+    if (tile) {
+        voiceFocusKey = tile.dataset.focusKey;
+        voiceAutoFocus = true;
+    } else if (event.target.closest('.vc-focus')) {
+        voiceFocusKey = null;
+        voiceAutoFocus = false;
+    } else {
+        return;
+    }
+    renderVoiceStage();
+});
 
 function renderVoiceStage() {
     const stageRoot = document.getElementById('server-voice-stage');
@@ -1104,58 +1135,71 @@ function renderVoiceStage() {
         });
     }
     const grid = document.getElementById('vc-grid');
+    const focusEl = document.getElementById('vc-focus');
     const keep = new Set();
+    const isMe = (id) => Number(id) === Number(myId);
+    const nameOf = (person) => person.displayName || person.username || 'Katılımcı';
 
-    // Who is streaming: our own share wins, otherwise the first remote streamer.
-    let focus = null;
-    if (manager.screenStream) {
-        focus = { name: 'Sen', tracks: liveVideoTracks(manager.screenStream), id: myId };
-    } else {
-        const streamer = people.find((person) => Number(person.id) !== Number(myId) && person.isStreaming);
-        if (streamer) {
-            focus = {
-                name: streamer.displayName || streamer.username || 'Katılımcı',
-                tracks: liveVideoTracks(manager.remoteStreams.get(streamer.id)),
-                id: streamer.id
-            };
-        }
+    // New shares go to the end of the list and take the stage again.
+    const sharers = people.filter((person) => (isMe(person.id) ? !!manager.screenStream : !!person.isStreaming)).map((person) => Number(person.id));
+    voiceShareOrder = voiceShareOrder.filter((id) => sharers.includes(id));
+    sharers.forEach((id) => {
+        if (voiceShareOrder.includes(id)) return;
+        voiceShareOrder.push(id);
+        voiceAutoFocus = true;
+        if (!isMe(id)) voiceFocusKey = null;
+    });
+
+    const items = people.flatMap((person) => [
+        ...(sharers.includes(Number(person.id)) ? [{ key: `screen-${person.id}`, person, kind: 'screen' }] : []),
+        { key: `camera-${person.id}`, person, kind: 'camera' }
+    ]);
+    items.forEach((item) => { item.track = manager.getVideoTrack(item.person.id, item.kind); });
+
+    let focus = items.find((item) => item.key === voiceFocusKey && (item.track || item.kind === 'screen')) || null;
+    if (!focus) {
+        voiceFocusKey = null;
+        // The newest share of someone else first, our own only when nobody else shares.
+        const id = voiceAutoFocus ? [...voiceShareOrder].reverse().find((other) => !isMe(other)) ?? voiceShareOrder.at(-1) : null;
+        focus = id == null ? null : items.find((item) => item.key === `screen-${id}`) || null;
     }
 
-    people.forEach((person) => {
-        const isMe = Number(person.id) === Number(myId);
-        const tile = voiceTileFor(grid, person);
+    items.forEach((item) => {
+        if (item === focus && item.kind === 'screen') return; // shown on stage only
+        const { person } = item;
+        const mine = isMe(person.id);
+        const screen = item.kind === 'screen';
+        const tile = voiceTileFor(grid, item.key);
         keep.add(tile.id);
-        const presenting = focus && Number(focus.id) === Number(person.id);
-        let tracks = [];
-        if (isMe) {
-            tracks = manager.isVideoOn ? liveVideoTracks(manager.localStream) : [];
-        } else if (!presenting && person.isVideoOn !== false) {
-            tracks = liveVideoTracks(manager.remoteStreams.get(person.id));
-        }
-        if (!isMe && !person.isVideoOn && !person.isStreaming) tracks = [];
-        attachVideo(tile.querySelector('video'), tracks);
-        tile.classList.toggle('has-video', tracks.length > 0);
-        tile.classList.toggle('is-local', isMe);
-        tile.classList.toggle('is-presenting', !!presenting);
-        tile.classList.toggle('is-speaking', manager.speakingUsers.has(String(person.id)));
-        tile.classList.toggle('is-muted', isMe ? manager.isMuted : !!person.isMuted);
+        if (grid.children[keep.size - 1] !== tile) grid.insertBefore(tile, grid.children[keep.size - 1] || null);
+        attachVideo(tile.querySelector('video'), item.track);
+        tile.classList.toggle('has-video', !!item.track);
+        tile.classList.toggle('is-local', mine && !screen);
+        tile.classList.toggle('is-presenting', screen || sharers.includes(Number(person.id)));
+        tile.classList.toggle('is-speaking', !screen && manager.speakingUsers.has(String(person.id)));
+        tile.classList.toggle('is-muted', !screen && (mine ? manager.isMuted : !!person.isMuted));
         const img = tile.querySelector('.vc-tile-avatar img');
         const avatar = person.avatar || serverMediaUrl(person.avatarUrl);
         if (img && img.getAttribute('src') !== avatar) img.src = avatar || serverMediaUrl('');
-        tile.querySelector('.vc-tile-name span').textContent = isMe ? `${person.displayName || 'Sen'} (sen)` : (person.displayName || person.username || 'Katılımcı');
+        tile.querySelector('.vc-tile-name span').textContent = screen
+            ? (mine ? 'Senin ekranın' : `${nameOf(person)} · Ekran`)
+            : (mine ? `${person.displayName || 'Sen'} (sen)` : nameOf(person));
     });
     [...grid.children].forEach((child) => {
         if (!keep.has(child.id)) child.remove();
     });
 
-    const focusEl = document.getElementById('vc-focus');
     stage.classList.toggle('has-focus', !!focus);
     focusEl?.classList.toggle('hidden', !focus);
-    attachVideo(focusEl?.querySelector('video'), focus ? focus.tracks : []);
+    attachVideo(focusEl?.querySelector('video'), focus?.track || null);
     const label = document.getElementById('vc-focus-label');
-    if (label) label.textContent = focus ? (focus.name === 'Sen' ? 'Ekranını paylaşıyorsun' : `${focus.name} ekranını paylaşıyor`) : '';
-    document.getElementById('vc-stop-share-btn')?.classList.toggle('hidden', !manager.screenStream);
-    grid.dataset.count = String(people.length);
+    if (label) {
+        label.textContent = !focus ? ''
+            : focus.kind === 'camera' ? nameOf(focus.person)
+            : isMe(focus.person.id) ? 'Ekranını paylaşıyorsun' : `${nameOf(focus.person)} ekranını paylaşıyor`;
+    }
+    document.getElementById('vc-stop-share-btn')?.classList.toggle('hidden', !(focus?.kind === 'screen' && isMe(focus.person.id)));
+    grid.dataset.count = String(keep.size);
 
     document.getElementById('vc-mic-btn')?.classList.toggle('is-off', !!manager.isMuted);
     document.getElementById('vc-deafen-btn')?.classList.toggle('is-off', !!manager.isDeafened);
@@ -1573,7 +1617,7 @@ function toggleServerMenu() {
 
 async function copyServerText(text, label) {
     try {
-        await navigator.clipboard.writeText(String(text));
+        await window.copyText(String(text));
         window.showToast?.(`${label} kopyalandı`, 'success');
     } catch (_error) {
         showServerToast('Panoya kopyalanamadı');
@@ -1945,6 +1989,13 @@ document.getElementById('vc-screen-btn')?.addEventListener('click', () => voiceM
 document.getElementById('vc-grid')?.addEventListener('dblclick', (event) => {
     event.target.closest('.vc-tile')?.requestFullscreen?.().catch(() => {});
 });
+// Next to a big picture the tiles form one row: let a normal wheel scroll it.
+document.getElementById('vc-grid')?.addEventListener('wheel', (event) => {
+    const grid = event.currentTarget;
+    if (grid.scrollWidth <= grid.clientWidth || grid.scrollHeight > grid.clientHeight + 8 || event.deltaX) return;
+    grid.scrollLeft += event.deltaY;
+    event.preventDefault();
+}, { passive: false });
 document.getElementById('vc-focus')?.addEventListener('dblclick', (event) => {
     event.currentTarget.requestFullscreen?.().catch(() => {});
 });

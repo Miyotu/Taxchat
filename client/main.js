@@ -83,7 +83,8 @@ function createWindow() {
 
     // Kamera, mikrofon ve ekran paylaşımı izinlerini otomatik ver
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-        const allowedPermissions = ['media', 'mediaKeySystem', 'display-capture', 'notifications', 'geolocation'];
+        // clipboard-sanitized-write: the copy buttons. Reading the clipboard stays blocked.
+        const allowedPermissions = ['media', 'mediaKeySystem', 'display-capture', 'notifications', 'geolocation', 'clipboard-sanitized-write'];
         console.log('Permission requested:', permission);
         if (allowedPermissions.includes(permission)) {
             callback(true);
@@ -379,9 +380,12 @@ function setupAutoUpdater() {
 }
 
 function sendUpdateStatus(status, data = {}) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('update-status', { status, ...data });
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    // Settings is an iframe inside the main page, and webContents.send() only
+    // reaches the top frame.
+    mainWindow.webContents.mainFrame.framesInSubtree.forEach((frame) => {
+        frame.send('update-status', { status, ...data });
+    });
 }
 
 function scheduleSilentUpdateInstall(info = {}) {

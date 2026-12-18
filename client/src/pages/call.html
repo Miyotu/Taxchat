@@ -17,7 +17,7 @@
         })();
     </script>
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
-    <link rel="stylesheet" href="../css/call.css?v=20261206.5">
+    <link rel="stylesheet" href="../css/call.css?v=20261219.1">
     <link rel="stylesheet" href="../css/modal.css?v=20261206.5">
 </head>
 <body>
@@ -106,8 +106,8 @@
                         <path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-6H5v-3a7 7 0 0 1 14 0v3h-4v6h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/>
                     </svg>
                     <span class="channel-name" id="channel-name">Arama</span>
-                    <span class="separator">•</span>
                     <span class="screen-share-label hidden" id="screen-share-label">
+                        <span class="separator">•</span>
                         <span id="screen-share-user">Kullanıcı</span>
                     </span>
                 </div>
@@ -124,9 +124,6 @@
             <div class="call-content">
                 <!-- Main Video/Screen Share Area -->
                 <div class="main-video-area" id="main-video-area">
-                    <!-- Hidden Audio Element for Remote Audio -->
-                    <audio id="remote-audio" autoplay></audio>
-
                     <!-- Focused item (screen share or a pinned participant) -->
                     <div class="stage-focus" id="stage-focus"></div>
 
@@ -138,25 +135,6 @@
                             <div class="tile-live-badge">CANLI</div>
                             <div class="tile-info">
                                 <span class="tile-name"><span id="screen-share-tile-user">Sen</span> · Ekran</span>
-                            </div>
-                        </div>
-
-                        <!-- Remote Video -->
-                        <div class="video-tile" id="remote-tile" data-order="1">
-                            <video id="remote-video" autoplay playsinline></video>
-                            <div class="video-placeholder" id="remote-placeholder">
-                                <div class="avatar-wrapper">
-                                    <img src="../../assets/images/default-avatar.svg" alt="Avatar" id="remote-avatar">
-                                </div>
-                            </div>
-                            <div class="tile-live-badge">YAYINDA</div>
-                            <div class="tile-info">
-                                <span class="tile-name" id="remote-name">Katılımcı</span>
-                                <div class="tile-indicators">
-                                    <svg class="indicator muted-indicator hidden" id="remote-muted" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                                        <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
-                                    </svg>
-                                </div>
                             </div>
                         </div>
 
@@ -225,10 +203,6 @@
                                 <select id="speaker-select"></select>
                             </div>
                             <div class="dropdown-divider"></div>
-                            <div class="dropdown-section">
-                                <label>Giriş Sesi</label>
-                                <input type="range" id="mic-volume" min="0" max="100" value="100">
-                            </div>
                             <div class="dropdown-section">
                                 <label>Çıkış Sesi</label>
                                 <input type="range" id="speaker-volume" min="0" max="100" value="100">
@@ -411,7 +385,8 @@
 
     <script src="../js/web-bridge.js?v=20260725.2"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script src="../js/socket.js?v=20261218.5"></script>
-    <script src="../js/call.js?v=20261206.7"></script>
+    <script src="../js/socket.js?v=20261219.1"></script>
+    <script src="../js/peer-mesh.js?v=20261219.1"></script>
+    <script src="../js/call.js?v=20261219.1"></script>
 </body>
 </html>

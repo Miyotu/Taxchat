@@ -33,6 +33,7 @@ function mediaUrl(url, folder = '') {
     const value = String(url || '').trim();
     if (!value) return '';
     if (/^(https?:|data:image\/|blob:)/i.test(value)) return value;
+    if (value.startsWith('/assets/images/')) return `../..${value}`; // ships with the app
     const clean = value.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^api\/+/i, '');
     return `${API_URL.replace(/\/api$/, '')}/${folder && !clean.includes('/') ? `${folder}/` : ''}${clean}`;
 }
@@ -197,7 +198,7 @@ document.addEventListener('keydown', (event) => {
 function fieldHtml(field) {
     const id = `field-${field.name}`;
     const common = `id="${id}" name="${esc(field.name)}"${field.required ? ' required' : ''}${field.max ? ` maxlength="${field.max}"` : ''} placeholder="${esc(field.placeholder || '')}"`;
-    if (field.type === 'check') return `<label class="check"><input type="checkbox" name="${esc(field.name)}"${field.value ? ' checked' : ''}><span>${esc(field.label)}${field.hint ? `<small>${esc(field.hint)}</small>` : ''}</span></label>`;
+    if (field.type === 'check') return `<label class="check"><input type="checkbox" role="switch" class="switch" name="${esc(field.name)}"${field.value ? ' checked' : ''}><span>${esc(field.label)}${field.hint ? `<small>${esc(field.hint)}</small>` : ''}</span></label>`;
     let control;
     if (field.type === 'textarea') control = `<textarea ${common} rows="${field.rows || 4}">${esc(field.value || '')}</textarea>`;
     else if (field.type === 'select') control = `<select ${common}>${field.options.map(([value, label]) => `<option value="${esc(value)}"${String(value) === String(field.value ?? '') ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;

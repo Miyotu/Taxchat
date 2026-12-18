@@ -460,6 +460,10 @@ String _resolveServerImageUrl(String value, {String fallbackDir = ''}) {
 
 ImageProvider? resolveImage(String? url) {
   if (url == null || url.trim().isEmpty) return null;
+  // Bot resmi uygulamayla gelir; sunucudan indirilmez.
+  if (url.trim() == '/assets/images/bot-taxperia.png') {
+    return const AssetImage('assets/images/bot-taxperia.png');
+  }
   final resolved = _resolveServerImageUrl(url, fallbackDir: 'avatars');
   return resolved.isEmpty ? null : NetworkImage(resolved);
 }

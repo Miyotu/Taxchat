@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.5" id="theme-style">
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.5">
-    <link rel="stylesheet" href="../css/settings.css?v=20261218.2">
+    <link rel="stylesheet" href="../css/settings.css?v=20261219.1">
     <link rel="stylesheet" href="../css/modal.css?v=20261206.5">
 </head>
 <body>
@@ -943,6 +943,20 @@
                 <div class="settings-group dashboard-span-full dashboard-control-grid dashboard-control-grid-3">
                     <h3>Mikrofon</h3>
                     <p class="settings-card-description">Sesinizin görüşmelerde nasıl algılanacağını ve işleneceğini belirleyin.</p>
+                    <div class="form-group">
+                        <label for="voice-input-device">Mikrofon</label>
+                        <select id="voice-input-device"><option value="">Varsayılan</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="voice-output-device">Hoparlör / kulaklık</label>
+                        <select id="voice-output-device"><option value="">Varsayılan</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="voice-mic-test">Mikrofon testi</label>
+                        <button class="btn btn-secondary" type="button" id="voice-mic-test">Testi başlat</button>
+                        <div class="voice-mic-meter" id="voice-mic-meter" role="meter" aria-label="Mikrofon düzeyi" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+                        <small id="voice-mic-test-status" role="status">Teste başla ve konuş: çubuk hareket etmeli.</small>
+                    </div>
                     <label class="toggle-wrapper">
                         <span>Bas-konuş</span>
                         <input type="checkbox" id="voice-push-to-talk">
@@ -1704,9 +1718,11 @@
     </div>
 
     <script src="../js/web-bridge.js"></script>
+    <script src="../js/copy-text.js?v=20261218.1"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261017.5"></script>
-    <script src="../js/socket.js?v=20261218.5"></script>
-    <script src="../js/settings.js?v=20261218.9"></script>
+    <script src="../js/socket.js?v=20261219.1"></script>
+    <script src="../js/peer-mesh.js?v=20261219.1"></script>
+    <script src="../js/settings.js?v=20261219.1"></script>
 </body>
 </html>

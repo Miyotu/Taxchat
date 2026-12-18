@@ -5596,9 +5596,10 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
 }
 
 .vc-stage.has-focus .vc-tile {
-    flex: 0 0 auto;
+    flex: 0 1 213px;
+    min-width: 120px;
     height: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: auto;
 }
 
 .vc-tile {
@@ -5622,6 +5623,19 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
 
 .vc-tile.has-video video {
     opacity: 1;
+}
+
+.vc-tile.has-video,
+.vc-focus {
+    cursor: pointer;
+}
+
+.vc-tile.is-screen {
+    background: #000;
+}
+
+.vc-tile.is-screen video {
+    object-fit: contain;
 }
 
 .vc-tile.is-local video {

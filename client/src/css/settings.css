@@ -4923,3 +4923,20 @@ body.has-savebar .toast { bottom: 92px; }
 
 /* Stacked rows fill the card so their controls line up on the right. */
 html.settings-embed .settings-section:not(#profile-section) .settings-field-grid { align-items: stretch; }
+
+.voice-mic-meter {
+    height: 8px;
+    margin-top: 10px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--color-border);
+}
+
+.voice-mic-meter span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-success);
+    transition: width 80ms linear;
+}

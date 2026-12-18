@@ -4,6 +4,56 @@ const { CallHistory, CallParticipant, User, ConversationMember } = require('../m
 // Active calls storage
 const activeCalls = new Map();
 
+// A dropped connection may come back; the others keep the call open this long.
+const RECONNECT_GRACE_MS = 30000;
+
+// People who have not answered yet are not in the call room: tell them directly.
+const notifyRinging = (io, call, event, payload = {}) => {
+    call.ringing.forEach((userId) => io.to(`user:${userId}`).emit(event, { callId: call.id, ...payload }));
+    call.ringing.clear();
+};
+
+const inCall = (call, userId) => !!call && call.participants.some((id) => Number(id) === Number(userId));
+
+// Media is negotiated only between people who are in the call: anyone else could
+// otherwise offer a connection and listen in.
+const relaySignal = (io, socket, event, { callId, targetUserId, ...signal }) => {
+    const call = activeCalls.get(Number(callId));
+    if (!inCall(call, socket.userId)) return;
+    const payload = { callId, fromUserId: socket.userId, ...signal };
+    if (!targetUserId) {
+        socket.to(`call:${callId}`).emit(event, payload);
+    } else if (inCall(call, targetUserId)) {
+        io.to(`user:${targetUserId}`).emit(event, payload);
+    }
+};
+
+const removeFromCall = async (io, call, userId, reason) => {
+    const index = call.participants.indexOf(userId);
+    if (index === -1) return;
+    call.participants.splice(index, 1);
+    call.sockets.delete(userId);
+    io.to(`call:${call.id}`).emit('call:user-left', { callId: call.id, userId, reason });
+
+    const empty = call.participants.length === 0;
+    const duration = call.startedAt ? Math.floor((Date.now() - new Date(call.startedAt).getTime()) / 1000) : 0;
+    if (empty) {
+        activeCalls.delete(call.id);
+        io.to(`call:${call.id}`).emit('call:ended', { callId: call.id, duration });
+        notifyRinging(io, call, 'call:ended');
+    }
+    await CallParticipant.update(
+        { status: 'left', left_at: new Date() },
+        { where: { call_id: call.id, user_id: userId } }
+    );
+    if (empty) {
+        await CallHistory.update(
+            { status: call.startedAt ? 'ended' : 'missed', ended_at: new Date(), duration },
+            { where: { id: call.id } }
+        );
+    }
+};
+
 module.exports = (io, socket) => {
     // Initiate a call
     socket.on('call:initiate', async (data) => {
@@ -54,7 +104,10 @@ module.exports = (io, socket) => {
                 callerId: socket.userId,
                 participants: [socket.userId],
                 startedAt: null,
-                isGroupCall
+                isGroupCall,
+                ringing: new Set(targetUserIds.map(Number)),
+                invited: new Set([socket.userId, ...targetUserIds].map(Number)),
+                sockets: new Map([[socket.userId, socket.id]])
             });
 
             // Join call room
@@ -95,14 +148,16 @@ module.exports = (io, socket) => {
             // Auto-timeout after 60 seconds
             setTimeout(async () => {
                 const activeCall = activeCalls.get(call.id);
-                if (activeCall && !activeCall.startedAt) {
-                    await CallHistory.update(
-                        { status: 'missed', ended_at: new Date() },
-                        { where: { id: call.id } }
-                    );
-                    activeCalls.delete(call.id);
-                    io.to(`call:${call.id}`).emit('call:timeout', { callId: call.id });
-                }
+                if (!activeCall) return;
+                // Whoever still rings stops, also when others are already talking.
+                notifyRinging(io, activeCall, 'call:timeout');
+                if (activeCall.startedAt) return;
+                activeCalls.delete(call.id);
+                io.to(`call:${call.id}`).emit('call:timeout', { callId: call.id });
+                await CallHistory.update(
+                    { status: 'missed', ended_at: new Date() },
+                    { where: { id: call.id } }
+                );
             }, 60000);
 
         } catch (error) {
@@ -118,8 +173,20 @@ module.exports = (io, socket) => {
 
             const activeCall = activeCalls.get(callId);
             if (!activeCall) {
-                socket.emit('error', { message: 'Call not found or expired' });
+                socket.emit('call:ended', { callId, reason: 'expired' });
                 return;
+            }
+            // Only people who were called, or who come back, may join.
+            const invited = activeCall.invited.has(Number(socket.userId));
+            if (!invited) {
+                socket.emit('error', { message: 'Bu aramaya katılamazsınız' });
+                return;
+            }
+            const wasRinging = activeCall.ringing.delete(Number(socket.userId));
+            activeCall.sockets.set(socket.userId, socket.id);
+            if (wasRinging) {
+                // Other devices of this user stop ringing.
+                socket.to(`user:${socket.userId}`).emit('call:ended', { callId, reason: 'elsewhere' });
             }
 
             // Update participant status
@@ -133,7 +200,8 @@ module.exports = (io, socket) => {
                 activeCall.participants.push(socket.userId);
             }
             
-            if (!activeCall.startedAt) {
+            // A caller whose connection came back while it still rings starts nothing.
+            if (!activeCall.startedAt && activeCall.participants.length > 1) {
                 activeCall.startedAt = new Date();
                 await CallHistory.update(
                     { status: 'ongoing', started_at: new Date(), answered_at: new Date() },
@@ -161,22 +229,21 @@ module.exports = (io, socket) => {
             // New joiner gets the list of people already in the call so they can
             // open peer connections to everyone (mesh multiparty / group calls).
             const existingIds = activeCall.participants.filter(id => id !== socket.userId);
-            if (existingIds.length > 0) {
-                const existingUsers = await User.findAll({
-                    where: { id: existingIds },
-                    attributes: ['id', 'username', 'display_name', 'avatar_url']
-                });
-                socket.emit('call:participants', {
-                    callId,
-                    isGroupCall: !!activeCall.isGroupCall,
-                    participants: existingUsers.map(u => ({
-                        id: u.id,
-                        username: u.username,
-                        displayName: u.display_name,
-                        avatarUrl: u.avatar_url
-                    }))
-                });
-            }
+            const existingUsers = existingIds.length > 0 ? await User.findAll({
+                where: { id: existingIds },
+                attributes: ['id', 'username', 'display_name', 'avatar_url']
+            }) : [];
+            // Also when empty: someone who was offline learns that the others left.
+            socket.emit('call:participants', {
+                callId,
+                isGroupCall: !!activeCall.isGroupCall,
+                participants: existingUsers.map(u => ({
+                    id: u.id,
+                    username: u.username,
+                    displayName: u.display_name,
+                    avatarUrl: u.avatar_url
+                }))
+            });
 
             // Notify others in the room that a peer joined (they create offers).
             socket.to(`call:${callId}`).emit('call:accepted', {
@@ -208,6 +275,10 @@ module.exports = (io, socket) => {
                 socket.emit('error', { message: 'Call not found or expired' });
                 return;
             }
+            if (!activeCall.invited.has(Number(socket.userId))) {
+                socket.emit('error', { message: 'Bu aramaya katılamazsınız' });
+                return;
+            }
 
             // Update participant status
             await CallParticipant.update(
@@ -216,7 +287,7 @@ module.exports = (io, socket) => {
             );
 
             // Add user to participants
-            activeCall.participants.push(socket.userId);
+            if (!activeCall.participants.includes(socket.userId)) activeCall.participants.push(socket.userId);
             if (!activeCall.startedAt) {
                 activeCall.startedAt = new Date();
                 await CallHistory.update(
@@ -251,18 +322,28 @@ module.exports = (io, socket) => {
         }
     });
 
+    // A window that just opened its ringing screen asks whether the caller is still there
+    socket.on('call:is-ringing', (data, done) => {
+        if (typeof done !== 'function') return;
+        done(!!activeCalls.get(Number(data?.callId))?.ringing.has(Number(socket.userId)));
+    });
+
     // Decline call
-    socket.on('call:decline', async (data) => {
+    socket.on('call:decline', async (data, done) => {
+        if (typeof done === 'function') done(true);
         try {
             const { callId } = data;
+            let everyoneDeclined = false;
+            const activeCall = activeCalls.get(callId);
+            if (!activeCall?.invited.has(Number(socket.userId))) return;
 
             await CallParticipant.update(
                 { status: 'declined' },
                 { where: { call_id: callId, user_id: socket.userId } }
             );
 
-            const activeCall = activeCalls.get(callId);
-            if (activeCall) {
+            activeCall.ringing.delete(Number(socket.userId));
+            if (activeCalls.get(callId) === activeCall) {
                 // Check if all participants declined
                 const pendingParticipants = await CallParticipant.count({
                     where: { call_id: callId, status: 'ringing' }
@@ -274,6 +355,7 @@ module.exports = (io, socket) => {
                         { where: { id: callId } }
                     );
                     activeCalls.delete(callId);
+                    everyoneDeclined = activeCall.isGroupCall;
                 }
             }
 
@@ -282,6 +364,7 @@ module.exports = (io, socket) => {
                 callId,
                 userId: socket.userId
             });
+            if (everyoneDeclined) io.to(`call:${callId}`).emit('call:ended', { callId, reason: 'declined' });
 
         } catch (error) {
             console.error('Error declining call:', error);
@@ -295,115 +378,31 @@ module.exports = (io, socket) => {
 
             const activeCall = activeCalls.get(callId);
             if (!activeCall) return;
-
-            // Calculate duration
-            const duration = activeCall.startedAt 
-                ? Math.floor((Date.now() - new Date(activeCall.startedAt).getTime()) / 1000)
-                : 0;
-
-            // Update call record
-            await CallHistory.update(
-                { 
-                    status: 'ended', 
-                    ended_at: new Date(),
-                    duration
-                },
-                { where: { id: callId } }
-            );
-
-            // Update participant
-            await CallParticipant.update(
-                { status: 'left', left_at: new Date() },
-                { where: { call_id: callId, user_id: socket.userId } }
-            );
-
-            // Remove from active calls
-            const participantIndex = activeCall.participants.indexOf(socket.userId);
-            if (participantIndex > -1) {
-                activeCall.participants.splice(participantIndex, 1);
-            }
-
-            // Notify others
-            socket.to(`call:${callId}`).emit('call:user-left', {
-                callId,
-                userId: socket.userId
-            });
-
-            // If no participants left, clean up
-            if (activeCall.participants.length === 0) {
-                activeCalls.delete(callId);
-                io.to(`call:${callId}`).emit('call:ended', { callId, duration });
-            }
-
+            // Leave the room first: the one who hangs up needs no echo.
             socket.leave(`call:${callId}`);
+            await removeFromCall(io, activeCall, socket.userId);
 
         } catch (error) {
             console.error('Error ending call:', error);
         }
     });
 
-    // WebRTC signaling - Offer (optional targetUserId for mesh multiparty)
-    socket.on('call:offer', (data) => {
-        const { callId, offer, targetUserId } = data;
-        console.log(`📨 Forwarding offer from ${socket.userId} for call ${callId}` +
-            (targetUserId ? ` -> user ${targetUserId}` : ' (room)'));
-        const payload = {
-            callId,
-            fromUserId: socket.userId,
-            offer
-        };
-        if (targetUserId) {
-            io.to(`user:${targetUserId}`).emit('call:offer', payload);
-        } else {
-            socket.to(`call:${callId}`).emit('call:offer', payload);
-        }
-    });
-
-    // WebRTC signaling - Answer (optional targetUserId for mesh multiparty)
-    socket.on('call:webrtc-answer', (data) => {
-        const { callId, answer, targetUserId } = data;
-        console.log(`📨 Forwarding WebRTC answer from ${socket.userId} for call ${callId}` +
-            (targetUserId ? ` -> user ${targetUserId}` : ' (room)'));
-        const payload = {
-            callId,
-            fromUserId: socket.userId,
-            answer
-        };
-        if (targetUserId) {
-            io.to(`user:${targetUserId}`).emit('call:webrtc-answer', payload);
-        } else {
-            socket.to(`call:${callId}`).emit('call:webrtc-answer', payload);
-        }
-    });
-
-    // WebRTC signaling - ICE Candidate (optional targetUserId for mesh multiparty)
-    socket.on('call:ice-candidate', (data) => {
-        const { callId, candidate, targetUserId } = data;
-        const payload = {
-            callId,
-            fromUserId: socket.userId,
-            candidate
-        };
-        if (targetUserId) {
-            io.to(`user:${targetUserId}`).emit('call:ice-candidate', payload);
-        } else {
-            socket.to(`call:${callId}`).emit('call:ice-candidate', payload);
-        }
-    });
-
-    // Legacy signal handler
-    socket.on('call:signal', (data) => {
-        const { callId, targetUserId, signalData } = data;
-        io.to(`user:${targetUserId}`).emit('call:signal', {
-            callId,
-            fromUserId: socket.userId,
-            signalData
-        });
+    // WebRTC signalling (with targetUserId for one person, without it for the room)
+    socket.on('call:offer', ({ callId, offer, targetUserId } = {}) =>
+        relaySignal(io, socket, 'call:offer', { callId, targetUserId, offer }));
+    socket.on('call:webrtc-answer', ({ callId, answer, targetUserId } = {}) =>
+        relaySignal(io, socket, 'call:webrtc-answer', { callId, targetUserId, answer }));
+    socket.on('call:ice-candidate', ({ callId, candidate, targetUserId } = {}) =>
+        relaySignal(io, socket, 'call:ice-candidate', { callId, targetUserId, candidate }));
+    // Older clients
+    socket.on('call:signal', ({ callId, signalData, targetUserId } = {}) => {
+        if (targetUserId) relaySignal(io, socket, 'call:signal', { callId, targetUserId, signalData });
     });
 
     // Toggle audio
     socket.on('call:toggle-audio', async (data) => {
         const { callId, isMuted } = data;
+        if (!inCall(activeCalls.get(Number(callId)), socket.userId)) return;
         
         await CallParticipant.update(
             { is_muted: isMuted },
@@ -419,6 +418,7 @@ module.exports = (io, socket) => {
     // Toggle video
     socket.on('call:toggle-video', async (data) => {
         const { callId, isVideoOff } = data;
+        if (!inCall(activeCalls.get(Number(callId)), socket.userId)) return;
         
         await CallParticipant.update(
             { is_video_off: isVideoOff },
@@ -434,6 +434,7 @@ module.exports = (io, socket) => {
     // Screen sharing
     socket.on('call:screen-share-start', async (data) => {
         const { callId } = data;
+        if (!inCall(activeCalls.get(Number(callId)), socket.userId)) return;
         
         await CallParticipant.update(
             { is_screen_sharing: true },
@@ -453,6 +454,7 @@ module.exports = (io, socket) => {
 
     socket.on('call:screen-share-stop', async (data) => {
         const { callId } = data;
+        if (!inCall(activeCalls.get(Number(callId)), socket.userId)) return;
         
         await CallParticipant.update(
             { is_screen_sharing: false },
@@ -468,7 +470,7 @@ module.exports = (io, socket) => {
     socket.on('call:screen-share', async (data) => {
         const { callId, isSharing, userName } = data;
         
-        if (callId) {
+        if (inCall(activeCalls.get(Number(callId)), socket.userId)) {
             await CallParticipant.update(
                 { is_screen_sharing: isSharing },
                 { where: { call_id: callId, user_id: socket.userId } }
@@ -484,39 +486,14 @@ module.exports = (io, socket) => {
     });
 };
 
-// Export for handling disconnects
+// Another window of the same user may close, or the connection may return in time.
 module.exports.handleCallDisconnect = async (io, socket) => {
-    // Find active calls for this user
-    for (const [callId, call] of activeCalls) {
-        if (call.participants.includes(socket.userId)) {
-            // Remove from participants
-            const index = call.participants.indexOf(socket.userId);
-            if (index > -1) {
-                call.participants.splice(index, 1);
-            }
-
-            await CallParticipant.update(
-                { status: 'left', left_at: new Date() },
-                { where: { call_id: callId, user_id: socket.userId } }
-            );
-
-            io.to(`call:${callId}`).emit('call:user-left', {
-                callId,
-                userId: socket.userId,
-                reason: 'disconnected'
-            });
-
-            if (call.participants.length === 0) {
-                const duration = call.startedAt 
-                    ? Math.floor((Date.now() - new Date(call.startedAt).getTime()) / 1000)
-                    : 0;
-
-                await CallHistory.update(
-                    { status: 'ended', ended_at: new Date(), duration },
-                    { where: { id: callId } }
-                );
-                activeCalls.delete(callId);
-            }
-        }
+    for (const call of activeCalls.values()) {
+        if (call.sockets.get(socket.userId) !== socket.id) continue;
+        setTimeout(() => {
+            if (activeCalls.get(call.id) !== call || call.sockets.get(socket.userId) !== socket.id) return;
+            removeFromCall(io, call, socket.userId, 'disconnected')
+                .catch((error) => console.error('Call disconnect error:', error));
+        }, RECONNECT_GRACE_MS);
     }
 };

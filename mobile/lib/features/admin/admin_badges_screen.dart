@@ -572,8 +572,8 @@ class _HoldersScreenState extends State<_HoldersScreen> {
           controller: _names,
           autocorrect: false,
           decoration: const InputDecoration(
-            labelText: 'Kullanıcı adları',
-            helperText: 'Birden fazlasını virgül veya boşlukla ayır',
+            labelText: 'Kullanıcı adı veya görünen ad',
+            helperText: 'Birden fazlasını virgülle ayır',
           ),
         ),
         const SizedBox(height: 10),

@@ -69,7 +69,7 @@ async function broadcastPresence(io, channelId) {
 
 function leaveCurrent(io, socket) {
     const channelId = userRoom.get(socket.userId);
-    if (!channelId) return null;
+    if (!channelId || rooms.get(channelId)?.get(socket.userId)?.socketId !== socket.id) return null;
     userRoom.delete(socket.userId);
     const room = rooms.get(channelId);
     room?.delete(socket.userId);
@@ -87,7 +87,7 @@ function updateState(io, socket, patch, event, payloadKey) {
     const channelId = userRoom.get(socket.userId);
     if (!channelId) return;
     const state = rooms.get(channelId)?.get(socket.userId);
-    if (!state) return;
+    if (!state || state.socketId !== socket.id) return;
     Object.assign(state, patch);
     io.to(`srvvoice:${channelId}`).emit(event, { userId: socket.userId, [payloadKey]: patch[payloadKey] });
     broadcastPresence(io, channelId);
@@ -132,6 +132,19 @@ module.exports = (io, socket) => {
             }
 
             if (userRoom.get(socket.userId) !== channelId) leaveCurrent(io, socket);
+            // Still listed through an older connection (dropped network, second window):
+            // take that one out so the others connect to this one.
+            const previousRoom = userRoom.get(user.id);
+            const previous = previousRoom ? rooms.get(previousRoom)?.get(user.id) : null;
+            if (previous && previous.socketId !== socket.id) {
+                const oldSocket = io.sockets.sockets.get(previous.socketId);
+                if (oldSocket) {
+                    leaveCurrent(io, oldSocket);
+                    oldSocket.emit('voice:removed', { channelId: `${PREFIX}${previousRoom}`, message: 'Ses kanalına başka bir pencereden bağlandın' });
+                } else {
+                    leaveCurrent(io, { id: previous.socketId, userId: user.id, leave: () => {} });
+                }
+            }
 
             channelServer.set(channelId, channel.server_id);
             if (!rooms.has(channelId)) rooms.set(channelId, new Map());
@@ -231,6 +244,12 @@ module.exports.evictWithoutAccess = (io, channelId, mayStay) => {
         leaveCurrent(io, socket);
         socket.emit('voice:removed', { channelId: `${PREFIX}${channelId}`, message: 'Ses kanalından çıkarıldınız' });
     });
+};
+
+// Socket of the target when both are in the same server voice channel.
+module.exports.voiceSocketOf = (fromUserId, targetUserId) => {
+    const channelId = userRoom.get(fromUserId);
+    return channelId ? rooms.get(channelId)?.get(Number(targetUserId))?.socketId || null : null;
 };
 
 module.exports.isServerVoiceId = isServerVoiceId;

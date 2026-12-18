@@ -370,7 +370,7 @@ const PAGES = {
                 remove: (button) => confirmDialog(`“${find(button).name}” silinsin mi?`, `${num(find(button).holderCount)} kişinin profilinden de kalkar. Geri alınamaz.`, 'Sil', () => api('DELETE', `/admin/badges/${button.dataset.id}`)).then((done) => done && refreshPage()),
                 holders(button) {
                     const badge = find(button);
-                    const dialog = openDialog({ title: badge.name, size: 'wide', onClose: refreshPage, content: '<form class="inline-form"><input name="usernames" placeholder="Kullanıcı adları (virgül veya boşlukla)" aria-label="Kullanıcı adları" required><button class="btn primary" type="submit">Rozeti ver</button></form><div data-holders></div>' });
+                    const dialog = openDialog({ title: badge.name, size: 'wide', onClose: refreshPage, content: '<form class="inline-form"><input name="usernames" placeholder="Kullanıcı adı veya görünen ad (birden fazlasını virgülle ayır)" aria-label="Kullanıcı adı veya görünen ad" required><button class="btn primary" type="submit">Rozeti ver</button></form><div data-holders></div>' });
                     const draw = async () => {
                         const { data: holders } = await get(`/admin/badges/${badge.id}/users`);
                         dialog.body.querySelector('[data-holders]').innerHTML = `<h3>${num(holders.total)} kişi</h3>${table([{ title: 'Kullanıcı', cell: (row) => person(row) }, { title: 'Nasıl', cell: (row) => (row.grantedBy ? 'Yönetici verdi' : 'Otomatik') }, { title: 'Tarih', cell: (row) => when(row.grantedAt) }, { title: '', right: true, cell: (row) => `<button type="button" class="btn small" data-revoke="${row.id}">Geri al</button>` }], holders.users, 'Bu rozet kimsede yok.')}`;

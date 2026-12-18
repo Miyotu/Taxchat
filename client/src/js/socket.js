@@ -101,8 +101,8 @@ class SocketManager {
                 transports: ['polling', 'websocket'], // Try polling first, then websocket
                 reconnection: true,
                 reconnectionDelay: 1000,
-                reconnectionDelayMax: 5000,
-                reconnectionAttempts: this.maxReconnectAttempts,
+                reconnectionDelayMax: 3000,
+                reconnectionAttempts: Infinity, // a long outage must not end the session for good
                 timeout: 20000 // Socket.IO connection timeout
             });
 
@@ -712,10 +712,24 @@ class SocketManager {
         }
     }
 
+    /** Resolves when the server has it (older servers never confirm, so wait only briefly). */
     declineCall(callId) {
-        if (this.socket) {
-            this.socket.emit('call:decline', { callId });
-        }
+        return this.ask('call:decline', { callId }, 1000);
+    }
+
+    /** true/false, or undefined when the server cannot tell. */
+    isCallRinging(callId) {
+        return this.ask('call:is-ringing', { callId }, 5000);
+    }
+
+    ask(event, data, timeoutMs) {
+        return new Promise((resolve) => {
+            if (!this.socket) {
+                resolve(undefined);
+                return;
+            }
+            this.socket.timeout(timeoutMs).emit(event, data, (error, reply) => resolve(error ? undefined : reply));
+        });
     }
 
     endCall(callId) {
