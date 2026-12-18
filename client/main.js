@@ -279,6 +279,7 @@ ipcMain.on('show-notification', (event, options) => {
 ipcMain.on('logout', () => {
     store.delete('token');
     store.delete('user');
+    store.delete('preferredStatus');
     mainWindow.loadFile(path.join(__dirname, 'src/pages/login.html'));
 });
 

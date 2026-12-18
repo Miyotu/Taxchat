@@ -23,7 +23,13 @@ const ServerMember = sequelize.define('ServerMember', {
     role_ids: {
         type: DataTypes.JSON,
         allowNull: true
-    }
+    },
+    nickname: { type: DataTypes.STRING(64), allowNull: true },
+    avatar_url: { type: DataTypes.STRING(255), allowNull: true },
+    timeout_until: { type: DataTypes.DATE, allowNull: true },
+    notify_level: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'mentions' },
+    is_muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    channel_notify: { type: DataTypes.JSON, allowNull: true }
 }, {
     tableName: 'server_members',
     timestamps: true,

@@ -3,8 +3,11 @@ const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const { User, UserSession, UserSettings, UserIpRule } = require('../models');
 
+const { banMessage, clearExpiredBan, isBanActive } = require('../utils/accountState');
+
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-key';
-const ADMIN_REAUTH_MINUTES = parseInt(process.env.ADMIN_REAUTH_MINUTES || '10', 10);
+// One password check covers the few critical admin actions for this long.
+const ADMIN_REAUTH_MINUTES = parseInt(process.env.ADMIN_REAUTH_MINUTES || '720', 10);
 
 const normalizeIp = (ip) => {
     if (!ip) return '';
@@ -34,6 +37,11 @@ exports.authenticate = async (req, res, next) => {
                 message: 'Kullanıcı bulunamadı'
             });
         }
+
+        if (isBanActive(user)) {
+            return res.status(401).json({ success: false, code: 'ACCOUNT_BANNED', message: banMessage(user) });
+        }
+        await clearExpiredBan(user);
 
         if (!user.is_active) {
             return res.status(401).json({

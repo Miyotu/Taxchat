@@ -6,8 +6,19 @@ import '../../core/ui.dart';
 import '../chats/chat_list_screen.dart';
 import '../friends/friends_screen.dart';
 import '../settings/settings_screen.dart';
-import '../calls/call_list_screen.dart';
+import '../calls/call_room_screen.dart';
+import '../servers/server_store.dart';
+import '../servers/servers_screen.dart';
 import '../../core/providers.dart';
+import '../../core/socket_service.dart';
+
+enum HomeTab { chats, groups, servers, friends, settings }
+
+final homeTabProvider = StateProvider<HomeTab>((ref) {
+  // Çıkış yapılınca sonraki oturum sohbetlerden başlar.
+  ref.watch(authControllerProvider.select((state) => state.user?.id));
+  return HomeTab.chats;
+});
 
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
@@ -17,16 +28,14 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> {
-  int _index = 0;
+  late final SocketService _socket;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() async {
-      final socket = ref.read(socketServiceProvider);
-      await socket.connect();
-      socket.on('call:incoming', _onIncomingCall);
-    });
+    _socket = ref.read(socketServiceProvider)
+      ..on('call:incoming', _onIncomingCall)
+      ..connect();
   }
 
   void _onIncomingCall(dynamic data) {
@@ -58,6 +67,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   video: video,
                   callId: callId,
                   participantName: caller['displayName']?.toString() ?? caller['username']?.toString(),
+                  participantAvatar: caller['avatarUrl']?.toString(),
                 ),
               ));
             },
@@ -71,15 +81,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
-    ref.read(socketServiceProvider).off('call:incoming', _onIncomingCall);
+    _socket.off('call:incoming', _onIncomingCall);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final tab = ref.watch(homeTabProvider);
+    final mentions = ref.watch(
+      serverStoreProvider.select((store) => store.totalMentions),
+    );
+    Widget badge(IconData icon) => Badge(
+      isLabelVisible: mentions > 0,
+      backgroundColor: const Color(0xFFF23F43),
+      label: Text(mentions > 99 ? '99+' : '$mentions'),
+      child: Icon(icon),
+    );
+    // HomeTab sırasıyla aynı.
     final screens = <Widget>[
-      const ChatListScreen(view: ChatListView.chats),
-      const ChatListScreen(view: ChatListView.groups),
+      const ChatListScreen(key: ValueKey('chats'), view: ChatListView.chats),
+      const ChatListScreen(key: ValueKey('groups'), view: ChatListView.groups),
+      const ServersScreen(),
       const FriendsScreen(),
       const SettingsScreen(),
     ];
@@ -94,6 +116,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         selectedIcon: Icon(Icons.groups),
         label: 'Gruplar',
       ),
+      NavigationDestination(
+        icon: badge(Icons.dns_outlined),
+        selectedIcon: badge(Icons.dns),
+        label: 'Sunucular',
+      ),
       const NavigationDestination(
         icon: Icon(Icons.people_outline),
         selectedIcon: Icon(Icons.people),
@@ -105,19 +132,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         label: 'Ayar',
       ),
     ];
-    if (_index >= screens.length) _index = screens.length - 1;
 
     return Scaffold(
-      body: screens[_index],
-      floatingActionButton: _index <= 1
+      body: screens[tab.index],
+      floatingActionButton: tab != HomeTab.friends
           ? null
           : FloatingActionButton(
               onPressed: () => _showQuickActions(context),
               child: const Icon(Icons.add),
             ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        selectedIndex: tab.index,
+        onDestinationSelected: (value) =>
+            ref.read(homeTabProvider.notifier).state = HomeTab.values[value],
         destinations: destinations,
       ),
     );

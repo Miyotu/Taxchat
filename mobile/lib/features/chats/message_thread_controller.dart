@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'chat_models.dart';
 import 'chat_repository.dart';
 import '../../core/socket_service.dart';
+import '../users/user_repository.dart';
 
 class MessageThreadState {
   MessageThreadState({
@@ -149,8 +150,15 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
     state = state.copyWith(messages: updated);
   };
 
+  // Yeniden bağlanınca sohbet odasına tekrar girilir ve kaçan mesajlar alınır.
+  void _connectHandler(dynamic _) {
+    _socket.emit('conversation:join', conversationId);
+    unawaited(loadInitial());
+  }
+
   void bindSocket() {
     _socket.emit('conversation:join', conversationId);
+    _socket.on('connect', _connectHandler);
     _socket.on('message:new', _messageNewHandler);
     _socket.on('message:sent', _messageSentHandler);
     _socket.on('message:edited', _messageEditedHandler);
@@ -161,6 +169,7 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
 
   void unbindSocket() {
     _socket.emit('conversation:leave', conversationId);
+    _socket.off('connect', _connectHandler);
     _socket.off('message:new', _messageNewHandler);
     _socket.off('message:sent', _messageSentHandler);
     _socket.off('message:edited', _messageEditedHandler);
@@ -204,10 +213,9 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
     }
   }
 
-  Future<void> sendMessage(String content) async {
-    if (state.sending) return;
+  Future<bool> sendMessage(String content) async {
     final text = content.trim();
-    if (text.isEmpty) return;
+    if (state.sending || text.isEmpty) return false;
 
     state = state.copyWith(sending: true, errorMessage: null);
     try {
@@ -218,7 +226,7 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
           'messageType': 'text',
         });
         state = state.copyWith(sending: false);
-        return;
+        return true;
       }
 
       final message = await _repository.sendMessage(conversationId, text);
@@ -227,11 +235,13 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
       } else {
         state = state.copyWith(sending: false);
       }
+      return true;
     } catch (_) {
       state = state.copyWith(
         sending: false,
         errorMessage: 'Mesaj gönderilemedi',
       );
+      return false;
     }
   }
 
@@ -264,8 +274,8 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
     }
   }
 
-  Future<void> uploadFile(String path, {String? name}) async {
-    if (state.sending) return;
+  Future<bool> uploadFile(String path, {String? name}) async {
+    if (state.sending) return false;
     state = state.copyWith(sending: true, errorMessage: null);
     try {
       final message = await _repository.uploadMessageFile(
@@ -278,11 +288,13 @@ class MessageThreadController extends StateNotifier<MessageThreadState> {
       } else {
         state = state.copyWith(sending: false);
       }
+      return true;
     } catch (error) {
       state = state.copyWith(
         sending: false,
-        errorMessage: 'Dosya gönderilemedi: $error',
+        errorMessage: apiErrorMessage(error, 'Dosya gönderilemedi'),
       );
+      return false;
     }
   }
 

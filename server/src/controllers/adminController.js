@@ -2,6 +2,7 @@ const { sequelize, User, UserSettings, Message, MessageEdit, UserSubscription, P
 const { Op } = require('sequelize');
 const { logAuditFromRequest } = require('../utils/audit');
 const { getIO } = require('../socket');
+const { endSessions } = require('../utils/accountState');
 const { decryptMessage } = require('../utils/messageEncryption');
 const { addDays, applyPremiumAccess, coercePositiveInteger, findPremiumPlanByInput, generateUniquePremiumCode, getPlanDisplayKey, normalizePremiumCode } = require('../utils/premium');
 const { ACHIEVEMENT_ACTIVITY_KEYS, serializeAchievementDefinition, slugifyAchievementName } = require('../utils/achievements');
@@ -1897,82 +1898,6 @@ exports.getDashboardSeries = async (req, res) => {
     }
 };
 
-// User overview (admin only)
-exports.getUserOverview = async (req, res) => {
-    try {
-        const isAdmin = await exports.isAdmin(req.userId);
-        if (!isAdmin) {
-            return res.status(403).json({ success: false, message: 'Bu işlem için admin yetkisi gerekli' });
-        }
-
-        const { userId } = req.params;
-        const user = await User.findByPk(userId);
-        if (!user) {
-            return res.status(404).json({ success: false, message: 'Kullanıcı bulunamadı' });
-        }
-
-        const [sessions, reports, auditLogs, warnings, authAttempts, messageCount, risk] = await Promise.all([
-            UserSession.findAll({
-                where: { user_id: userId },
-                order: [['created_at', 'DESC']],
-                limit: 20
-            }),
-            UserReport.findAll({
-                where: { target_user_id: userId },
-                order: [['created_at', 'DESC']],
-                limit: 10
-            }),
-            AuditLog.findAll({
-                where: { user_id: userId },
-                order: [['created_at', 'DESC']],
-                limit: 10
-            }),
-            UserWarning.findAll({
-                where: { user_id: userId },
-                order: [['created_at', 'DESC']],
-                limit: 10
-            }),
-            AuthAttempt.findAll({
-                where: { attempt_type: 'email', identifier: user.email },
-                order: [['updated_at', 'DESC']],
-                limit: 10
-            }),
-            Message.count({ where: { sender_id: userId } }),
-            calculateRiskScore(user)
-        ]);
-
-        res.json({
-            success: true,
-            data: {
-                user: {
-                    id: user.id,
-                    username: user.username,
-                    email: user.email,
-                    displayName: user.display_name,
-                    role: user.role,
-                    status: user.status,
-                    createdAt: user.created_at,
-                    lastSeen: user.last_seen,
-                    isBanned: user.is_banned,
-                    bannedUntil: user.banned_until,
-                    restrictedUntil: user.restricted_until,
-                    riskScore: user.risk_score
-                },
-                messageCount,
-                sessions,
-                reports,
-                auditLogs,
-                warnings,
-                authAttempts,
-                risk
-            }
-        });
-    } catch (error) {
-        console.error('Get user overview error:', error);
-        res.status(500).json({ success: false, message: 'Kullanıcı detayı alınamadı' });
-    }
-};
-
 // Groups list (admin only)
 exports.getGroups = async (req, res) => {
     try {
@@ -2322,6 +2247,10 @@ exports.setUserRole = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Geçersiz rol' });
         }
 
+        if (['admin', 'superadmin'].includes(role) && await require('./adminPanelController').rankOf(req.user) < 3) {
+            return res.status(403).json({ success: false, message: 'Yönetici rolünü yalnızca süper yönetici verebilir' });
+        }
+
         await targetUser.update({
             role,
             is_admin: role === 'admin' || role === 'superadmin'
@@ -2600,9 +2529,9 @@ exports.banUser = async (req, res) => {
         await targetUser.update({
             is_banned: true,
             banned_until: until || null,
-            ban_reason: reason || null,
-            is_active: false
+            ban_reason: reason || null
         });
+        await endSessions(targetUser.id);
 
         await logAuditFromRequest(req, 'admin.user_ban', {
             targetType: 'user',
@@ -2634,7 +2563,8 @@ exports.unbanUser = async (req, res) => {
         await targetUser.update({
             is_banned: false,
             banned_until: null,
-            ban_reason: null
+            ban_reason: null,
+            is_active: true
         });
 
         await logAuditFromRequest(req, 'admin.user_unban', {
@@ -2723,7 +2653,7 @@ exports.closeUserSessions = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Kullanıcı bulunamadı' });
         }
 
-        await UserSession.update({ is_active: false }, { where: { user_id: userId } });
+        await endSessions(targetUser.id);
 
         await logAuditFromRequest(req, 'admin.user_sessions_clear', {
             targetType: 'user',
@@ -3192,6 +3122,29 @@ exports.setSystemSetting = async (req, res) => {
     }
 };
 
+// Stores an app-wide emoji or sticker image; the setting only keeps its URL.
+exports.uploadExpressionImage = async (req, res) => {
+    const { acceptIcon, discardUpload } = require('./serverController');
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: 'Resim gerekli' });
+        }
+        if (req.file.size > 512 * 1024) {
+            discardUpload(req.file);
+            return res.status(400).json({ success: false, message: 'Resim en fazla 512 KB olabilir' });
+        }
+        const image = await acceptIcon(req.file);
+        if (image.error) {
+            return res.status(400).json({ success: false, message: image.error.replace('Sunucu resmi', 'Resim') });
+        }
+        res.status(201).json({ success: true, data: { imageUrl: image.url } });
+    } catch (error) {
+        discardUpload(req.file);
+        console.error('Upload expression image error:', error);
+        res.status(500).json({ success: false, message: 'Resim yüklenemedi' });
+    }
+};
+
 // Warnings
 exports.getWarnings = async (req, res) => {
     try {
@@ -3340,3 +3293,6 @@ exports.deleteContentFilter = async (req, res) => {
         res.status(500).json({ success: false, message: 'Filtre silinemedi' });
     }
 };
+
+exports.calculateRiskScore = calculateRiskScore;
+exports.isOwnerEmail = (email) => ADMIN_EMAILS.includes(email);

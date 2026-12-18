@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/app_nav.dart';
 import 'core/theme.dart';
 import 'core/providers.dart';
 import 'features/auth/login_screen.dart';
@@ -42,6 +43,8 @@ class _TaxChatAppState extends ConsumerState<TaxChatApp> {
 
         return MaterialApp(
           title: 'AethroWire',
+          navigatorKey: appNavigatorKey,
+          scaffoldMessengerKey: appMessengerKey,
           debugShowCheckedModeBanner: false,
           theme: theme,
           darkTheme: theme,
@@ -74,12 +77,12 @@ class _SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const splashBackground = Color(0xFF0E1118);
-    const splashSurface = Color(0xFF242B3D);
-    const splashPrimary = Color(0xFFAD91FF);
-    const splashText = Color(0xFFF3F5FA);
-    const splashMuted = Color(0xFF9CA6B9);
-    const splashFaint = Color(0xFF687286);
+    const splashBackground = Color(0xFF000000);
+    const splashSurface = Color(0xFF1A1A1A);
+    const splashPrimary = Color(0xFF2F9E74);
+    const splashText = Color(0xFFFFFFFF);
+    const splashMuted = Color(0xFFB5B5B5);
+    const splashFaint = Color(0xFF8A8A8A);
     return Scaffold(
       backgroundColor: splashBackground,
       body: SafeArea(

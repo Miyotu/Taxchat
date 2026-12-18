@@ -8,17 +8,17 @@ class AuthColors {
   static const bgSecondary = Color(0xFF0A0A0A);
   static const bgTertiary = Color(0xFF141414);
   static const bgHover = Color(0xFF1A1A1A);
-  static const primary = Color(0xFF5865F2);
-  static const primaryHover = Color(0xFF4752C4);
-  static const primaryLight = Color(0x1A5865F2);
+  static const primary = Color(0xFF2F9E74);
+  static const primaryHover = Color(0xFF278664);
+  static const primaryLight = Color(0x292F9E74);
   static const textPrimary = Color(0xFFFFFFFF);
   static const textSecondary = Color(0xFFB5B5B5);
-  static const textTertiary = Color(0xFF6E6E6E);
+  static const textTertiary = Color(0xFF8A8A8A);
   static const border = Color(0xFF1F1F1F);
   static const success = Color(0xFF3BA55C);
   static const error = Color(0xFFED4245);
   static const warning = Color(0xFFFAA61A);
-  static const info = Color(0xFF5865F2);
+  static const info = Color(0xFF2F9E74);
 }
 
 class AuthPageShell extends StatelessWidget {

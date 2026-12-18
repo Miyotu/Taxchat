@@ -6,6 +6,7 @@ const { User, UserSettings, UserSession, WebauthnCredential, WebauthnChallenge }
 const { validatePasswordStrength } = require('../utils/password');
 const { verifyTotp, verifyBackupCode } = require('../utils/twoFactor');
 const { createTokenPair, hashToken } = require('../utils/securityTokens');
+const { banMessage, clearExpiredBan, isBanActive } = require('../utils/accountState');
 const {
     createCaptcha,
     verifyCaptcha,
@@ -30,19 +31,22 @@ const {
     bufferToBase64url,
     base64urlToBuffer
 } = require('../utils/webauthn');
+const {
+    resolveSessionMinutes,
+    buildSessionExpiry,
+    createRefreshTokenPair,
+    deriveNextRefreshToken
+} = require('../utils/sessionLifetime');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-key';
 const JWT_ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || '15m';
 const JWT_SOCKET_EXPIRES_IN = process.env.JWT_SOCKET_EXPIRES_IN || '5m';
 const TWO_FACTOR_TOKEN_EXPIRES_IN = process.env.TWO_FACTOR_TOKEN_EXPIRES_IN || '5m';
-const DEFAULT_SESSION_MINUTES = 7 * 24 * 60;
 const MAX_FAILED_LOGIN_ATTEMPTS = parseInt(process.env.MAX_FAILED_LOGIN_ATTEMPTS || '5', 10);
 const LOCKOUT_MINUTES = parseInt(process.env.LOCKOUT_MINUTES || '15', 10);
 const EMAIL_VERIFY_HOURS = parseInt(process.env.EMAIL_VERIFY_HOURS || '24', 10);
 const PASSWORD_RESET_MINUTES = parseInt(process.env.PASSWORD_RESET_MINUTES || '60', 10);
 const DEVICE_APPROVAL_MINUTES = parseInt(process.env.DEVICE_APPROVAL_MINUTES || '15', 10);
-const REFRESH_TOKEN_DAYS = parseInt(process.env.REFRESH_TOKEN_DAYS || '14', 10);
-const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000;
 const CAPTCHA_ALWAYS_ON = process.env.CAPTCHA_ALWAYS_ON === 'true';
 const WEBAUTHN_CHALLENGE_MINUTES = parseInt(process.env.WEBAUTHN_CHALLENGE_MINUTES || '5', 10);
 const EXPOSE_DEBUG_TOKENS = process.env.EXPOSE_DEBUG_TOKENS === 'true';
@@ -199,25 +203,6 @@ const generateTwoFactorToken = (user, meta = {}) => {
         ...meta
     };
     return jwt.sign(payload, JWT_SECRET, { expiresIn: TWO_FACTOR_TOKEN_EXPIRES_IN });
-};
-
-const resolveSessionMinutes = (settings) => {
-    const minutes = parseInt(settings?.session_timeout_minutes, 10);
-    if (Number.isFinite(minutes) && minutes > 0) return minutes;
-    return DEFAULT_SESSION_MINUTES;
-};
-
-const buildSessionExpiry = (sessionMinutes) => {
-    return new Date(Date.now() + sessionMinutes * 60 * 1000);
-};
-
-const createRefreshTokenPair = () => {
-    const refresh = createTokenPair();
-    return {
-        refreshToken: refresh.token,
-        refreshTokenHash: refresh.hash,
-        refreshExpiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
-    };
 };
 
 const requireCaptchaForLogin = async (email, ip) => {
@@ -576,11 +561,18 @@ exports.register = async (req, res) => {
             language: 'tr'
         });
 
+        // Automatic badges (e.g. Beta Kullanıcısı while sign-ups are open for it)
+        try {
+            await require('../utils/badges').grantAutoBadgesToNewUser(user.id);
+        } catch (badgeError) {
+            console.error('Auto badge grant failed:', badgeError.message);
+        }
+
         // Generate token and session
         const sessionId = uuidv4();
         const sessionMinutes = resolveSessionMinutes();
         const token = generateToken(user, { sessionId });
-        const refresh = createRefreshTokenPair();
+        const refresh = createRefreshTokenPair(sessionMinutes);
 
         const deviceName = req.body.deviceName || null;
         const appName = req.body.appName || null;
@@ -693,22 +685,17 @@ exports.login = async (req, res) => {
             });
         }
 
+        if (isBanActive(user)) {
+            return res.status(403).json({ success: false, code: 'ACCOUNT_BANNED', message: banMessage(user) });
+        }
+        await clearExpiredBan(user);
+
         // Check if account is active
         if (!user.is_active) {
             return res.status(401).json({
                 success: false,
                 message: 'Hesabınız devre dışı bırakılmış'
             });
-        }
-
-        if (user.is_banned) {
-            if (!user.banned_until || new Date(user.banned_until) > new Date()) {
-                return res.status(403).json({
-                    success: false,
-                    message: 'Hesabınız banlandı'
-                });
-            }
-            await user.update({ is_banned: false, banned_until: null, ban_reason: null });
         }
 
         if (user.locked_until && new Date(user.locked_until) > new Date()) {
@@ -819,7 +806,7 @@ exports.login = async (req, res) => {
 
         const sessionId = uuidv4();
         const token = generateToken(user, { sessionId });
-        const refresh = createRefreshTokenPair();
+        const refresh = createRefreshTokenPair(sessionMinutes);
         const markTrusted = deviceTrusted || (requireTrustedDevices && trustedCount === 0);
 
         // Update user status and reset lockout counters
@@ -946,9 +933,20 @@ exports.refreshToken = async (req, res) => {
         }
 
         const refreshHash = hashToken(refreshToken);
-        const session = await UserSession.findOne({
+        let session = await UserSession.findOne({
             where: { refresh_token_hash: refreshHash, is_active: true }
         });
+        let next = session && deriveNextRefreshToken(session.session_id, refreshToken);
+
+        if (!session) {
+            // The client may never have received the token that replaced this one.
+            // It stays valid until that replacement is used.
+            session = await UserSession.findOne({
+                where: { previous_refresh_token_hash: refreshHash, is_active: true }
+            });
+            next = session && deriveNextRefreshToken(session.session_id, refreshToken);
+            if (session && next.hash !== session.refresh_token_hash) session = null;
+        }
 
         if (!session) {
             return res.status(401).json({
@@ -984,14 +982,15 @@ exports.refreshToken = async (req, res) => {
         const settings = await UserSettings.findOne({ where: { user_id: user.id } });
         const sessionMinutes = resolveSessionMinutes(settings);
         const newToken = generateToken(user, { sessionId: session.session_id });
-        const refresh = createRefreshTokenPair();
+        const expiresAt = buildSessionExpiry(sessionMinutes);
 
         await session.update({
             token_hash: await bcrypt.hash(newToken, 5),
-            refresh_token_hash: refresh.refreshTokenHash,
-            refresh_expires_at: refresh.refreshExpiresAt,
+            previous_refresh_token_hash: refreshHash,
+            refresh_token_hash: next.hash,
+            refresh_expires_at: expiresAt,
             refresh_rotated_at: new Date(),
-            expires_at: buildSessionExpiry(sessionMinutes),
+            expires_at: expiresAt,
             last_activity: new Date()
         });
 
@@ -999,8 +998,8 @@ exports.refreshToken = async (req, res) => {
             success: true,
             data: {
                 token: newToken,
-                refreshToken: refresh.refreshToken,
-                refreshExpiresAt: refresh.refreshExpiresAt
+                refreshToken: next.token,
+                refreshExpiresAt: expiresAt
             }
         });
     } catch (error) {
@@ -1124,7 +1123,7 @@ exports.verifyTwoFactor = async (req, res) => {
 
         const sessionId = uuidv4();
         const token = generateToken(user, { sessionId });
-        const refresh = createRefreshTokenPair();
+        const refresh = createRefreshTokenPair(sessionMinutes);
         const markTrusted = deviceTrusted || (requireTrustedDevices && trustedCount === 0);
 
         await user.update({
@@ -1230,7 +1229,7 @@ exports.completeDeviceApproval = async (req, res) => {
         const settings = await UserSettings.findOne({ where: { user_id: user.id } });
         const sessionMinutes = resolveSessionMinutes(settings);
         const token = generateToken(user, { sessionId: session.session_id });
-        const refresh = createRefreshTokenPair();
+        const refresh = createRefreshTokenPair(sessionMinutes);
 
         await session.update({
             token_hash: await bcrypt.hash(token, 5),
@@ -1918,7 +1917,7 @@ exports.loginWithWebauthn = async (req, res) => {
 
         const sessionId = uuidv4();
         const token = generateToken(user, { sessionId });
-        const refresh = createRefreshTokenPair();
+        const refresh = createRefreshTokenPair(sessionMinutes);
         const markTrusted = deviceTrusted || (requireTrustedDevices && trustedCount === 0);
 
         await user.update({

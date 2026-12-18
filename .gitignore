@@ -71,3 +71,6 @@ release/
 .cache/
 tmp/
 temp/
+
+# Desktop update files (uploaded to the API server, not committed)
+server/updates/

@@ -11,14 +11,17 @@ const STRUCTURED_SHARE_PREFIX = '[[chat-share]]';
 const PROFILE_ACHIEVEMENTS_ENABLED = false;
 const PANEL_RESIZE_STORE_KEYS = Object.freeze({
     sidebar: 'chatSidebarWidth',
+    server: 'serverSidebarWidth',
     info: 'chatInfoPanelWidth'
 });
 const PANEL_RESIZE_DEFAULTS = Object.freeze({
     sidebar: 320,
+    server: 280,
     info: 320
 });
 const PANEL_RESIZE_LIMITS = Object.freeze({
     sidebar: { min: 250, max: 460 },
+    server: { min: 200, max: 460 },
     info: { min: 280, max: 520 }
 });
 const PANEL_RESIZE_HANDLE_WIDTH = 10;
@@ -261,7 +264,12 @@ function getAppContainerElement() {
 }
 
 function getPanelResizeHandle(panelName) {
-    return document.getElementById(panelName === 'sidebar' ? 'sidebar-resizer' : 'info-panel-resizer');
+    return document.getElementById(panelName === 'info' ? 'info-panel-resizer' : 'sidebar-resizer');
+}
+
+// The left panel keeps one width for chats and another for servers.
+function activeSidebarPanel() {
+    return document.getElementById('chat-sidebar')?.classList.contains('is-server-mode') ? 'server' : 'sidebar';
 }
 
 function isDesktopResizableLayout() {
@@ -273,12 +281,18 @@ function isInfoPanelCurrentlyVisible() {
     return Boolean(infoPanel) && !infoPanel.classList.contains('hidden') && isDesktopResizableLayout();
 }
 
+// Servers show their icon rail (72px) next to the channels unless it is docked.
+function getPanelResizeMinWidth(panelName) {
+    const railVisible = panelName === 'server' && !document.documentElement.classList.contains('server-dock-on');
+    return PANEL_RESIZE_LIMITS[panelName].min + (railVisible ? 72 : 0);
+}
+
 function getPanelResizeMaxWidth(panelName) {
     const container = getAppContainerElement();
     const containerWidth = container?.clientWidth || window.innerWidth || 0;
-    const otherPanelWidth = panelName === 'sidebar'
-        ? (isInfoPanelCurrentlyVisible() ? panelWidths.info : 0)
-        : panelWidths.sidebar;
+    const otherPanelWidth = panelName === 'info'
+        ? panelWidths[activeSidebarPanel()]
+        : (isInfoPanelCurrentlyVisible() ? panelWidths.info : 0);
     const visibleHandleCount = isInfoPanelCurrentlyVisible() ? 2 : 1;
     const availableWidth = containerWidth
         - otherPanelWidth
@@ -293,7 +307,7 @@ function getPanelResizeMaxWidth(panelName) {
 
 function clampPanelWidth(panelName, width) {
     const maxWidth = getPanelResizeMaxWidth(panelName);
-    const minWidth = Math.min(PANEL_RESIZE_LIMITS[panelName].min, maxWidth);
+    const minWidth = Math.min(getPanelResizeMinWidth(panelName), maxWidth);
     const numericWidth = Number.isFinite(Number(width)) ? Number(width) : PANEL_RESIZE_DEFAULTS[panelName];
 
     return Math.round(Math.min(Math.max(numericWidth, minWidth), maxWidth));
@@ -304,20 +318,21 @@ function updatePanelResizeAria(panelName) {
     if (!handle) return;
 
     const maxWidth = getPanelResizeMaxWidth(panelName);
-    const minWidth = Math.min(PANEL_RESIZE_LIMITS[panelName].min, maxWidth);
+    const minWidth = Math.min(getPanelResizeMinWidth(panelName), maxWidth);
     handle.setAttribute('aria-valuemin', String(Math.round(minWidth)));
     handle.setAttribute('aria-valuemax', String(Math.round(maxWidth)));
     handle.setAttribute('aria-valuenow', String(Math.round(panelWidths[panelName])));
 }
 
 function applyPanelWidths() {
-    panelWidths.sidebar = clampPanelWidth('sidebar', panelWidths.sidebar);
+    const sidebarPanel = activeSidebarPanel();
+    panelWidths[sidebarPanel] = clampPanelWidth(sidebarPanel, panelWidths[sidebarPanel]);
     panelWidths.info = clampPanelWidth('info', panelWidths.info);
 
-    document.documentElement.style.setProperty('--sidebar-width', `${panelWidths.sidebar}px`);
+    document.documentElement.style.setProperty('--sidebar-width', `${panelWidths[sidebarPanel]}px`);
     document.documentElement.style.setProperty('--info-panel-width', `${panelWidths.info}px`);
 
-    updatePanelResizeAria('sidebar');
+    updatePanelResizeAria(sidebarPanel);
     updatePanelResizeAria('info');
 }
 
@@ -326,17 +341,10 @@ async function loadStoredPanelWidths() {
     if (!store?.get) return;
 
     try {
-        const [storedSidebarWidth, storedInfoWidth] = await Promise.all([
-            store.get(PANEL_RESIZE_STORE_KEYS.sidebar),
-            store.get(PANEL_RESIZE_STORE_KEYS.info)
-        ]);
-
-        if (Number.isFinite(Number(storedSidebarWidth))) {
-            panelWidths.sidebar = Number(storedSidebarWidth);
-        }
-        if (Number.isFinite(Number(storedInfoWidth))) {
-            panelWidths.info = Number(storedInfoWidth);
-        }
+        await Promise.all(Object.entries(PANEL_RESIZE_STORE_KEYS).map(async ([panelName, key]) => {
+            const width = Number(await store.get(key));
+            if (width > 0) panelWidths[panelName] = width;
+        }));
     } catch (error) {
         console.warn('Panel widths could not be restored:', error);
     }
@@ -377,9 +385,9 @@ function resetPanelWidth(panelName) {
 }
 
 function adjustPanelWidthFromKeyboard(panelName, movementDirection) {
-    const widthDelta = panelName === 'sidebar'
-        ? movementDirection * PANEL_RESIZE_KEYBOARD_STEP
-        : movementDirection * -PANEL_RESIZE_KEYBOARD_STEP;
+    const widthDelta = panelName === 'info'
+        ? movementDirection * -PANEL_RESIZE_KEYBOARD_STEP
+        : movementDirection * PANEL_RESIZE_KEYBOARD_STEP;
 
     panelWidths[panelName] = clampPanelWidth(panelName, panelWidths[panelName] + widthDelta);
     applyPanelWidths();
@@ -394,7 +402,7 @@ function handlePanelResizeKeydown(event, panelName) {
     event.preventDefault();
 
     if (event.key === 'Home') {
-        panelWidths[panelName] = clampPanelWidth(panelName, PANEL_RESIZE_LIMITS[panelName].min);
+        panelWidths[panelName] = clampPanelWidth(panelName, getPanelResizeMinWidth(panelName));
     } else if (event.key === 'End') {
         panelWidths[panelName] = clampPanelWidth(panelName, getPanelResizeMaxWidth(panelName));
     } else {
@@ -430,9 +438,9 @@ function handlePanelResizeMove(event) {
     if (!activePanelResize) return;
 
     const deltaX = event.clientX - activePanelResize.startX;
-    const nextWidth = activePanelResize.panelName === 'sidebar'
-        ? activePanelResize.startWidth + deltaX
-        : activePanelResize.startWidth - deltaX;
+    const nextWidth = activePanelResize.panelName === 'info'
+        ? activePanelResize.startWidth - deltaX
+        : activePanelResize.startWidth + deltaX;
 
     panelWidths[activePanelResize.panelName] = clampPanelWidth(activePanelResize.panelName, nextWidth);
     applyPanelWidths();
@@ -457,9 +465,10 @@ function setupPanelResizeEventListeners() {
         const handle = getPanelResizeHandle(panelName);
         if (!handle) return;
 
-        handle.addEventListener('pointerdown', (event) => startPanelResize(event, panelName));
-        handle.addEventListener('dblclick', () => resetPanelWidth(panelName));
-        handle.addEventListener('keydown', (event) => handlePanelResizeKeydown(event, panelName));
+        const target = () => (panelName === 'info' ? 'info' : activeSidebarPanel());
+        handle.addEventListener('pointerdown', (event) => startPanelResize(event, target()));
+        handle.addEventListener('dblclick', () => resetPanelWidth(target()));
+        handle.addEventListener('keydown', (event) => handlePanelResizeKeydown(event, target()));
     });
 
     document.addEventListener('pointermove', handlePanelResizeMove);
@@ -870,7 +879,27 @@ function updateUserProfile() {
         userName.classList.add('user-profile-trigger');
         userName.dataset.userId = String(currentUser?.id || '');
     }
-    if (userStatus) userStatus.textContent = 'Çevrimiçi';
+    applyOwnStatusUi(currentUser.status || 'online');
+    window.electronAPI?.store?.get('preferredStatus').then((saved) => {
+        if (!['online', 'away', 'busy', 'offline'].includes(saved)) return;
+        currentUser.status = saved;
+        applyOwnStatusUi(saved);
+        window.refreshServerMembers?.();
+    }).catch(() => {});
+}
+
+const OWN_STATUS_LABELS = {
+    online: 'Çevrimiçi',
+    away: 'Uzakta',
+    busy: 'Rahatsız Etmeyin',
+    offline: 'Görünmez'
+};
+
+function applyOwnStatusUi(status) {
+    const indicator = document.getElementById('user-status-indicator');
+    const text = document.getElementById('user-status-text');
+    if (indicator) indicator.className = `status-indicator ${status}`;
+    if (text) text.textContent = OWN_STATUS_LABELS[status] || 'Çevrimiçi';
 }
 
 // Helper to get full avatar URL
@@ -1132,8 +1161,87 @@ function resolveProfileLinks(profile) {
         }));
 }
 
+// Profile badges (Beta Kullanıcısı, admin-given ones). builtin:* icons ship
+// with the app so they work without an upload.
+const BUILTIN_BADGE_ICONS = {
+    beta: '<img src="../../assets/images/badge-beta.png" alt="">'
+};
+const DEFAULT_BADGE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" fill="var(--badge-color,#5865f2)"/><path d="m8.5 12 2.5 2.5 4.5-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function profileBadgeList(profile) {
+    return Array.isArray(profile?.badges) ? profile.badges.filter((badge) => badge && badge.name) : [];
+}
+
+// The account's own badge image (e.g. the owner badge) comes before the rest.
+function fullProfileBadgeList(profile) {
+    const own = profile?.badgeIconUrl
+        ? [{ name: profile.badgeLabel || 'Rozet', iconUrl: profile.badgeIconUrl, color: profile.badgeColor }]
+        : [];
+    return [...own, ...profileBadgeList(profile)];
+}
+
+function badgeIconMarkup(badge) {
+    const icon = String(badge?.iconUrl || '');
+    if (icon.startsWith('builtin:')) return BUILTIN_BADGE_ICONS[icon.slice(8)] || DEFAULT_BADGE_ICON;
+    if (icon) return `<img src="${normalizeMediaUrl(icon)}" alt="">`;
+    return DEFAULT_BADGE_ICON;
+}
+
+function badgeStyle(badge) {
+    return /^#[0-9a-f]{6}$/i.test(badge?.color || '') ? ` style="--badge-color:${badge.color}"` : '';
+}
+
+// rarity: { rarityLabel, rarityColor } of a profile badge, shown under its name.
+function badgeTipAttrs(name, description = '', rarity = null) {
+    const label = [name, rarity?.rarityLabel, description].filter(Boolean).join(' — ');
+    const tag = rarity?.rarityLabel ? ` data-badge-tip-rarity="${escapeHtml(rarity.rarityLabel)}" data-badge-tip-color="${escapeHtml(rarity.rarityColor || '')}"` : '';
+    return `${tag} data-badge-tip="${escapeHtml(name)}" data-badge-tip-text="${escapeHtml(description)}" aria-label="${escapeHtml(label)}"`;
+}
+
+// One tooltip on <body>, so profile cards with overflow:hidden can't clip it.
+(() => {
+    let tip = null;
+    let target = null;
+    const hide = () => {
+        target = null;
+        tip?.classList.remove('is-visible');
+    };
+    const show = (element) => {
+        target = element;
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.className = 'badge-tooltip';
+            tip.setAttribute('role', 'tooltip');
+            tip.append(document.createElement('strong'), document.createElement('em'), document.createElement('span'));
+            document.body.appendChild(tip);
+        }
+        tip.firstChild.textContent = element.dataset.badgeTip;
+        tip.children[1].textContent = element.dataset.badgeTipRarity || '';
+        tip.children[1].style.color = element.dataset.badgeTipColor || '';
+        tip.lastChild.textContent = element.dataset.badgeTipText || '';
+        const rect = element.getBoundingClientRect();
+        const left = rect.left + rect.width / 2 - tip.offsetWidth / 2;
+        const above = rect.top - tip.offsetHeight - 8;
+        tip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - tip.offsetWidth - 8))}px`;
+        tip.style.top = `${above >= 8 ? above : rect.bottom + 8}px`;
+        tip.classList.add('is-visible');
+    };
+    document.addEventListener('pointerover', (event) => {
+        const element = event.target.closest?.('[data-badge-tip]');
+        if (!element) hide();
+        else if (element !== target) show(element);
+    });
+    document.documentElement.addEventListener('pointerleave', hide);
+    document.addEventListener('scroll', hide, true);
+    document.addEventListener('keydown', hide);
+    document.addEventListener('click', hide);
+})();
+
 function buildProfileBadgeMarkup(profile) {
-    const items = [];
+    const items = profileBadgeList(profile).map((badge) => `
+        <span class="profile-view-badge profile-badge-item"${badgeStyle(badge)}${badgeTipAttrs(badge.name, badge.description, badge)}>
+            <span class="profile-badge-icon">${badgeIconMarkup(badge)}</span>${escapeHtml(badge.name)}
+        </span>`);
     if (profile?.isVerified) {
         items.push('<span class="profile-view-badge">Dogrulandi</span>');
     }
@@ -1226,62 +1334,494 @@ function applyProfileBannerVisual(profile, bannerElement, fallbackElement) {
     }
 }
 
-function renderProfileModal(user) {
+// ---- Full profile modal (Discord-like "member profile") --------------------
+let developerModeEnabled = false;
+let profileModalTab = 'overview';
+
+async function refreshDeveloperMode() {
+    try {
+        developerModeEnabled = !!(await window.electronAPI.store.get('developerMode'));
+    } catch (_error) {
+        developerModeEnabled = false;
+    }
+    return developerModeEnabled;
+}
+
+const PF_ICONS = {
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>',
+    addFriend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
+    friend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>',
+    call: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 14 3-3 3 3 4-5"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>',
+    external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>',
+    block: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>',
+    flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V4h11l-1 4h6v9h-9l1-4H4"/></svg>',
+    removeFriend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/></svg>',
+    id: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9M11 9v6h1.5a3 3 0 0 0 0-6z"/></svg>'
+};
+
+function profileDisplayName(user) {
+    return user?.displayName || user?.display_name || user?.username || 'Kullanıcı';
+}
+
+function profileNotesKey() {
+    return `profileNotes:${window.currentUser?.id || currentUser?.id || 'me'}`;
+}
+
+async function loadProfileNote(userId) {
+    try {
+        const notes = (await window.electronAPI.store.get(profileNotesKey())) || {};
+        return String(notes[userId] || '');
+    } catch (_error) {
+        return '';
+    }
+}
+
+let profileNoteTimer = null;
+function saveProfileNote(userId, text) {
+    clearTimeout(profileNoteTimer);
+    profileNoteTimer = setTimeout(async () => {
+        try {
+            const notes = (await window.electronAPI.store.get(profileNotesKey())) || {};
+            if (text.trim()) notes[userId] = text.slice(0, 500);
+            else delete notes[userId];
+            await window.electronAPI.store.set(profileNotesKey(), notes);
+        } catch (error) {
+            console.warn('Profile note could not be saved:', error);
+        }
+    }, 400);
+}
+
+function pfMiniAvatar(user, size = 'sm') {
+    const name = profileDisplayName(user);
+    const url = user?.avatarUrl ? getAvatarUrl(user.avatarUrl) : '';
+    return url && url !== DEFAULT_AVATAR
+        ? `<img class="pf-mini-avatar is-${size}" src="${url}" alt="${escapeHtml(name)}" onerror="this.src='${DEFAULT_AVATAR}'">`
+        : `<span class="pf-mini-avatar is-${size} is-letter">${escapeHtml(name.charAt(0).toUpperCase())}</span>`;
+}
+
+function pfLinkHost(url) {
+    try {
+        return new URL(url).hostname.replace(/^www\./, '');
+    } catch (_error) {
+        return '';
+    }
+}
+
+function pfOverviewHtml(user, note) {
+    const joinDate = user?.joinDate
+        ? new Date(user.joinDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })
+        : 'Bilinmiyor';
+    const stats = user?.stats || {};
+    const links = resolveProfileLinks(user);
+    const mutualFriends = user?.mutualFriends || { count: 0, users: [] };
+    const shownFriends = (mutualFriends.users || []).slice(0, 5);
+    const extraFriends = Math.max(0, (mutualFriends.count || 0) - shownFriends.length);
+
+    const linksCard = `
+        <section class="pf-box">
+            <h4 class="pf-box-title">Bağlantılar</h4>
+            ${links.length ? `<div class="pf-links">${links.map((link) => `
+                <button type="button" class="pf-link-row" data-profile-link="${escapeHtml(link.url)}">
+                    <span class="pf-link-icon">${getProfileLinkIconMarkup(link)}</span>
+                    <span class="pf-link-text"><strong>${escapeHtml(link.label || pfLinkHost(link.url) || 'Bağlantı')}</strong><small>${escapeHtml(pfLinkHost(link.url))}</small></span>
+                    <span class="pf-link-go">${PF_ICONS.external}</span>
+                </button>`).join('')}</div>`
+                : '<p class="pf-muted">Henüz bağlantı eklenmemiş.</p>'}
+        </section>`;
+
+    const activityCard = `
+        <section class="pf-box">
+            <h4 class="pf-box-title">${PF_ICONS.activity}Aktivite</h4>
+            <div class="pf-stats">
+                <div><strong>${formatProfileNumber(stats.messagesSent || 0)}</strong><span>mesaj</span></div>
+                <div><strong>${formatProfileNumber(stats.groupsCreated || 0)}</strong><span>grup kurdu</span></div>
+                <div><strong>${escapeHtml(formatProfileMinutes(stats.voiceMinutes || 0))}</strong><span>sesli sohbet</span></div>
+                <div><strong>${escapeHtml(formatProfileMinutes(stats.appMinutes || 0))}</strong><span>uygulamada</span></div>
+            </div>
+        </section>`;
+
+    const mutualCard = !user?.isSelf && mutualFriends.count ? `
+        <section class="pf-box pf-span">
+            <h4 class="pf-box-title">${PF_ICONS.users}Ortak bağlantılar</h4>
+            <div class="pf-mutual-row">
+                <div class="pf-avatar-stack">
+                    ${shownFriends.map((friend) => `<button type="button" class="pf-stack-item" data-pf-action="open-user" data-user-id="${friend.id}" title="${escapeHtml(profileDisplayName(friend))}">${pfMiniAvatar(friend)}</button>`).join('')}
+                    ${extraFriends ? `<span class="pf-stack-more">+${extraFriends}</span>` : ''}
+                </div>
+                <button type="button" class="pf-see-all" data-pf-action="tab" data-tab="friends">Tümünü gör ${PF_ICONS.chevron}</button>
+            </div>
+        </section>` : '';
+
+    const noteCard = !user?.isSelf ? `
+        <section class="pf-note pf-span">
+            <label class="pf-note-label" for="pf-note-input">${PF_ICONS.lock}Kişisel not · Yalnızca sen görebilirsin</label>
+            <textarea id="pf-note-input" class="pf-note-input" maxlength="500" rows="2" placeholder="${escapeHtml(profileDisplayName(user))} hakkında bir not ekle…">${escapeHtml(note || '')}</textarea>
+        </section>` : '';
+
+    return `
+        <div class="pf-grid">
+            <div class="pf-col">
+                <section class="pf-box">
+                    <h4 class="pf-box-title">${PF_ICONS.user}Hakkımda</h4>
+                    <p class="pf-bio">${escapeHtml(user?.bio || 'Henüz bir şey yazmamış.')}</p>
+                    <div class="pf-divider"></div>
+                    <span class="pf-kicker">Üyelik tarihi</span>
+                    <p class="pf-date">${PF_ICONS.calendar}${escapeHtml(joinDate)}</p>
+                </section>
+                ${linksCard}
+            </div>
+            <div class="pf-col">
+                ${activityCard}
+            </div>
+            ${mutualCard}
+            ${noteCard}
+        </div>`;
+}
+
+function pfFriendsHtml(user) {
+    const list = user?.mutualFriends?.users || [];
+    if (!list.length) return '<p class="pf-empty">Ortak arkadaşınız yok.</p>';
+    return `<div class="pf-list">${list.map((friend) => `
+        <button type="button" class="pf-list-row" data-pf-action="open-user" data-user-id="${friend.id}">
+            <span class="pf-list-avatar">${pfMiniAvatar(friend, 'md')}<span class="pf-list-status is-${escapeHtml(friend.status || 'offline')}"></span></span>
+            <span class="pf-list-text"><strong>${escapeHtml(profileDisplayName(friend))}</strong><small>@${escapeHtml(friend.username || '')}</small></span>
+        </button>`).join('')}</div>`;
+}
+
+function pfServersHtml(user) {
+    const list = user?.mutualServers?.servers || [];
+    if (!list.length) return '<p class="pf-empty">Ortak sunucunuz yok.</p>';
+    return `<div class="pf-list">${list.map((server) => {
+        const icon = server.iconUrl ? normalizeMediaUrl(server.iconUrl) : '';
+        const initials = String(server.name || '?').split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
+        return `
+        <button type="button" class="pf-list-row" data-pf-action="open-server" data-server-id="${server.id}">
+            <span class="pf-server-icon">${icon ? `<img src="${icon}" alt="">` : escapeHtml(initials)}</span>
+            <span class="pf-list-text"><strong>${escapeHtml(server.name || 'Sunucu')}</strong><small>Sunucuya git</small></span>
+            <span class="pf-link-go">${PF_ICONS.chevron}</span>
+        </button>`;
+    }).join('')}</div>`;
+}
+
+function pfBadgesHtml(user) {
+    const list = fullProfileBadgeList(user);
+    if (!list.length) return '<p class="pf-empty">Henüz rozet yok.</p>';
+    return `<div class="pf-badge-grid">${list.map((badge) => `
+        <div class="pf-badge-card"${badge.rarityColor ? ` style="--badge-color:${escapeHtml(badge.color || badge.rarityColor)};--rarity:${escapeHtml(badge.rarityColor)}"` : badgeStyle(badge)}${badgeTipAttrs(badge.name, badge.description, badge)}>
+            <span class="pf-badge-art">${badgeIconMarkup(badge)}</span>
+            <strong>${escapeHtml(badge.name)}</strong>
+            ${badge.rarityLabel ? `<em>${escapeHtml(badge.rarityLabel)}</em>` : ''}
+            ${badge.description ? `<span>${escapeHtml(badge.description)}</span>` : ''}
+            ${badge.grantedAt ? `<small>${escapeHtml(new Date(badge.grantedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }))}</small>` : ''}
+        </div>`).join('')}</div>`;
+}
+
+function renderProfileModal(user, { note = '' } = {}) {
     user = normalizeUserMediaFields(user || {});
     currentProfileData = user;
     currentProfileUserId = user?.id || null;
-
-    const avatar = document.getElementById('profile-view-avatar');
-    const name = document.getElementById('profile-view-name');
-    const username = document.getElementById('profile-view-username');
-    const bio = document.getElementById('profile-view-bio');
-    const customStatus = document.getElementById('profile-view-custom-status');
-    const status = document.getElementById('profile-view-status');
-    const badges = document.getElementById('profile-view-badges');
-    const meta = document.getElementById('profile-view-meta');
-    const links = document.getElementById('profile-view-links');
-    const achievements = document.getElementById('profile-view-achievements');
-    const achievementCount = document.getElementById('profile-view-achievement-count');
-    const banner = document.getElementById('profile-view-banner');
-    const bannerFallback = document.getElementById('profile-view-banner-fallback');
     const card = document.getElementById('profile-view-card');
-    const blockText = document.getElementById('profile-block-text');
-    const messageButton = document.getElementById('profile-message-btn');
-    const blockButton = document.getElementById('profile-block-btn');
-    const reportButton = document.getElementById('profile-report-btn');
+    if (!card) return;
 
-    if (avatar) avatar.src = getAvatarUrl(user?.avatarUrl || user?.avatar_url || '');
-    if (name) name.textContent = user?.displayName || user?.display_name || user?.username || 'Kullanici';
-    if (username) username.textContent = `@${user?.username || ''}`;
-    if (bio) bio.textContent = user?.bio || 'Biyografi eklenmemis.';
-    if (customStatus) {
-        customStatus.textContent = user?.customStatus || user?.custom_status || '';
-        customStatus.classList.toggle('hidden', !customStatus.textContent);
-    }
-    if (status) status.className = `status-indicator ${user?.status || 'offline'}`;
-    if (badges) badges.innerHTML = buildProfileBadgeMarkup(user);
-    if (meta) meta.innerHTML = buildProfileMetaMarkup(user);
-    if (links) links.innerHTML = buildProfileLinksMarkup(user);
-    if (achievements) achievements.innerHTML = buildProfileAchievementsMarkup(user);
-    if (achievementCount) {
-        achievementCount.textContent = `${(user?.achievements?.featured || []).length} secili / ${(user?.achievements?.earnedCount || 0)} kazanildi`;
-    }
-    if (card) card.dataset.profileDesign = getProfileDesignValue(user);
-    applyProfileBannerVisual(user, banner, bannerFallback);
+    const name = profileDisplayName(user);
+    const avatar = getAvatarUrl(user?.avatarUrl || user?.avatar_url || '');
+    const status = MINI_PROFILE_STATUS[user?.status] ? user.status : 'offline';
+    const customStatus = user?.customStatus || user?.custom_status || '';
+    const isBot = !!user?.isBot;
+    const verified = !isBot && !!(user?.isVerified || user?.is_verified);
+    const bannerUrl = user?.profileBannerUrl || user?.profile_banner_url || '';
+    const badges = fullProfileBadgeList(user);
+    const friendCount = user?.mutualFriends?.count || 0;
+    const serverCount = user?.mutualServers?.count || 0;
+    if (user?.isSelf && ['friends', 'servers'].includes(profileModalTab)) profileModalTab = 'overview';
 
-    if (blockText) blockText.textContent = user?.isBlocked ? 'Engeli Kaldir' : 'Engelle';
-    if (messageButton) {
-        messageButton.disabled = !!user?.isSelf;
-        messageButton.innerHTML = `
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-            </svg>
-            ${user?.isSelf ? 'Bu sensin' : 'Mesaj Gonder'}
-        `;
+    const tabs = [
+        ['overview', 'Genel bakış'],
+        ...(user?.isSelf ? [] : [['friends', `Ortak arkadaşlar ${friendCount}`], ['servers', `Ortak sunucular ${serverCount}`]]),
+        ['badges', `Rozetler ${badges.length}`]
+    ];
+    const panel = profileModalTab === 'friends' ? pfFriendsHtml(user)
+        : profileModalTab === 'servers' ? pfServersHtml(user)
+            : profileModalTab === 'badges' ? pfBadgesHtml(user)
+                : pfOverviewHtml(user, note);
+
+    let actions;
+    if (user?.isSelf) {
+        actions = `<button type="button" class="pf-btn pf-btn-primary" data-pf-action="edit-profile">${PF_ICONS.edit}Profili düzenle</button>
+            <div class="pf-icon-actions">
+                <button type="button" class="pf-icon-btn" data-pf-action="more" title="Diğer">${PF_ICONS.more}</button>
+            </div>`;
+    } else if (isBot) {
+        actions = '';
+    } else {
+        actions = `<button type="button" class="pf-btn pf-btn-primary" data-pf-action="message">${PF_ICONS.message}Mesaj gönder</button>
+            <div class="pf-icon-actions">
+                ${user?.isFriend
+                    ? `<span class="pf-icon-btn is-static" title="Arkadaşsınız">${PF_ICONS.friend}</span>`
+                    : `<button type="button" class="pf-icon-btn" data-pf-action="add-friend" title="Arkadaş ekle">${PF_ICONS.addFriend}</button>`}
+                <button type="button" class="pf-icon-btn" data-pf-action="call" title="Sesli ara">${PF_ICONS.call}</button>
+                <button type="button" class="pf-icon-btn" data-pf-action="more" title="Diğer">${PF_ICONS.more}</button>
+            </div>`;
     }
-    blockButton?.classList.toggle('hidden', !!user?.isSelf);
-    reportButton?.classList.toggle('hidden', !!user?.isSelf);
+
+    const smallBadges = [
+        ...(verified ? [`<span class="pf-small-badge is-verified"${badgeTipAttrs('Doğrulanmış hesap')}>` + PF_ICONS.shield + '</span>'] : []),
+        ...badges.slice(0, 9).map((badge) => `<span class="pf-small-badge"${badgeStyle(badge)}${badgeTipAttrs(badge.name, badge.description, badge)}>${badgeIconMarkup(badge)}</span>`)
+    ];
+
+    card.dataset.profileDesign = getProfileDesignValue(user);
+    card.innerHTML = `
+        <header class="pf-banner${bannerUrl ? ' has-image' : ''}"${bannerUrl ? ` style="background-image:url('${normalizeMediaUrl(bannerUrl)}')"` : ''}>
+            <span class="pf-brand">AETHROWIRE</span>
+            <button type="button" class="pf-close" data-pf-action="close" aria-label="Kapat">${PF_ICONS.close}</button>
+            <span class="pf-banner-tag">MEMBER PROFILE</span>
+        </header>
+        <div class="pf-head">
+            <div class="pf-avatar-col">
+                <div class="pf-avatar"><img src="${avatar}" alt="${escapeHtml(name)}" onerror="this.src='${DEFAULT_AVATAR}'"><span class="pf-presence is-${status}" role="img" aria-label="${escapeHtml(MINI_PROFILE_STATUS[status])}" title="${escapeHtml(MINI_PROFILE_STATUS[status])}"></span></div>
+            </div>
+            <div class="pf-identity">
+                <h2>${escapeHtml(name)}${isBot ? BOT_BADGE_HTML : ''}${verified ? `<span class="pf-verified" title="Doğrulanmış">${PF_ICONS.shield}</span>` : ''}</h2>
+                <p class="pf-username">@${escapeHtml(user?.username || '')}</p>
+                ${smallBadges.length ? `<div class="pf-small-badges">${smallBadges.join('')}</div>` : ''}
+                ${customStatus ? `<p class="pf-custom-status">${PF_ICONS.laptop}${escapeHtml(customStatus)}</p>` : ''}
+            </div>
+            <div class="pf-actions">${actions}</div>
+        </div>
+        <nav class="pf-tabs" role="tablist">
+            ${tabs.map(([key, label]) => `<button type="button" class="pf-tab${profileModalTab === key ? ' is-active' : ''}" data-pf-action="tab" data-tab="${key}" role="tab" aria-selected="${profileModalTab === key}">${escapeHtml(label)}</button>`).join('')}
+        </nav>
+        <div class="pf-panel">${panel}</div>
+        <footer class="pf-footer">
+            <span class="pf-identity-tag">${PF_ICONS.shield}AethroWire Identity</span>
+            ${developerModeEnabled ? `<button type="button" class="pf-id" data-pf-action="copy-id" title="Kullanıcı ID'sini kopyala">ID: ${escapeHtml(String(user?.id || ''))}${PF_ICONS.copy}</button>` : ''}
+        </footer>`;
 }
+
+async function copyUserId(userId) {
+    try {
+        await navigator.clipboard.writeText(String(userId));
+        showToast('Kullanıcı ID kopyalandı', 'success');
+    } catch (_error) {
+        showToast('Kopyalanamadı', 'error');
+    }
+}
+
+async function callUserFromProfile(userId) {
+    closeModal('profile-modal');
+    hideMiniProfile();
+    await startChatWithUser(userId);
+    if (currentConversation?.type === 'private') await startCall('voice');
+}
+
+async function handleProfileCardClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    const link = target?.closest('[data-profile-link]');
+    if (link) {
+        event.preventDefault();
+        openExternalLinkModal(link.dataset.profileLink);
+        return;
+    }
+    const button = target?.closest('[data-pf-action]');
+    if (!button || !currentProfileData) return;
+    const profile = currentProfileData;
+    switch (button.dataset.pfAction) {
+        case 'close':
+            closeModal('profile-modal');
+            break;
+        case 'tab':
+            profileModalTab = button.dataset.tab || 'overview';
+            renderProfileModal(profile, { note: await loadProfileNote(profile.id) });
+            break;
+        case 'message':
+            closeModal('profile-modal');
+            await startChatWithUser(profile.id);
+            break;
+        case 'edit-profile':
+            closeModal('profile-modal');
+            openSettingsModal();
+            break;
+        case 'add-friend':
+            button.disabled = true;
+            await sendFriendRequest(profile.id);
+            break;
+        case 'call':
+            await callUserFromProfile(profile.id);
+            break;
+        case 'more':
+            await openProfileActionMenu(button, profile, { context: 'full' });
+            break;
+        case 'copy-id':
+            await copyUserId(profile.id);
+            break;
+        case 'open-user':
+            await viewUserProfile(Number(button.dataset.userId));
+            break;
+        case 'open-server': {
+            closeModal('profile-modal');
+            const serverId = Number(button.dataset.serverId);
+            if (typeof switchTab === 'function') switchTab('servers');
+            await window.loadCommunityServers?.();
+            if (typeof window.openCommunityServer === 'function') await window.openCommunityServer(serverId);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+// ---- Profile "…" menu (mini profile and full profile) ----------------------
+function closeProfileActionMenu() {
+    document.getElementById('profile-action-menu')?.remove();
+}
+
+async function openProfileActionMenu(anchor, profile, { context = 'mini' } = {}) {
+    const existing = document.getElementById('profile-action-menu');
+    if (existing && existing.dataset.userId === String(profile.id) && existing.dataset.context === context) {
+        closeProfileActionMenu();
+        return;
+    }
+    closeProfileActionMenu();
+    await refreshDeveloperMode();
+
+    const items = [];
+    const item = (action, icon, label, extra = '') => `<button type="button" class="pf-menu-item${extra}" data-pf-menu="${action}">${icon}<span>${label}</span></button>`;
+    if (context === 'mini') items.push(item('view', PF_ICONS.user, 'Profili görüntüle'));
+    if (profile.isSelf) {
+        items.push(item('edit-profile', PF_ICONS.edit, 'Profili düzenle'));
+    } else if (!profile.isBot) {
+        items.push(item('message', PF_ICONS.message, 'Mesaj gönder'));
+        items.push(item('call', PF_ICONS.call, 'Sesli ara'));
+        items.push('<div class="pf-menu-sep"></div>');
+        items.push(profile.isFriend
+            ? item('remove-friend', PF_ICONS.removeFriend, 'Arkadaşlıktan çıkar', ' is-danger')
+            : item('add-friend', PF_ICONS.addFriend, 'Arkadaş ekle'));
+        items.push(item('block', PF_ICONS.block, profile.isBlocked ? 'Engeli kaldır' : 'Engelle', ' is-danger'));
+        items.push(item('report', PF_ICONS.flag, 'Bildir', ' is-danger'));
+    }
+    if (developerModeEnabled) {
+        items.push('<div class="pf-menu-sep"></div>');
+        items.push(item('copy-id', PF_ICONS.id, "Kullanıcı ID'sini kopyala"));
+    }
+
+    const menu = document.createElement('div');
+    menu.id = 'profile-action-menu';
+    menu.className = 'pf-menu';
+    menu.dataset.userId = String(profile.id);
+    menu.dataset.context = context;
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = items.join('');
+    document.body.appendChild(menu);
+
+    const rect = anchor.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    let left = rect.right - width;
+    let top = rect.bottom + 6;
+    if (left < 8) left = 8;
+    if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    menu.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-pf-menu]');
+        if (!button) return;
+        event.stopPropagation();
+        closeProfileActionMenu();
+        await runProfileMenuAction(button.dataset.pfMenu, profile);
+    });
+}
+
+async function runProfileMenuAction(action, profile) {
+    currentProfileData = profile;
+    currentProfileUserId = profile.id;
+    const name = profileDisplayName(profile);
+    switch (action) {
+        case 'view':
+            hideMiniProfile();
+            await viewUserProfile(profile.id);
+            break;
+        case 'edit-profile':
+            hideMiniProfile();
+            closeModal('profile-modal');
+            openSettingsModal();
+            break;
+        case 'message':
+            hideMiniProfile();
+            closeModal('profile-modal');
+            await startChatWithUser(profile.id);
+            break;
+        case 'call':
+            await callUserFromProfile(profile.id);
+            break;
+        case 'add-friend':
+            await sendFriendRequest(profile.id);
+            break;
+        case 'remove-friend': {
+            const ok = await appConfirm({ title: 'Arkadaşlıktan çıkar', message: `${name} arkadaş listenden çıkarılsın mı?`, confirmLabel: 'Çıkar' });
+            if (!ok) return;
+            await removeFriend(profile.id);
+            updateCachedProfile(profile.id, { isFriend: false });
+            break;
+        }
+        case 'block': {
+            if (!profile.isBlocked) {
+                const ok = await appConfirm({ title: 'Engelle', message: `${name} engellensin mi? Sana mesaj gönderemez ve seni arayamaz.`, confirmLabel: 'Engelle' });
+                if (!ok) return;
+            }
+            await toggleBlockUser();
+            break;
+        }
+        case 'report':
+            hideMiniProfile();
+            openModal('report-user-modal');
+            break;
+        case 'copy-id':
+            await copyUserId(profile.id);
+            break;
+        default:
+            break;
+    }
+}
+
+function updateCachedProfile(userId, changes) {
+    const id = Number(userId);
+    const cached = profileDataCache.get(id);
+    const next = { ...(cached || currentProfileData || {}), ...changes };
+    if (cached) profileDataCache.set(id, next);
+    if (Number(currentProfileData?.id) === id) currentProfileData = next;
+    const modalOpen = !document.getElementById('profile-modal')?.classList.contains('hidden');
+    if (modalOpen && Number(currentProfileUserId) === id) {
+        loadProfileNote(id).then((note) => renderProfileModal(next, { note }));
+    }
+    if (miniProfileActiveUserId === id) renderMiniProfile(next);
+}
+
+document.addEventListener('click', (event) => {
+    if (event.target.closest?.('#profile-action-menu, [data-pf-action="more"], [data-mini-profile-more]')) return;
+    closeProfileActionMenu();
+});
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeProfileActionMenu();
+});
+window.addEventListener('resize', closeProfileActionMenu);
+window.addEventListener('message', (event) => {
+    if (event.data?.type === 'aethrowire:developer-mode') developerModeEnabled = !!event.data.enabled;
+});
+
 
 const MINI_PROFILE_STATUS = {
     online: 'Çevrimiçi',
@@ -1291,11 +1831,38 @@ const MINI_PROFILE_STATUS = {
     offline: 'Çevrimdışı'
 };
 
+// The same person in the server that is open right now, or null.
+function openServerMember(userId) {
+    return typeof findServerMember === 'function' && serverTabActive ? findServerMember(userId) : null;
+}
+
+const BOT_BADGE_HTML = '<img class="bot-badge" src="../../assets/images/badge-verified-bot.png" alt="Onaylanmış bot" title="Onaylanmış bot">';
+
+function miniProfileRolesHtml(userId) {
+    const member = openServerMember(userId);
+    const roles = member ? memberRoles(member) : [];
+    return roles.length ? `
+        <section class="mp-section">
+            <h5>${roles.length > 1 ? 'Roller' : 'Rol'}</h5>
+            <div class="mp-roles">${roles.map((role) => `<span class="mp-role"><i style="background:${escapeHtml(role.color || '#99aab5')}"></i><span>${escapeHtml(role.name)}</span></span>`).join('')}</div>
+        </section>` : '';
+}
+
+// Roles changed while the card is open.
+function refreshMiniProfileRoles(userId) {
+    const profile = profileDataCache.get(Number(userId));
+    if (profile && Number(miniProfileActiveUserId) === Number(userId)) renderMiniProfile(profile);
+}
+
 function renderMiniProfile(user) {
     const container = document.getElementById('mini-profile-card');
     if (!container) return;
 
     user = normalizeUserMediaFields(user || {});
+    const isBot = !!user.isBot;
+    // A server can give the bot its own name and picture.
+    const botMember = isBot ? openServerMember(user.id) : null;
+    if (botMember) user = { ...user, displayName: botMember.user.displayName, avatarUrl: botMember.user.avatarUrl, avatar_url: botMember.user.avatarUrl };
     const displayName = user?.displayName || user?.display_name || user?.username || 'Kullanıcı';
     const avatar = getAvatarUrl(user?.avatarUrl || user?.avatar_url || '');
     const status = MINI_PROFILE_STATUS[user?.status] ? user.status : 'offline';
@@ -1304,31 +1871,26 @@ function renderMiniProfile(user) {
         ? new Date(user.joinDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })
         : '';
     const bannerUrl = user?.profileBannerUrl || user?.profile_banner_url || '';
-    const verified = !!(user?.isVerified || user?.is_verified);
+    const verified = !isBot && !!(user?.isVerified || user?.is_verified);
 
-    // Small round badge icons: verified, custom badge, featured achievements.
+    // Badge icons: verified, the account's own badge image, profile badges.
     const icons = [];
     if (verified) {
-        icons.push('<span class="mp-badge-icon is-verified" title="Doğrulanmış hesap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 7"/></svg></span>');
+        icons.push(`<span class="mp-badge-icon is-verified"${badgeTipAttrs('Doğrulanmış hesap')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 7"/></svg></span>`);
     }
     if (user?.badgeIconUrl) {
-        icons.push(`<span class="mp-badge-icon" title="${escapeHtml(user.badgeLabel || 'Rozet')}"><img src="${normalizeMediaUrl(user.badgeIconUrl)}" alt=""></span>`);
+        icons.push(`<span class="mp-badge-icon"${badgeTipAttrs(user.badgeLabel || 'Rozet')}><img src="${normalizeMediaUrl(user.badgeIconUrl)}" alt=""></span>`);
     }
-    (user?.achievements?.featured || []).slice(0, 4).forEach((achievement) => {
-        const image = achievement?.imageUrl || achievement?.image_url || achievement?.iconUrl || '';
-        icons.push(`<span class="mp-badge-icon" title="${escapeHtml(achievement?.name || 'Başarım')}">${image
-            ? `<img src="${normalizeMediaUrl(image)}" alt="">`
-            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>'}</span>`);
+    profileBadgeList(user).slice(0, 8).forEach((badge) => {
+        icons.push(`<span class="mp-badge-icon mp-profile-badge"${badgeStyle(badge)}${badgeTipAttrs(badge.name, badge.description, badge)}>${badgeIconMarkup(badge)}</span>`);
     });
-    const pillLabel = user?.badgeLabel || '';
-    const pillStyle = user?.badgeColor ? ` style="--mp-pill:${escapeHtml(user.badgeColor)}"` : '';
 
     let primaryAction = '';
     if (user?.isSelf) {
         primaryAction = `<button type="button" class="mp-btn mp-btn-primary" data-mini-profile-open>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             Profili görüntüle</button>`;
-    } else if (!user?.isFriend) {
+    } else if (!isBot && !user?.isFriend) {
         primaryAction = `<button type="button" class="mp-btn mp-btn-primary" data-mini-profile-add-friend>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
             Arkadaş ekle</button>`;
@@ -1337,25 +1899,26 @@ function renderMiniProfile(user) {
     container.dataset.profileDesign = getProfileDesignValue(user);
     container.innerHTML = `
         <div class="mp-banner${bannerUrl ? ' has-image' : ''}"${bannerUrl ? ` style="background-image:url('${normalizeMediaUrl(bannerUrl)}')"` : ''}>
-            <button type="button" class="mp-more" data-mini-profile-open title="Profili aç" aria-label="Profili aç">
+            <button type="button" class="mp-more" data-mini-profile-more title="Diğer" aria-label="Diğer seçenekler">
                 <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
             </button>
         </div>
         <div class="mp-body">
             <div class="mp-avatar">
                 <img src="${avatar}" alt="${escapeHtml(displayName)}" onerror="this.src='${DEFAULT_AVATAR}'">
+                <span class="mp-avatar-status is-${status}" title="${escapeHtml(MINI_PROFILE_STATUS[status])}"></span>
             </div>
             <div class="mp-identity">
-                <h4>${escapeHtml(displayName)}${verified ? '<span class="mp-verified" title="Doğrulanmış"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 1 2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 13 2.1 9.8l3-1.7.9-3.3 3.4.4z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/></svg></span>' : ''}</h4>
+                <h4>${escapeHtml(displayName)}${isBot ? BOT_BADGE_HTML : ''}${verified ? '<span class="mp-verified" title="Doğrulanmış"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 1 2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 13 2.1 9.8l3-1.7.9-3.3 3.4.4z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/></svg></span>' : ''}</h4>
                 <p class="mp-username">@${escapeHtml(user?.username || '')}</p>
-                <p class="mp-status is-${status}"><span></span>${escapeHtml(customStatus || MINI_PROFILE_STATUS[status])}</p>
+                ${customStatus ? `<p class="mp-status">${escapeHtml(customStatus)}</p>` : ''}
             </div>
-            ${(icons.length || pillLabel) ? `
+            ${icons.length ? `
                 <div class="mp-badges">
                     <div class="mp-badge-icons">${icons.join('')}</div>
-                    ${pillLabel ? `<span class="mp-pill"${pillStyle}>${escapeHtml(pillLabel)}</span>` : ''}
                 </div>` : ''}
             <div class="mp-divider"></div>
+            ${miniProfileRolesHtml(user?.id)}
             <section class="mp-section">
                 <h5>Hakkımda</h5>
                 <p>${escapeHtml(user?.bio || 'Henüz bir şey yazmamış.')}</p>
@@ -1367,7 +1930,7 @@ function renderMiniProfile(user) {
                 </section>` : ''}
             <div class="mp-actions">
                 ${primaryAction}
-                ${user?.isSelf ? '' : `<button type="button" class="mp-btn mp-btn-outline" data-mini-profile-message>
+                ${user?.isSelf || isBot ? '' : `<button type="button" class="mp-btn mp-btn-outline" data-mini-profile-message>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                     Mesaj gönder</button>`}
             </div>
@@ -1614,75 +2177,193 @@ function getMessagePreviewText(message, options = {}) {
     return content || emptyFallback;
 }
 
-function renderContactShareContent(payload) {
-    const avatar = payload?.avatarUrl ? getAvatarUrl(payload.avatarUrl) : DEFAULT_AVATAR;
-    const userId = parseInt(payload?.userId, 10);
-    const isSelf = Number.isInteger(userId) && String(userId) === String(currentUser?.id);
-    const isFriend = Number.isInteger(userId) && friendsCache?.some(friend => String(friend.id) === String(userId));
-    const primaryLabel = isSelf ? 'Profilini Gör' : isFriend ? 'Mesaj Gönder' : 'İstek Gönder';
-    const primaryAction = isSelf
-        ? `viewUserProfile(${userId})`
-        : isFriend
-            ? `startChatWithUser(${userId})`
-            : `sendFriendRequest(${userId})`;
-    const secondaryAction = Number.isInteger(userId) ? `viewUserProfile(${userId})` : '';
-    const displayName = payload?.displayName || payload?.actualDisplayName || payload?.username || 'Kullanıcı';
-    const subtitle = payload?.nickname && payload?.actualDisplayName && payload.nickname !== payload.actualDisplayName
-        ? `${payload.actualDisplayName} olarak kayıtlı`
-        : 'Arkadaş kartı';
+// ---- Shared contact / group cards ----
+const SPC_ICONS = {
+    contact: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5a4.5 4.5 0 0 1 9 0"/></svg>',
+    group: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.6"/><path d="M17.5 14.2A5 5 0 0 1 21.500 19"/></svg>',
+    addFriend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="7" r="3.5"/><path d="M4 20a6 6 0 0 1 9-5.200M18 14v6M15 17h6"/></svg>',
+    message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7M9 7h8v8"/></svg>'
+};
+const SHARE_PREVIEW_TTL = 60 * 1000;
+// "contact:5" / "group:9" -> { data, at, failed }. Cards render from the message
+// first and are redrawn once the live details arrive.
+const sharePreviewCache = new Map();
+const sharePreviewRequests = new Set();
 
+const attrText = (value) => escapeHtml(String(value ?? '')).replace(/"/g, '&quot;');
+
+async function fetchGroupSharePreview(groupId) {
+    const token = await window.electronAPI.store.get('token');
+    const response = await fetch(`${API_URL}/groups/${groupId}/share-preview`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await response.json();
+    if (data.success) return { data: data.data };
+    // 403: closed to joining, 404: deleted. Anything else is a passing error.
+    return { data: null, closed: response.status === 403 || response.status === 404 };
+}
+
+function getSharePreview(kind, id) {
+    const key = `${kind}:${id}`;
+    const cached = sharePreviewCache.get(key);
+    if (Number.isInteger(id) && !sharePreviewRequests.has(key) && (!cached || Date.now() - cached.at > SHARE_PREVIEW_TTL)) {
+        sharePreviewRequests.add(key);
+        const request = kind === 'contact'
+            ? fetchProfileData(id, { force: true }).then((data) => ({ data }))
+            : fetchGroupSharePreview(id);
+        request
+            .catch(() => ({ data: cached?.data || null }))
+            .then((result) => {
+                sharePreviewCache.set(key, { ...result, at: Date.now() });
+                redrawShareCards(kind, id);
+            })
+            .finally(() => sharePreviewRequests.delete(key));
+    }
+    return cached || {};
+}
+
+function redrawShareCards(kind, id) {
+    const cards = chatMessages?.querySelectorAll(`.spc[data-share-key="${kind}:${id}"]`) || [];
+    if (!cards.length) return;
+    const atBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 60;
+    cards.forEach((card) => {
+        const payload = decodeSharePayloadFromAttribute(card.closest('.message')?.dataset.structuredSharePayload);
+        if (payload) card.outerHTML = kind === 'contact' ? renderContactShareContent(payload) : renderGroupShareContent(payload);
+    });
+    if (atBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function shareCardHtml({ kind, id, label, banner, blurBanner, avatar, fallbackAvatar, title, subtitle, text, details, primary, secondary }) {
+    const defaultBanner = `../../assets/images/share-banner-${kind}.svg`;
     return `
-        <div class="share-card share-card-contact">
-            <div class="share-card-badge">Kişi paylaşımı</div>
-            <div class="share-card-header">
-                <div class="avatar avatar-md">
-                    <img src="${avatar}" alt="${escapeHtml(displayName)}" onerror="this.src='${DEFAULT_AVATAR}'">
+        <div class="spc spc-${kind}" data-share-key="${kind}:${id}">
+            <div class="spc-label">${SPC_ICONS[kind]}${label}</div>
+            <div class="spc-card">
+                <div class="spc-banner${banner && blurBanner ? ' is-blurred' : ''}">
+                    <img src="${attrText(banner || defaultBanner)}" alt="" onerror="this.onerror=null;this.parentElement.classList.remove('is-blurred');this.src='${defaultBanner}'">
                 </div>
-                <div class="share-card-meta">
-                    <div class="share-card-title">${escapeHtml(displayName)}</div>
-                    <div class="share-card-subtitle">@${escapeHtml(payload?.username || '')}</div>
+                <div class="spc-body">
+                    <div class="spc-head">
+                        <img class="spc-avatar" src="${attrText(avatar)}" alt="" onerror="this.onerror=null;this.src='${fallbackAvatar}'">
+                        <div class="spc-names">
+                            <div class="spc-title">${escapeHtml(title)}</div>
+                            <div class="spc-subtitle">${escapeHtml(subtitle)}</div>
+                        </div>
+                    </div>
+                    ${text ? `<p class="spc-text">${escapeHtml(text)}</p>` : ''}
+                    ${details || ''}
+                    <button type="button" class="spc-primary"${primary.action ? ` onclick="${primary.action}"` : ' disabled'}>${primary.icon}${primary.label}</button>
+                    <button type="button" class="spc-secondary" onclick="${secondary.action}">${secondary.label}${SPC_ICONS.arrow}</button>
                 </div>
-            </div>
-            <div class="share-card-description">${escapeHtml(subtitle)}</div>
-            <div class="share-card-actions">
-                <button class="btn btn-sm btn-primary" onclick="${primaryAction}">${primaryLabel}</button>
-                ${secondaryAction ? `<button class="btn btn-sm btn-secondary" onclick="${secondaryAction}">Profili Aç</button>` : ''}
             </div>
         </div>
     `;
 }
 
-function renderGroupShareContent(payload) {
-    const avatar = payload?.avatarUrl ? getAvatarUrl(payload.avatarUrl) : DEFAULT_GROUP;
-    const groupId = parseInt(payload?.groupId, 10);
-    const existingConversation = conversations.find(
-        conversation => conversation?.type === 'group' && String(conversation.id) === String(groupId)
-    );
-    const isMember = !!existingConversation;
-    const primaryLabel = isMember ? 'Grubu Aç' : 'Gruba Katıl';
-    const primaryAction = isMember ? `openConversation(${groupId})` : `joinSharedGroup(${groupId})`;
-    const memberLabel = Number.isFinite(payload?.memberCount)
-        ? `${payload.memberCount} üye`
-        : 'Grup';
+function renderContactShareContent(payload) {
+    const userId = parseInt(payload?.userId, 10);
+    const profile = getSharePreview('contact', userId).data;
+    const isSelf = String(userId) === String(currentUser?.id);
+    const isFriend = !!profile?.isFriend || !!friendsCache?.some((friend) => String(friend.id) === String(userId));
+    const rawAvatar = profile?.avatarUrl || payload?.avatarUrl;
+    const banner = profile?.profileBannerUrl || '';
 
-    return `
-        <div class="share-card share-card-group">
-            <div class="share-card-badge">Grup paylaşımı</div>
-            <div class="share-card-header">
-                <div class="avatar avatar-md">
-                    <img src="${avatar}" alt="${escapeHtml(payload?.name || 'Grup')}" onerror="this.src='${DEFAULT_GROUP}'">
-                </div>
-                <div class="share-card-meta">
-                    <div class="share-card-title">${escapeHtml(payload?.name || 'Grup')}</div>
-                    <div class="share-card-subtitle">${escapeHtml(memberLabel)}</div>
-                </div>
-            </div>
-            <div class="share-card-description">${escapeHtml(payload?.description || 'Paylaşılabilir grup kartı')}</div>
-            <div class="share-card-actions">
-                <button class="btn btn-sm btn-primary" onclick="${primaryAction}">${primaryLabel}</button>
-            </div>
-        </div>
-    `;
+    const badges = [
+        ...(profile?.isVerified ? [`<span class="spc-badge is-verified"${badgeTipAttrs('Doğrulanmış hesap')}>${PF_ICONS.shield}</span>`] : []),
+        ...fullProfileBadgeList(profile).slice(0, 8).map((badge) => `<span class="spc-badge"${badgeStyle(badge)}${badgeTipAttrs(badge.name, badge.description, badge)}>${badgeIconMarkup(badge)}</span>`)
+    ];
+
+    let primary = { icon: SPC_ICONS.addFriend, label: 'Arkadaş ekle', action: `sendFriendRequest(${userId})` };
+    if (isSelf) primary = { icon: SPC_ICONS.contact, label: 'Bu sensin', action: '' };
+    else if (isFriend) primary = { icon: SPC_ICONS.message, label: 'Mesaj gönder', action: `startChatWithUser(${userId})` };
+
+    return shareCardHtml({
+        kind: 'contact',
+        id: userId,
+        label: 'Kişi paylaşımı',
+        banner: banner ? normalizeMediaUrl(banner) : '',
+        avatar: rawAvatar ? getAvatarUrl(rawAvatar) : DEFAULT_AVATAR,
+        fallbackAvatar: DEFAULT_AVATAR,
+        title: payload?.displayName || profile?.displayName || payload?.username || 'Kullanıcı',
+        subtitle: `@${profile?.username || payload?.username || ''}`,
+        text: profile?.bio || '',
+        details: badges.length ? `<div class="spc-badges">${badges.join('')}</div>` : '',
+        primary,
+        secondary: { label: 'Profili görüntüle', action: `viewUserProfile(${userId})` }
+    });
+}
+
+function renderGroupShareContent(payload) {
+    const groupId = parseInt(payload?.groupId, 10);
+    const { data: group, closed } = getSharePreview('group', groupId);
+    const isMember = !!group?.isMember || conversations.some(
+        (conversation) => conversation?.type === 'group' && String(conversation.id) === String(groupId)
+    );
+    const rawAvatar = group ? group.avatarUrl : payload?.avatarUrl;
+    const avatar = rawAvatar ? getAvatarUrl(rawAvatar) : '';
+    const memberCount = group?.memberCount ?? payload?.memberCount;
+    const isOpen = group ? group.isShareable : !closed;
+
+    let primary = { icon: SPC_ICONS.group, label: 'Gruba katıl', action: `joinSharedGroup(${groupId})` };
+    if (isMember) primary = { icon: SPC_ICONS.message, label: 'Grubu aç', action: `openConversation(${groupId})` };
+    else if (!isOpen) primary = { icon: SPC_ICONS.group, label: 'Katılıma kapalı', action: '' };
+
+    return shareCardHtml({
+        kind: 'group',
+        id: groupId,
+        label: 'Grup paylaşımı',
+        // Groups have no banner of their own, so the picture doubles as one.
+        banner: avatar,
+        blurBanner: true,
+        avatar: avatar || DEFAULT_GROUP,
+        fallbackAvatar: DEFAULT_GROUP,
+        title: group?.name || payload?.name || 'Grup',
+        subtitle: Number.isFinite(memberCount) ? `${memberCount} üye` : 'Grup',
+        text: group ? group.description : payload?.description,
+        details: `
+            <div class="spc-info">
+                <span class="spc-online">${group ? `<i></i>${Number(group.onlineCount) || 0} çevrimiçi` : ''}</span>
+                <span>${isOpen ? 'Herkese açık' : 'Katılıma kapalı'}</span>
+            </div>`,
+        primary,
+        secondary: { label: 'Grubu görüntüle', action: isMember ? `openGroupInfo(${groupId})` : `openGroupSharePreview(${groupId}, this)` }
+    });
+}
+
+// Non-members can't open the group info screen, so they get the card's details
+// with the full description.
+function openGroupSharePreview(groupId, trigger) {
+    const payload = decodeSharePayloadFromAttribute(trigger?.closest('.message')?.dataset.structuredSharePayload);
+    if (!payload) return;
+    document.getElementById('group-share-preview')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'spc-overlay';
+    overlay.id = 'group-share-preview';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Grup önizlemesi');
+    overlay.innerHTML = renderGroupShareContent(payload);
+    const secondary = overlay.querySelector('.spc-secondary');
+    secondary.removeAttribute('onclick');
+    secondary.textContent = 'Kapat';
+
+    const close = () => {
+        overlay.remove();
+        document.removeEventListener('keydown', onKeydown, true);
+        trigger?.focus?.();
+    };
+    const onKeydown = (event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        close();
+    };
+    overlay.addEventListener('click', (event) => {
+        if (event.target === overlay || event.target.closest('button')) close();
+    });
+    document.addEventListener('keydown', onKeydown, true);
+    document.body.appendChild(overlay);
+    (overlay.querySelector('.spc-primary:not(:disabled)') || secondary).focus();
 }
 
 function renderEventShareContent(payload) {
@@ -2068,6 +2749,7 @@ async function openConversation(conversationId) {
         }
 
         const cachedConversation = conversations.find(conv => String(conv.id) === String(conversationId));
+        if (String(currentConversation?.id) !== String(conversationId)) dmAttachments.clear();
         if (cachedConversation) {
             currentConversation = cachedConversation;
             updateChatHeader();
@@ -2669,6 +3351,7 @@ function createMessageBubble(message) {
     const derivedMessageType = getDerivedMessageType(message);
     const previewText = getMessagePreviewText(message);
     const isShareCardMessage = ['contact_share', 'group_share', 'event_share', 'date_share', 'location_share', 'reminder_share'].includes(derivedMessageType);
+    const isProfileShare = ['contact_share', 'group_share'].includes(derivedMessageType);
 
     if (isDeleted) {
         return '';
@@ -2892,7 +3575,7 @@ function createMessageBubble(message) {
                 ${senderHtml}
                 ${replyHtml}
                 ${contentHtml}
-                ${isShareCardMessage ? '' : `
+                ${isShareCardMessage && !isProfileShare ? '' : `
                     <div class="message-meta">
                         ${message.isEdited ? '<span class="message-edited">düzenlendi</span>' : ''}
                         ${isPinned ? '<span class="message-pin">📌</span>' : ''}
@@ -3012,12 +3695,25 @@ function formatMessageContent(content) {
     if (remaining) segments.push({ type: 'text', value: remaining });
     if (segments.length === 0) segments.push({ type: 'text', value: content });
 
-    return segments.map(segment => {
+    const html = segments.map(segment => {
         if (segment.type === 'code') {
             return renderCodeBlock(segment.value, segment.lang);
         }
         return formatTextSegment(segment.value);
     }).join('');
+    return isCustomEmojiOnly(content, customEmojiLookup) ? `<span class="is-emoji-only">${html}</span>` : html;
+}
+
+// True when a message is nothing but a few custom emojis (and perhaps normal
+// ones), which are then drawn large.
+function isCustomEmojiOnly(text, known) {
+    let count = 0;
+    const rest = String(text || '').replace(/:([a-z0-9_-]{2,32}):/gi, (match, name) => {
+        if (!known.has(name) && !known.has(name.toLowerCase())) return match;
+        count += 1;
+        return '';
+    });
+    return count > 0 && count <= 27 && !rest.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\u200d\ufe0f\u20e3\s]/gu, '');
 }
 
 function renderPollContent(message) {
@@ -3160,7 +3856,20 @@ function renderCodeBlock(code, lang) {
 // Send message
 async function sendMessage() {
     const content = messageInput?.value.trim();
-    if (!content || !currentConversation) return;
+    if (!currentConversation) return;
+    if (dmAttachments.count) {
+        const files = dmAttachments.take();
+        if (content) {
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+            window.socketManager.stopTyping(currentConversation.id);
+            window.socketManager.sendMessage(currentConversation.id, content, replyingToMessageId);
+            if (replyingToMessageId) cancelReply();
+        }
+        for (const file of files) await uploadAndSendFile(file);
+        return;
+    }
+    if (!content) return;
 
     // Check if it's a command
     if (content.startsWith('/')) {
@@ -3272,6 +3981,7 @@ function setupEventListeners() {
         if (event.target?.id === 'settings-modal') closeSettingsModal();
     });
     window.addEventListener('message', async (event) => {
+        if (event.data?.type === 'aethro-settings-dirty') settingsFrameDirty = !!event.data.dirty;
         if (event.data?.type === 'aethro-settings-close') closeSettingsModal();
         if (event.data?.type === 'aethro-theme' && window.themeManager?.setTheme) {
             window.themeManager.setTheme(event.data.theme);
@@ -3306,12 +4016,9 @@ function setupEventListeners() {
         }
     });
 
-    document.getElementById('profile-view-links')?.addEventListener('click', (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        const button = target?.closest('[data-profile-link]');
-        if (!button) return;
-        event.preventDefault();
-        openExternalLinkModal(button.dataset.profileLink);
+    document.getElementById('profile-view-card')?.addEventListener('click', handleProfileCardClick);
+    document.getElementById('profile-view-card')?.addEventListener('input', (event) => {
+        if (event.target?.id === 'pf-note-input' && currentProfileUserId) saveProfileNote(currentProfileUserId, event.target.value);
     });
 
     document.getElementById('mini-profile-card')?.addEventListener('click', async (event) => {
@@ -3323,10 +4030,18 @@ function setupEventListeners() {
             return;
         }
 
+        const moreButton = target?.closest('[data-mini-profile-more]');
+        if (moreButton && miniProfileActiveUserId) {
+            const profile = profileDataCache.get(Number(miniProfileActiveUserId)) || await fetchProfileData(miniProfileActiveUserId);
+            if (profile) await openProfileActionMenu(moreButton, profile, { context: 'mini' });
+            return;
+        }
+
         const openButton = target?.closest('[data-mini-profile-open]');
         if (openButton && miniProfileActiveUserId) {
+            const targetUserId = miniProfileActiveUserId;
             hideMiniProfile();
-            await viewUserProfile(miniProfileActiveUserId);
+            await viewUserProfile(targetUserId);
             return;
         }
 
@@ -3340,8 +4055,10 @@ function setupEventListeners() {
 
         const messageButton = target?.closest('[data-mini-profile-message]');
         if (messageButton && miniProfileActiveUserId && !messageButton.disabled) {
+            // hideMiniProfile() resets miniProfileActiveUserId, so keep the id first.
+            const targetUserId = miniProfileActiveUserId;
             hideMiniProfile();
-            await startChatWithUser(miniProfileActiveUserId);
+            await startChatWithUser(targetUserId);
         }
     });
 
@@ -3546,14 +4263,6 @@ function setupEventListeners() {
     document.getElementById('find-friends-btn')?.addEventListener('click', () => openNewChatModal('add-friend'));
 
     // Profile modal buttons
-    document.getElementById('profile-message-btn')?.addEventListener('click', async () => {
-        if (currentProfileUserId) {
-            closeModal('profile-modal');
-            await startChatWithUser(currentProfileUserId);
-        }
-    });
-    
-    document.getElementById('profile-block-btn')?.addEventListener('click', toggleBlockUser);
 
     // Group member search
     document.getElementById('group-member-search')?.addEventListener('input', debounce(searchGroupMembers, 300));
@@ -3643,10 +4352,6 @@ function setupEventListeners() {
 
     document.getElementById('save-contact-btn')?.addEventListener('click', saveContactEdits);
     document.getElementById('create-tag-btn')?.addEventListener('click', createContactTag);
-    document.getElementById('profile-report-btn')?.addEventListener('click', () => {
-        if (!currentProfileUserId) return;
-        openModal('report-user-modal');
-    });
     document.getElementById('submit-report-btn')?.addEventListener('click', submitUserReport);
     document.getElementById('dismiss-warning-btn')?.addEventListener('click', dismissActiveWarning);
     document.getElementById('create-event-share-btn')?.addEventListener('click', createEventShare);
@@ -4068,7 +4773,13 @@ function openSettingsModal() {
     modal?.classList.remove('hidden');
 }
 
+let settingsFrameDirty = false;
+
 function closeSettingsModal() {
+    if (settingsFrameDirty) {
+        document.getElementById('settings-frame')?.contentWindow?.postMessage({ type: 'aethro-settings-nudge' }, '*');
+        return;
+    }
     document.getElementById('settings-modal')?.classList.add('hidden');
 }
 
@@ -4254,10 +4965,16 @@ function confirmExternalLink() {
 
 async function viewUserProfile(userId) {
     try {
-        const user = await fetchProfileData(userId, { force: true });
+        const [user, note] = await Promise.all([
+            fetchProfileData(userId, { force: true }),
+            loadProfileNote(userId),
+            refreshDeveloperMode()
+        ]);
         if (!user) return;
 
-        renderProfileModal(user);
+        profileModalTab = 'overview';
+        closeProfileActionMenu();
+        renderProfileModal(user, { note });
         hideMiniProfile();
         openModal('profile-modal');
     } catch (error) {
@@ -4269,37 +4986,24 @@ async function viewUserProfile(userId) {
 // Block/Unblock user
 async function toggleBlockUser() {
     if (!currentProfileUserId) return;
-    
+    const userId = Number(currentProfileUserId);
+    const isBlocked = !!currentProfileData?.isBlocked;
     try {
         const token = await window.electronAPI.store.get('token');
-        const blockText = document.getElementById('profile-block-text');
-        const isBlocked = blockText?.textContent === 'Engeli Kaldır';
-        
-        const response = await fetch(`${API_URL}/users/${currentProfileUserId}/block`, {
+        const response = await fetch(`${API_URL}/users/${userId}/block`, {
             method: isBlocked ? 'DELETE' : 'POST',
             headers: { 'Authorization': `Bearer ${token}` }
         });
-        
         const data = await response.json();
-        
         if (data.success) {
-            if (currentProfileData) {
-                currentProfileData = {
-                    ...currentProfileData,
-                    isBlocked: !isBlocked
-                };
-                profileDataCache.set(Number(currentProfileData.id), currentProfileData);
-                renderProfileModal(currentProfileData);
-                if (miniProfileActiveUserId === Number(currentProfileData.id)) {
-                    renderMiniProfile(currentProfileData);
-                }
-            } else if (blockText) {
-                blockText.textContent = isBlocked ? 'Engelle' : 'Engeli Kaldir';
-            }
-            console.log(isBlocked ? 'User unblocked' : 'User blocked');
+            showToast(isBlocked ? 'Engel kaldırıldı' : 'Kullanıcı engellendi', 'success');
+            updateCachedProfile(userId, { isBlocked: !isBlocked });
+        } else {
+            showToast(data.message || 'İşlem başarısız', 'error');
         }
     } catch (error) {
         console.error('Block/unblock error:', error);
+        showToast('Bir hata oluştu', 'error');
     }
 }
 
@@ -5178,10 +5882,108 @@ function queueFilesForUpload(fileList, { showUnavailableToast = true } = {}) {
         return;
     }
 
-    files.forEach((file) => {
-        uploadAndSendFile(file);
-    });
+    dmAttachments.add(files);
+    messageInput?.focus();
 }
+
+// ---- Pending attachments (shared by DM and server composers) ---------------
+// Pasted, dropped or picked files wait above the message box and are sent
+// together with the text when the user presses Enter, like Discord.
+const COMPOSER_ATTACHMENT_LIMIT = 10;
+
+function createComposerAttachments(trayId) {
+    const items = [];
+    const tray = () => document.getElementById(trayId);
+
+    const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+    const trashIcon = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7z"/></svg>';
+    const eyeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+    function render() {
+        const el = tray();
+        if (!el) return;
+        el.classList.toggle('hidden', !items.length);
+        el.parentElement?.classList.toggle('has-attachments', items.length > 0);
+        el.innerHTML = items.map((item, index) => `
+            <div class="composer-attachment" data-index="${index}" title="${escapeComposerText(item.file.name)}">
+                <div class="composer-attachment-actions">
+                    ${item.preview ? `<button type="button" data-attachment-action="view" title="Görüntüle" aria-label="Görüntüle">${eyeIcon}</button>` : ''}
+                    <button type="button" class="is-danger" data-attachment-action="remove" title="Eki kaldır" aria-label="Eki kaldır">${trashIcon}</button>
+                </div>
+                <div class="composer-attachment-thumb">
+                    ${item.preview ? `<img src="${item.preview}" alt="">` : `<span class="composer-attachment-icon">${fileIcon}</span>`}
+                </div>
+                <span class="composer-attachment-name">${escapeComposerText(item.file.name || 'dosya')}</span>
+            </div>
+        `).join('');
+    }
+
+    function add(fileList) {
+        const files = Array.from(fileList || []).filter((file) => file instanceof File);
+        let skipped = 0;
+        files.forEach((file) => {
+            if (items.length >= COMPOSER_ATTACHMENT_LIMIT) { skipped += 1; return; }
+            const named = file.name ? file : new File([file], `image.${(file.type.split('/')[1] || 'png')}`, { type: file.type });
+            const preview = /^image\//.test(named.type) ? URL.createObjectURL(named) : '';
+            items.push({ file: named, preview });
+        });
+        if (skipped) window.showToast?.(`En fazla ${COMPOSER_ATTACHMENT_LIMIT} dosya eklenebilir`, 'warning');
+        render();
+        return files.length - skipped;
+    }
+
+    function remove(index) {
+        const [item] = items.splice(index, 1);
+        if (item?.preview) URL.revokeObjectURL(item.preview);
+        render();
+    }
+
+    // Hands the files to the caller and empties the tray.
+    function take() {
+        const files = items.map((item) => item.file);
+        items.splice(0).forEach((item) => item.preview && setTimeout(() => URL.revokeObjectURL(item.preview), 60000));
+        render();
+        return files;
+    }
+
+    function clear() {
+        items.splice(0).forEach((item) => item.preview && URL.revokeObjectURL(item.preview));
+        render();
+    }
+
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest?.(`#${trayId} [data-attachment-action]`);
+        if (!button) return;
+        event.preventDefault();
+        const index = Number(button.closest('.composer-attachment')?.dataset.index);
+        const item = items[index];
+        if (!item) return;
+        if (button.dataset.attachmentAction === 'remove') remove(index);
+        if (button.dataset.attachmentAction === 'view' && item.preview) {
+            if (typeof openImageViewer === 'function') openImageViewer(item.preview);
+            else window.open(item.preview);
+        }
+    });
+
+    return { add, take, clear, get count() { return items.length; } };
+}
+
+function escapeComposerText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+function clipboardFiles(clipboard) {
+    const files = Array.from(clipboard?.items || [])
+        .filter((item) => item.kind === 'file')
+        .map((item) => item.getAsFile())
+        .filter((file) => file instanceof File);
+    if (!files.length && clipboard?.files?.length) files.push(...Array.from(clipboard.files));
+    return files;
+}
+
+const dmAttachments = createComposerAttachments('dm-pending-attachments');
+window.createComposerAttachments = createComposerAttachments;
+window.clipboardFiles = clipboardFiles;
 
 function handleMessageInputPaste(event) {
     const clipboard = event.clipboardData;
@@ -6602,6 +7404,7 @@ async function changeUserStatus(status) {
             // Update local user status
             currentUser.status = status;
             await window.electronAPI.store.set('user', currentUser);
+            await window.electronAPI.store.set('preferredStatus', status);
             window.refreshServerMembers?.();
             
             // Update UI
@@ -10717,6 +11520,7 @@ window.startChatWithUser = startChatWithUser;
 window.shareSelectedContact = shareSelectedContact;
 window.shareSelectedGroup = shareSelectedGroup;
 window.joinSharedGroup = joinSharedGroup;
+window.openGroupSharePreview = openGroupSharePreview;
 window.selectCommand = selectCommand;
 
 // Initialize on load

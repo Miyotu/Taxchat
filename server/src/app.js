@@ -96,6 +96,7 @@ const limiter = rateLimit({
     message: { error: 'Too many requests, please try again later.' }
 });
 app.use('/api/', limiter);
+app.use('/api/', require('./utils/accountState').ipBanGuard);
 
 // Body parsing
 app.use(express.json({ limit: '50mb' }));

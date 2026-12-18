@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_nav.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../admin/admin_screen.dart';
 import '../premium/premium_repository.dart';
+import '../profile/full_profile_screen.dart';
+import '../profile/profile_actions.dart';
 import '../users/user_repository.dart';
 
 final meProvider = FutureProvider<UserProfileDetails>((ref) async {
@@ -59,11 +63,14 @@ class SettingsScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
-                  TaxAvatar(
-                    name: user?.displayName ?? user?.username ?? 'Kullanıcı',
-                    avatarUrl: user?.avatarUrl,
-                    status: user?.status ?? 'online',
-                    radius: 31,
+                  GestureDetector(
+                    onTap: () => openFullProfile(user?.id ?? 0),
+                    child: TaxAvatar(
+                      name: user?.displayName ?? user?.username ?? 'Kullanıcı',
+                      avatarUrl: user?.avatarUrl,
+                      status: user?.status ?? 'online',
+                      radius: 31,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -99,7 +106,18 @@ class SettingsScreen extends ConsumerWidget {
                           style: TextStyle(color: colors.textMuted),
                         ),
                         const SizedBox(height: 8),
-                        _PresenceSelector(status: user?.status ?? 'online'),
+                        ActionChip(
+                          avatar: Icon(
+                            Icons.circle,
+                            size: 12,
+                            color: statusColor(
+                              colors,
+                              user?.status ?? 'online',
+                            ),
+                          ),
+                          label: Text(formatOwnStatus(user?.status)),
+                          onPressed: () => showStatusSheet(context),
+                        ),
                       ],
                     ),
                   ),
@@ -115,7 +133,7 @@ class SettingsScreen extends ConsumerWidget {
                 _SettingsNavTile(
                   icon: Icons.person_outline,
                   title: 'Profil',
-                  subtitle: 'Avatar, banner, bio, vitrin ve şifre',
+                  subtitle: 'Avatar, banner, bio, rozetler ve şifre',
                   page: const ProfileSettingsPage(),
                 ),
                 _SettingsNavTile(
@@ -174,6 +192,12 @@ class SettingsScreen extends ConsumerWidget {
                   page: const BlockedUsersPage(),
                 ),
                 _SettingsNavTile(
+                  icon: Icons.code,
+                  title: 'Geliştirici',
+                  subtitle: 'Geliştirici modu ve kullanıcı ID\'n',
+                  page: const DeveloperSettingsPage(),
+                ),
+                _SettingsNavTile(
                   icon: Icons.info_outline,
                   title: 'Hakkında',
                   subtitle: 'AethroWire, güncelleme ve bağlantılar',
@@ -191,115 +215,6 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PresenceSelector extends ConsumerWidget {
-  const _PresenceSelector({required this.status});
-
-  final String status;
-
-  static const _options = <String, ({String label, IconData icon})>{
-    'online': (label: 'Çevrimiçi', icon: Icons.circle),
-    'away': (label: 'Uzakta', icon: Icons.nightlight_round),
-    'busy': (label: 'Meşgul', icon: Icons.do_not_disturb_on),
-    'invisible': (label: 'Görünmez', icon: Icons.visibility_off),
-  };
-
-  Color _statusColor(String value, TaxChatPalette colors) {
-    switch (value) {
-      case 'online':
-        return colors.success;
-      case 'away':
-        return colors.warning;
-      case 'busy':
-        return colors.error;
-      default:
-        return colors.textFaint;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    final current = _options.containsKey(status) ? status : 'online';
-    final info = _options[current]!;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: () => _openSheet(context, ref),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: colors.surfaceAlt,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: colors.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(info.icon, size: 12, color: _statusColor(current, colors)),
-            const SizedBox(width: 6),
-            Text(
-              info.label,
-              style: TextStyle(
-                color: colors.text,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.expand_more, size: 16, color: colors.textFaint),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _openSheet(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 6),
-                child: Text(
-                  'Durumunu Ayarla',
-                  style: TextStyle(
-                    color: colors.textMuted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              for (final entry in _options.entries)
-                ListTile(
-                  leading: Icon(
-                    entry.value.icon,
-                    color: _statusColor(entry.key, colors),
-                  ),
-                  title: Text(entry.value.label),
-                  trailing: entry.key == status
-                      ? Icon(Icons.check, color: colors.primary)
-                      : null,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    ref
-                        .read(authControllerProvider.notifier)
-                        .setPresence(entry.key);
-                  },
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -336,9 +251,13 @@ class _SettingsNavTile extends StatelessWidget {
           child: Icon(icon, color: colors.info, size: 20),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: Text(subtitle, style: TextStyle(color: colors.textMuted, fontSize: 12)),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(color: colors.textMuted, fontSize: 12),
+        ),
         trailing: Icon(Icons.chevron_right, color: colors.textFaint),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page)),
+        onTap: () =>
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => page)),
       ),
     );
   }
@@ -356,11 +275,9 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
   final _displayName = TextEditingController();
   final _email = TextEditingController();
   final _bio = TextEditingController();
-  final _website = TextEditingController();
-  final _github = TextEditingController();
-  final _social = TextEditingController();
   final _currentPassword = TextEditingController();
   final _newPassword = TextEditingController();
+  final List<_LinkFields> _links = [];
   String _design = 'aurora';
   bool _loaded = false;
 
@@ -369,9 +286,9 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
     _displayName.dispose();
     _email.dispose();
     _bio.dispose();
-    _website.dispose();
-    _github.dispose();
-    _social.dispose();
+    for (final link in _links) {
+      link.dispose();
+    }
     _currentPassword.dispose();
     _newPassword.dispose();
     super.dispose();
@@ -383,35 +300,47 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
     _displayName.text = me.displayName ?? '';
     _email.text = me.email ?? '';
     _bio.text = me.bio ?? '';
-    _website.text = me.profileLinks['website']?.toString() ?? '';
-    _github.text = me.profileLinks['github']?.toString() ?? '';
-    _social.text = me.profileLinks['social']?.toString() ?? '';
     _design = me.profileDesign ?? 'aurora';
+    _links.addAll(me.links.map(_LinkFields.new));
   }
 
-  Future<void> _saveProfile() async {
-    await ref
-        .read(userRepositoryProvider)
-        .updateProfile(
-          displayName: _displayName.text.trim(),
-          email: _email.text.trim(),
-          bio: _bio.text.trim(),
-          profileDesign: _design,
-          profileLinks: {
-            'website': _website.text.trim(),
-            'github': _github.text.trim(),
-            'social': _social.text.trim(),
-          },
-        );
-    ref.invalidate(meProvider);
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Profil kaydedildi')));
+  Future<void> _guard(Future<void> Function() action, String success) async {
+    try {
+      await action();
+      toast(success);
+    } catch (error) {
+      toast(apiErrorMessage(error));
     }
   }
 
-  Future<void> _changePassword() async {
+  void _refreshProfile() {
+    final id = ref.read(authControllerProvider).user?.id ?? 0;
+    ref
+      ..invalidate(meProvider)
+      ..invalidate(profileProvider(id));
+  }
+
+  Future<void> _saveProfile() => _guard(() async {
+    final name = _displayName.text.trim();
+    await ref
+        .read(userRepositoryProvider)
+        .updateProfile(
+          displayName: name,
+          email: _email.text.trim(),
+          bio: _bio.text.trim(),
+          profileDesign: _design,
+          links: [
+            for (final link in _links)
+              if (link.url.text.trim().isNotEmpty) link.toLink(),
+          ],
+        );
+    await ref
+        .read(authControllerProvider.notifier)
+        .updateLocalUser(displayName: name);
+    if (mounted) _refreshProfile();
+  }, 'Profil kaydedildi');
+
+  Future<void> _changePassword() => _guard(() async {
     await ref
         .read(userRepositoryProvider)
         .changePassword(
@@ -420,11 +349,27 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
         );
     _currentPassword.clear();
     _newPassword.clear();
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Şifre değiştirildi')));
-    }
+  }, 'Şifre değiştirildi');
+
+  Future<void> _pickImage({required bool banner}) async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: banner ? 1600 : 800,
+      imageQuality: 92,
+    );
+    if (image == null || !mounted) return;
+    final users = ref.read(userRepositoryProvider);
+    await _guard(() async {
+      if (banner) {
+        await users.uploadBanner(image.path, image.name);
+      } else {
+        final url = await users.uploadAvatar(image.path, image.name);
+        await appContainer
+            .read(authControllerProvider.notifier)
+            .updateLocalUser(avatarUrl: url);
+      }
+      if (mounted) _refreshProfile();
+    }, banner ? 'Banner güncellendi' : 'Profil fotoğrafı güncellendi');
   }
 
   @override
@@ -463,14 +408,6 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
                                 color: colors.info,
                                 icon: Icons.verified,
                               ),
-                            if (me.badgeLabel?.isNotEmpty == true)
-                              TaxBadge(
-                                label: me.badgeLabel!,
-                                color: _parseColor(
-                                  me.badgeColor,
-                                  colors.primary,
-                                ),
-                              ),
                             TaxBadge(label: _design, color: colors.primary),
                           ],
                         ),
@@ -479,7 +416,7 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
                           children: [
                             Expanded(
                               child: OutlinedButton.icon(
-                                onPressed: _fileNotice,
+                                onPressed: () => _pickImage(banner: false),
                                 icon: const Icon(Icons.photo_camera_outlined),
                                 label: const Text('Avatar'),
                               ),
@@ -487,7 +424,7 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: OutlinedButton.icon(
-                                onPressed: _fileNotice,
+                                onPressed: () => _pickImage(banner: true),
                                 icon: const Icon(Icons.panorama_outlined),
                                 label: const Text('Banner'),
                               ),
@@ -534,25 +471,47 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        TextField(
-                          controller: _website,
-                          decoration: const InputDecoration(
-                            labelText: 'Website',
+                        for (final link in _links)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: TextField(
+                                    controller: link.label,
+                                    maxLength: 40,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Bağlantı adı',
+                                      counterText: '',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 3,
+                                  child: TextField(
+                                    controller: link.url,
+                                    keyboardType: TextInputType.url,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Adres',
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Bağlantıyı kaldır',
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () =>
+                                      setState(() => (_links..remove(link))),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _github,
-                          decoration: const InputDecoration(
-                            labelText: 'GitHub',
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _social,
-                          decoration: const InputDecoration(
-                            labelText: 'Sosyal Bağlantı',
-                          ),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              setState(() => _links.add(_LinkFields())),
+                          icon: const Icon(Icons.add_link),
+                          label: const Text('Bağlantı ekle'),
                         ),
                         const SizedBox(height: 12),
                         Wrap(
@@ -583,42 +542,11 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
                   ),
                   const SizedBox(height: 14),
                   TaxSection(
-                    title: 'Başarım Vitrini',
-                    subtitle: 'Profilde görünecek en fazla 3 başarım.',
-                    child: FutureBuilder<List<dynamic>>(
-                      future: ref
-                          .read(userRepositoryProvider)
-                          .fetchAchievements(),
-                      builder: (context, snapshot) {
-                        final achievements = snapshot.data ?? const [];
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        if (achievements.isEmpty) {
-                          return const Text('Henüz başarım yok');
-                        }
-                        return Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final item in achievements.take(8))
-                              TaxBadge(
-                                label:
-                                    (item is Map
-                                            ? item['name'] ??
-                                                  item['title'] ??
-                                                  'Başarım'
-                                            : item)
-                                        .toString(),
-                                icon: Icons.emoji_events_outlined,
-                              ),
-                          ],
-                        );
-                      },
-                    ),
+                    title: 'Rozetlerin',
+                    subtitle: 'Rozetler profilinde otomatik olarak görünür.',
+                    child: me.badges.isEmpty
+                        ? const Text('Henüz rozet yok.')
+                        : ProfileBadgeGrid(badges: me.badges),
                   ),
                   const SizedBox(height: 14),
                   TaxSection(
@@ -660,10 +588,94 @@ class _ProfileSettingsPageState extends ConsumerState<ProfileSettingsPage> {
           ),
     );
   }
+}
 
-  void _fileNotice() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Dosya seçimi şu anda başlatılamadı')),
+class _LinkFields {
+  _LinkFields([this._source])
+    : label = TextEditingController(text: _source?.label ?? ''),
+      url = TextEditingController(text: _source?.url ?? '');
+
+  final ProfileLink? _source;
+  final TextEditingController label;
+  final TextEditingController url;
+
+  ProfileLink toLink() => ProfileLink(
+    id: _source?.id,
+    label: label.text.trim(),
+    url: url.text.trim(),
+  );
+
+  void dispose() {
+    label.dispose();
+    url.dispose();
+  }
+}
+
+/// Masaüstündeki "Geliştirici Özellikleri" bölümü.
+class DeveloperSettingsPage extends ConsumerWidget {
+  const DeveloperSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final userId = ref.watch(authControllerProvider).user?.id;
+    return Scaffold(
+      backgroundColor: colors.sidebar,
+      appBar: AppBar(title: const Text('Geliştirici')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          TaxSection(
+            title: 'Geliştirici Modu',
+            subtitle:
+                'Açıkken profillerde ve menülerde "Kullanıcı ID\'sini kopyala" '
+                'seçeneği ile profil altında kullanıcı ID\'si görünür.',
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Geliştirici modunu aç'),
+              value: ref.watch(developerModeProvider),
+              onChanged: (value) {
+                ref.read(developerModeProvider.notifier).set(value);
+                toast(
+                  value
+                      ? 'Geliştirici modu açıldı'
+                      : 'Geliştirici modu kapatıldı',
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          TaxSection(
+            title: "Kullanıcı ID'n",
+            subtitle: 'Hesabının benzersiz numarası.',
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.sidebar,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Text(
+                      '${userId ?? '—'}',
+                      style: const TextStyle(fontFamily: 'monospace'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: userId == null
+                      ? null
+                      : () => copyText(userId, 'Kullanıcı ID'),
+                  child: const Text('Kopyala'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1367,6 +1379,89 @@ class _IpRulesPanelState extends ConsumerState<_IpRulesPanel> {
   }
 }
 
+final sessionTimeoutProvider = FutureProvider.autoDispose<int>((ref) async {
+  final settings = await ref.watch(userRepositoryProvider).fetchSettings();
+  return (settings['sessionTimeoutMinutes'] as num?)?.toInt() ?? 0;
+});
+
+class SessionTimeoutSection extends ConsumerStatefulWidget {
+  const SessionTimeoutSection({super.key});
+
+  static const options = {
+    0: 'Hiçbir zaman',
+    525600: '1 yıl sonra',
+    129600: '90 gün sonra',
+    43200: '30 gün sonra',
+    20160: '14 gün sonra',
+    10080: '7 gün sonra',
+    4320: '3 gün sonra',
+    1440: '1 gün sonra',
+    720: '12 saat sonra',
+    240: '4 saat sonra',
+    60: '1 saat sonra',
+    30: '30 dakika sonra',
+  };
+
+  @override
+  ConsumerState<SessionTimeoutSection> createState() =>
+      _SessionTimeoutSectionState();
+}
+
+class _SessionTimeoutSectionState extends ConsumerState<SessionTimeoutSection> {
+  bool _saving = false;
+
+  Future<void> _save(int minutes) async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(userRepositoryProvider).updateSettings({
+        'sessionTimeoutMinutes': minutes,
+      });
+      toast('Oturum süresi kaydedildi');
+    } catch (_) {
+      toast('Oturum süresi kaydedilemedi');
+    }
+    if (!mounted) return;
+    // Kaydedilemediyse alan sunucudaki değere döner.
+    ref.invalidate(sessionTimeoutProvider);
+    setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(sessionTimeoutProvider);
+    return TaxSection(
+      title: 'Oturumun Açık Kalma Süresi',
+      subtitle:
+          'Uygulamayı hiç kullanmazsan oturumun ne zaman kapansın? Her '
+          'kullanımda süre baştan başlar, bütün cihazların için geçerlidir.',
+      child: current.when(
+        skipLoadingOnRefresh: false,
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => TextButton(
+          onPressed: () => ref.invalidate(sessionTimeoutProvider),
+          child: const Text('Yüklenemedi, tekrar dene'),
+        ),
+        data: (minutes) => DropdownButtonFormField<int>(
+          initialValue: SessionTimeoutSection.options.containsKey(minutes)
+              ? minutes
+              : null,
+          isExpanded: true,
+          items: [
+            for (final option in SessionTimeoutSection.options.entries)
+              DropdownMenuItem(value: option.key, child: Text(option.value)),
+          ],
+          onChanged: _saving
+              ? null
+              : (value) {
+                  if (value != null && value != minutes) _save(value);
+                },
+          decoration: const InputDecoration(labelText: 'Kullanılmazsa kapat'),
+        ),
+      ),
+    );
+  }
+}
+
 class AccountSettingsPage extends ConsumerWidget {
   const AccountSettingsPage({super.key});
 
@@ -1378,24 +1473,7 @@ class AccountSettingsPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
-          TaxSection(
-            title: 'Oturum Zaman Aşımı',
-            child: DropdownButtonFormField<int>(
-              value: 1440,
-              items: const [
-                DropdownMenuItem(value: 30, child: Text('30 dk')),
-                DropdownMenuItem(value: 60, child: Text('1 saat')),
-                DropdownMenuItem(value: 240, child: Text('4 saat')),
-                DropdownMenuItem(value: 720, child: Text('12 saat')),
-                DropdownMenuItem(value: 1440, child: Text('1 gün')),
-                DropdownMenuItem(value: 4320, child: Text('3 gün')),
-                DropdownMenuItem(value: 10080, child: Text('7 gün')),
-                DropdownMenuItem(value: 20160, child: Text('14 gün')),
-              ],
-              onChanged: (_) {},
-              decoration: const InputDecoration(labelText: 'Süre'),
-            ),
-          ),
+          const SessionTimeoutSection(),
           const SizedBox(height: 14),
           ref
               .watch(sessionsProvider)
@@ -1942,14 +2020,4 @@ void _showCodes(BuildContext context, List<String> codes) {
       ],
     ),
   );
-}
-
-Color _parseColor(String? value, Color fallback) {
-  if (value == null || value.isEmpty) return fallback;
-  final cleaned = value.replaceFirst('#', '');
-  final parsed = int.tryParse(
-    cleaned.length == 6 ? 'FF$cleaned' : cleaned,
-    radix: 16,
-  );
-  return parsed == null ? fallback : Color(parsed);
 }

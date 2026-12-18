@@ -1,4 +1,5 @@
 const { saveChannelMessage, membership } = require('../controllers/serverController');
+const { channelAccess, permissionsOf } = require('../utils/serverAccess');
 const { ServerChannel } = require('../models');
 
 module.exports = (io, socket) => {
@@ -6,7 +7,7 @@ module.exports = (io, socket) => {
         const channel = await ServerChannel.findByPk(channelId);
         if (!channel) return;
         const member = await membership(channel.server_id, socket.userId);
-        if (!member) return;
+        if (!channelAccess(member, await permissionsOf(member), channel).viewChannel) return;
         socket.join(`server-channel:${channel.id}`);
     });
 
@@ -19,10 +20,9 @@ module.exports = (io, socket) => {
             const { channelId, content } = payload || {};
             const result = await saveChannelMessage(socket.userId, channelId, content, payload || {});
             if (result.error) {
-                if (typeof ack === 'function') ack({ success: false, message: result.error });
+                if (typeof ack === 'function') ack({ success: false, message: result.error, retryAfter: result.retryAfter });
                 return;
             }
-            io.to(`server-channel:${result.message.channelId}`).emit('server:message', result.message);
             if (typeof ack === 'function') ack({ success: true, data: result.message });
         } catch (error) {
             console.error('Server channel message error:', error);

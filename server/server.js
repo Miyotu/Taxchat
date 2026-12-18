@@ -13,7 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 loadSecrets();
 const app = require('./src/app');
 const { initSocket } = require('./src/socket');
-const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit, CommunityServer, ServerMember, ServerChannel, ServerMessage, ServerCategory, ServerRole, ServerEmoji, ServerAuditLog, ServerInvite } = require('./src/models');
+const { sequelize, Poll, PollOption, PollVote, PremiumCode, Achievement, UserAchievement, EmailChangeRequest, MessageEdit, CommunityServer, ServerMember, ServerChannel, ServerMessage, ServerCategory, ServerRole, ServerEmoji, ServerAuditLog, ServerInvite, ServerBan, ServerBot, ServerChannelRead, ServerMessageReaction, AdminNote, BannedIp, Badge, UserBadge } = require('./src/models');
 const { seedDefaultAchievements } = require('./src/utils/achievements');
 const { assertMessageEncryptionReady } = require('./src/utils/messageEncryption');
 
@@ -52,6 +52,14 @@ async function startServer() {
             const queryInterface = sequelize.getQueryInterface();
             const conversationColumns = await queryInterface.describeTable('conversations');
             const userColumns = await queryInterface.describeTable('users');
+            // First, because every user query reads this column.
+            if (!userColumns.is_bot) {
+                await queryInterface.addColumn('users', 'is_bot', {
+                    type: Sequelize.BOOLEAN,
+                    allowNull: false,
+                    defaultValue: false
+                });
+            }
             if (!conversationColumns.is_shareable) {
                 await queryInterface.addColumn('conversations', 'is_shareable', {
                     type: Sequelize.BOOLEAN,
@@ -85,28 +93,88 @@ async function startServer() {
             await ServerEmoji.sync();
             await ServerAuditLog.sync();
             await ServerInvite.sync();
+            await ServerBan.sync();
+            await ServerBot.sync();
+            await ServerChannelRead.sync();
+            await ServerMessageReaction.sync();
+            await AdminNote.sync();
+            await BannedIp.sync();
+            await Badge.sync();
+            if (!(await queryInterface.describeTable('badges')).rarity) {
+                await queryInterface.addColumn('badges', 'rarity', { type: Sequelize.STRING(20), allowNull: false, defaultValue: 'common' });
+            }
+            await UserBadge.sync();
+            try {
+                await require('./src/utils/badges').ensureDefaultBadges();
+            } catch (badgeError) {
+                console.error('Default badges could not be prepared:', badgeError.message);
+            }
             const ensureColumns = async (table, defs) => {
                 const cols = await queryInterface.describeTable(table);
                 for (const [name, def] of Object.entries(defs)) {
                     if (!cols[name]) await queryInterface.addColumn(table, name, def);
                 }
             };
+            // TEXT stops at 64 KB, which a long emoji list can exceed.
+            const settingColumns = await queryInterface.describeTable('system_settings');
+            if (String(settingColumns.setting_value?.type).toUpperCase() === 'TEXT') {
+                await queryInterface.changeColumn('system_settings', 'setting_value', {
+                    type: Sequelize.TEXT('medium'),
+                    allowNull: true
+                });
+            }
+            await ensureColumns('community_servers', { admin_settings: { type: Sequelize.JSON, allowNull: true } });
+            await ensureColumns('conversations', { admin_settings: { type: Sequelize.JSON, allowNull: true } });
+            await ensureColumns('user_sessions', {
+                history_hidden: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
+                previous_refresh_token_hash: { type: Sequelize.STRING(64), allowNull: true }
+            });
+            // Sessions used to close after 7 days by default; now they stay open
+            // unless the user picks a limit. The old column default marks a
+            // database that has not been moved over yet, so this runs once.
+            const userSettingColumns = await queryInterface.describeTable('user_settings');
+            if (String(userSettingColumns.session_timeout_minutes?.defaultValue) === '10080') {
+                const { buildSessionExpiry, NEVER } = require('./src/utils/sessionLifetime');
+                await sequelize.query('UPDATE user_settings SET session_timeout_minutes = 0 WHERE session_timeout_minutes = 10080');
+                await sequelize.query(
+                    `UPDATE user_sessions s LEFT JOIN user_settings u ON u.user_id = s.user_id
+                     SET s.expires_at = :expiresAt, s.refresh_expires_at = :expiresAt
+                     WHERE s.is_active = 1 AND s.expires_at > :now AND COALESCE(u.session_timeout_minutes, 0) = 0`,
+                    { replacements: { expiresAt: buildSessionExpiry(NEVER), now: new Date() } }
+                );
+                await queryInterface.changeColumn('user_settings', 'session_timeout_minutes', {
+                    type: Sequelize.INTEGER,
+                    allowNull: true,
+                    defaultValue: 0
+                });
+            }
             await ensureColumns('server_messages', {
                 message_type: { type: Sequelize.STRING(20), allowNull: false, defaultValue: 'text' },
                 file_url: { type: Sequelize.STRING(255), allowNull: true },
                 file_name: { type: Sequelize.STRING(255), allowNull: true },
                 file_size: { type: Sequelize.INTEGER, allowNull: true },
                 reply_to_id: { type: Sequelize.INTEGER, allowNull: true },
-                edited_at: { type: Sequelize.DATE, allowNull: true }
+                edited_at: { type: Sequelize.DATE, allowNull: true },
+                mentions: { type: Sequelize.JSON, allowNull: true },
+                role_options: { type: Sequelize.JSON, allowNull: true }
             });
             await ensureColumns('server_channels', {
                 type: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'text' },
                 position: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
-                category_id: { type: Sequelize.INTEGER, allowNull: true }
+                category_id: { type: Sequelize.INTEGER, allowNull: true },
+                permission_overwrites: { type: Sequelize.JSON, allowNull: true },
+                slowmode_seconds: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
+                user_limit: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 }
             });
             await ensureColumns('server_members', {
                 role: { type: Sequelize.STRING(20), allowNull: false, defaultValue: 'member' },
-                role_ids: { type: Sequelize.JSON, allowNull: true }
+                role_ids: { type: Sequelize.JSON, allowNull: true },
+                nickname: { type: Sequelize.STRING(64), allowNull: true },
+                avatar_url: { type: Sequelize.STRING(255), allowNull: true },
+                timeout_until: { type: Sequelize.DATE, allowNull: true },
+                notify_level: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'mentions' },
+                is_muted: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
+                channel_notify: { type: Sequelize.JSON, allowNull: true }
             });
             if (!communityServerColumns.icon_url) {
                 await queryInterface.addColumn('community_servers', 'icon_url', {
@@ -158,6 +226,7 @@ async function startServer() {
                 });
             }
             await seedDefaultAchievements();
+            await require('./src/utils/serverBot').ensureBotUser();
             console.log('✅ Poll, premium and profile tables ready.');
         } catch (syncError) {
             console.warn('⚠️ Poll tables sync skipped/failed:', syncError.message || syncError);

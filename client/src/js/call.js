@@ -1482,10 +1482,33 @@ function stopSpeakingMonitor(key) {
     const watcher = speakingWatchers.get(key);
     if (!watcher) return;
     cancelAnimationFrame(watcher.frameId);
-    try { watcher.source.disconnect(); } catch (error) {}
-    try { watcher.analyser.disconnect(); } catch (error) {}
+    clearInterval(watcher.timer);
+    try { watcher.source?.disconnect(); } catch (error) {}
+    try { watcher.analyser?.disconnect(); } catch (error) {}
     document.getElementById(watcher.tileId)?.classList.remove('speaking');
     speakingWatchers.delete(key);
+}
+
+// Finds the RTCRtpReceiver playing a remote track (1:1 or mesh).
+function receiverForTrack(track) {
+    const pcs = [peerConnection, ...peerConnections.values()].filter(Boolean);
+    for (const pc of pcs) {
+        const receiver = pc.getReceivers?.().find((item) => item.track && item.track.id === track.id);
+        if (receiver) return receiver;
+    }
+    return null;
+}
+
+function remoteAudioLevel(track) {
+    const receiver = receiverForTrack(track);
+    const sources = receiver?.getSynchronizationSources?.() || [];
+    if (!sources.length) return null;
+    // Sources stop updating while the peer is silent (DTX): treat stale ones as quiet.
+    const fresh = sources.filter((source) => {
+        const now = source.timestamp > 1e12 ? Date.now() : performance.now();
+        return now - source.timestamp < 1000;
+    });
+    return Math.max(0, ...fresh.map((source) => source.audioLevel || 0));
 }
 
 function startSpeakingMonitor(key, stream, tileId) {
@@ -1493,43 +1516,55 @@ function startSpeakingMonitor(key, stream, tileId) {
     if (!audioTrack) return;
 
     stopSpeakingMonitor(key);
+    const isRemote = String(key).startsWith('remote');
     const context = ensureSpeakingContext();
-    if (!context) return;
 
     try {
-        const source = context.createMediaStreamSource(new MediaStream([audioTrack]));
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.72;
-        source.connect(analyser);
-
-        const samples = new Uint8Array(analyser.fftSize);
-        const watcher = { source, analyser, frameId: 0, tileId, speaking: false, quietFrames: 0 };
+        let analyser = null;
+        let source = null;
+        if (context) {
+            source = context.createMediaStreamSource(new MediaStream([audioTrack]));
+            analyser = context.createAnalyser();
+            analyser.fftSize = 512;
+            analyser.smoothingTimeConstant = 0.72;
+            source.connect(analyser);
+        }
+        const samples = new Uint8Array(512);
+        const watcher = { source, analyser, frameId: 0, timer: 0, tileId, speaking: false, quietFrames: 0 };
+        const setSpeaking = (value) => {
+            watcher.speaking = value;
+            document.getElementById(watcher.tileId)?.classList.toggle('speaking', value);
+        };
         const update = () => {
-            analyser.getByteTimeDomainData(samples);
-            let energy = 0;
-            for (let index = 0; index < samples.length; index += 1) {
-                const centered = (samples[index] - 128) / 128;
-                energy += centered * centered;
-            }
-            const rms = Math.sqrt(energy / samples.length);
-            if (rms >= 0.035 && audioTrack.enabled && !audioTrack.muted) {
-                watcher.quietFrames = 0;
-                if (!watcher.speaking) {
-                    watcher.speaking = true;
-                    document.getElementById(tileId)?.classList.add('speaking');
+            // Remote tracks: WebRTC's own level works even when Web Audio is suspended
+            // or the window is in the background (requestAnimationFrame stops there).
+            let loud = false;
+            const level = isRemote ? remoteAudioLevel(audioTrack) : null;
+            if (level != null) {
+                loud = level >= 0.02;
+            } else if (analyser) {
+                if (context.state === 'suspended') context.resume().catch(() => {});
+                analyser.getByteTimeDomainData(samples);
+                let energy = 0;
+                for (let index = 0; index < samples.length; index += 1) {
+                    const centered = (samples[index] - 128) / 128;
+                    energy += centered * centered;
                 }
+                loud = Math.sqrt(energy / samples.length) >= 0.035;
+            }
+            if (loud && audioTrack.enabled && (isRemote || !audioTrack.muted)) {
+                watcher.quietFrames = 0;
+                if (!watcher.speaking) setSpeaking(true);
             } else if (watcher.speaking) {
                 watcher.quietFrames += 1;
-                if (watcher.quietFrames >= 10) {
-                    watcher.speaking = false;
+                if (watcher.quietFrames >= 6) {
                     watcher.quietFrames = 0;
-                    document.getElementById(tileId)?.classList.remove('speaking');
+                    setSpeaking(false);
                 }
             }
-            watcher.frameId = requestAnimationFrame(update);
         };
 
+        watcher.timer = setInterval(update, 100);
         speakingWatchers.set(key, watcher);
         update();
     } catch (error) {
@@ -2001,9 +2036,21 @@ function setupSocketListeners() {
             return;
         }
 
+        let rolledBack = false;
         if (peerConnection && peerConnection.signalingState !== 'stable') {
-            console.log('📨 Ignoring offer - signaling state is not stable:', peerConnection.signalingState);
-            return;
+            // Both sides renegotiated at once (e.g. both started sharing). The answerer is
+            // the polite peer: it drops its own offer, answers, then offers again.
+            if (isCallOfferer || peerConnection.signalingState !== 'have-local-offer') {
+                console.log('📨 Ignoring offer - signaling state is not stable:', peerConnection.signalingState);
+                return;
+            }
+            try {
+                await peerConnection.setLocalDescription({ type: 'rollback' });
+                rolledBack = true;
+            } catch (error) {
+                console.warn('Rollback failed:', error);
+                return;
+            }
         }
         
         // Wait for local stream if not available yet (max 5 seconds)
@@ -2026,6 +2073,7 @@ function setupSocketListeners() {
         
         try {
             await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+            await adoptCallTransceivers();
             
             // Process any pending ICE candidates
             await processPendingIceCandidates();
@@ -2033,6 +2081,7 @@ function setupSocketListeners() {
             const answer = await peerConnection.createAnswer();
             await peerConnection.setLocalDescription(answer);
             window.socketManager.sendAnswer(currentCall.id, answer);
+            if (rolledBack) setTimeout(() => renegotiateCall('glare-retry'), 300);
         } catch (e) {
             console.error('Error handling offer:', e);
         }
@@ -2442,6 +2491,23 @@ function initControlButtons() {
     }
 }
 
+let isCallOfferer = false;
+
+// After applying a remote offer, send our camera/screen on the offer's video m-line.
+async function adoptCallTransceivers() {
+    if (!peerConnection) return;
+    const live = peerConnection.getTransceivers().filter((t) => t.mid !== null && !t.stopped && t.currentDirection !== 'stopped');
+    const video = live.find((t) => t.receiver?.track?.kind === 'video');
+    if (video) {
+        if (video.direction !== 'sendrecv') video.direction = 'sendrecv';
+        videoTransceiver = video;
+        const outgoing = screenStream?.getVideoTracks?.()[0] || localStream?.getVideoTracks?.()[0] || null;
+        if (outgoing && video.sender.track !== outgoing) {
+            try { await video.sender.replaceTrack(outgoing); } catch (error) { console.warn('adopt video failed', error); }
+        }
+    }
+}
+
 async function startPeerConnection(isInitiator) {
     console.log('🔗 Starting peer connection, initiator:', isInitiator);
     
@@ -2468,8 +2534,14 @@ async function startPeerConnection(isInitiator) {
     
     // Always add a video transceiver with sendrecv so we can add video later
     // Direction changes require renegotiation, but replaceTrack doesn't
+    isCallOfferer = !!isInitiator;
     const hasVideoTrack = localStream?.getVideoTracks().length > 0;
-    if (!hasVideoTrack) {
+    if (!isInitiator) {
+        // The answerer must not add its own transceiver: Chromium would not pair it with
+        // the offer's video m-line, so our camera/screen would never reach the caller.
+        // adoptCallTransceivers() binds to the offer's m-line once it is applied.
+        videoTransceiver = null;
+    } else if (!hasVideoTrack) {
         // Add sendrecv video transceiver with null track - can replace later without renegotiation
         videoTransceiver = peerConnection.addTransceiver('video', { direction: 'sendrecv' });
         console.log('🔗 Added sendrecv video transceiver (for future video), mid:', videoTransceiver.mid);
@@ -3034,6 +3106,31 @@ async function showScreenPicker() {
     });
 }
 
+// Capture a screen/window. Monitors differ in size, orientation and scaling, so
+// strict min/max limits can make Chromium refuse one monitor ("could not start
+// video source") while another works. Try progressively looser constraints;
+// the stream quality is applied afterwards with applyConstraints anyway.
+async function captureDesktopSource(sourceId, quality) {
+    const attempts = [
+        { maxWidth: quality.width, maxHeight: quality.height, maxFrameRate: quality.frameRate },
+        { maxFrameRate: quality.frameRate },
+        {}
+    ];
+    let lastError = null;
+    for (const limits of attempts) {
+        try {
+            return await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, ...limits } }
+            });
+        } catch (error) {
+            lastError = error;
+            console.warn('Desktop capture attempt failed:', sourceId, limits, error?.name, error?.message);
+        }
+    }
+    throw lastError || new Error('Ekran yakalanamadı');
+}
+
 // Start screen share with selected source
 async function startScreenShare(sourceId) {
     try {
@@ -3042,22 +3139,13 @@ async function startScreenShare(sourceId) {
         // Get quality settings
         const quality = streamQualitySettings || { width: 1920, height: 1080, frameRate: 30 };
         
-        // Use getUserMedia with chromeMediaSource for Electron
-        screenStream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-                mandatory: {
-                    chromeMediaSource: 'desktop',
-                    chromeMediaSourceId: sourceId,
-                    minWidth: 640,
-                    maxWidth: quality.width,
-                    minHeight: 360,
-                    maxHeight: quality.height,
-                    minFrameRate: 5,
-                    maxFrameRate: quality.frameRate
-                }
-            }
-        });
+        try {
+            screenStream = await captureDesktopSource(sourceId, quality);
+        } catch (captureError) {
+            console.error('Screen capture failed:', captureError);
+            alert('Bu ekran paylaşılamadı (' + (captureError?.name || 'hata') + '). Başka bir ekran veya pencere deneyin.');
+            return;
+        }
         
         // Show screen share view
         showScreenShare(sourceId);
@@ -3087,7 +3175,9 @@ async function startScreenShare(sourceId) {
                     direction: videoTransceiver.direction
                 } : 'NONE');
                 
+                if (!videoTransceiver) await adoptCallTransceivers();
                 if (videoTransceiver && videoTransceiver.sender) {
+                    if (videoTransceiver.direction !== 'sendrecv') videoTransceiver.direction = 'sendrecv';
                     await videoTransceiver.sender.replaceTrack(screenVideoTrack);
                     console.log('✅ Screen share track replaced');
                 } else {

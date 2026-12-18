@@ -37,7 +37,9 @@ const ServerMessage = sequelize.define('ServerMessage', {
     file_name: { type: DataTypes.STRING(255), allowNull: true },
     file_size: { type: DataTypes.INTEGER, allowNull: true },
     reply_to_id: { type: DataTypes.INTEGER, allowNull: true },
-    edited_at: { type: DataTypes.DATE, allowNull: true }
+    edited_at: { type: DataTypes.DATE, allowNull: true },
+    mentions: { type: DataTypes.JSON, allowNull: true },
+    role_options: { type: DataTypes.JSON, allowNull: true }
 }, {
     tableName: 'server_messages',
     timestamps: true,

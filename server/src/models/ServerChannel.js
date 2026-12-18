@@ -28,7 +28,11 @@ const ServerChannel = sequelize.define('ServerChannel', {
     category_id: {
         type: DataTypes.INTEGER,
         allowNull: true
-    }
+    },
+    // [{ roleId: 'everyone' | id, allow: [...], deny: [...] }]
+    permission_overwrites: { type: DataTypes.JSON, allowNull: true },
+    slowmode_seconds: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    user_limit: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 }
 }, {
     tableName: 'server_channels',
     timestamps: true,

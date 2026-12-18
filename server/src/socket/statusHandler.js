@@ -96,15 +96,18 @@ async function setUserOnline(io, userId) {
         socketIds: [...(onlineUsers.get(userId)?.socketIds || []), userId]
     });
 
-    // Check if user had a manual status set (busy/away)
-    const manualStatus = manualStatusUsers.get(userId);
-    
     // Also check from database if user was busy/away before disconnect
     const user = await User.findByPk(userId, { attributes: ['status'] });
     const previousStatus = user?.status;
-    
-    // If user had a manual status (busy/away/invisible/offline), keep it
-    const stickyStatuses = ['busy', 'away', 'invisible', 'offline'];
+
+    // Read the manual status after the lookup: the client re-sends its saved
+    // choice right after connecting and that may have arrived meanwhile.
+    const manualStatus = manualStatusUsers.get(userId);
+
+    // "offline" is not sticky here: a normal quit also stores "offline", so
+    // keeping it would hide everyone who simply restarted the app. A chosen
+    // "Görünmez" comes back through manualStatus / the client's status:update.
+    const stickyStatuses = ['busy', 'away', 'invisible'];
     if (manualStatus || stickyStatuses.includes(previousStatus)) {
         const statusToKeep = manualStatus || previousStatus;
         manualStatusUsers.set(userId, statusToKeep);
@@ -214,4 +217,5 @@ async function broadcastStatusChange(io, userId, status, customStatus = null) {
 
 // Export online users for other modules
 module.exports.getOnlineUsers = () => onlineUsers;
+module.exports.getOnlineUserIds = () => [...new Set([...onlineUsers.keys()].map(Number))];
 module.exports.isUserOnline = (userId) => onlineUsers.has(userId) || onlineUsers.has(Number(userId)) || onlineUsers.has(String(userId));

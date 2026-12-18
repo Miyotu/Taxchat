@@ -9,6 +9,9 @@ import 'chat_models.dart';
 import 'chat_providers.dart';
 import 'chat_repository.dart';
 import 'chat_screen.dart';
+import 'share_cards.dart';
+import '../profile/mini_profile.dart';
+import '../profile/profile_actions.dart';
 
 enum ChatListView { chats, groups }
 
@@ -117,7 +120,8 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                     'Kullanıcı',
                 avatarUrl: auth.user?.avatarUrl,
                 status: auth.user?.status ?? 'online',
-                onStatus: _openStatusSheet,
+                onStatus: () => showStatusSheet(context),
+                onProfile: () => showMiniProfile(auth.user?.id ?? 0),
                 onInvite: () => ChatListScreen.openJoinInvite(context),
                 onRefresh: () => ref.invalidate(chatListProvider),
               ),
@@ -213,40 +217,6 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
       ),
     );
   }
-
-  void _openStatusSheet() {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final entry in const [
-                ('online', 'Çevrimiçi', Icons.circle),
-                ('away', 'Uzakta', Icons.schedule),
-                ('busy', 'Rahatsız Etmeyin', Icons.do_not_disturb_on),
-                ('offline', 'Görünmez', Icons.visibility_off),
-              ])
-                TaxActionTile(
-                  icon: entry.$3,
-                  title: entry.$2,
-                  onTap: () async {
-                    Navigator.of(context).pop();
-                    await ref
-                        .read(userRepositoryProvider)
-                        .updateStatus(entry.$1);
-                    ref.invalidate(chatListProvider);
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _ProfileStrip extends StatelessWidget {
@@ -255,6 +225,7 @@ class _ProfileStrip extends StatelessWidget {
     required this.avatarUrl,
     required this.status,
     required this.onStatus,
+    required this.onProfile,
     required this.onInvite,
     required this.onRefresh,
   });
@@ -263,6 +234,7 @@ class _ProfileStrip extends StatelessWidget {
   final String? avatarUrl;
   final String status;
   final VoidCallback onStatus;
+  final VoidCallback onProfile;
   final VoidCallback onInvite;
   final VoidCallback onRefresh;
 
@@ -280,11 +252,14 @@ class _ProfileStrip extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 child: Row(
                   children: [
-                    TaxAvatar(
-                      name: name,
-                      avatarUrl: avatarUrl,
-                      status: status,
-                      radius: 23,
+                    GestureDetector(
+                      onTap: onProfile,
+                      child: TaxAvatar(
+                        name: name,
+                        avatarUrl: avatarUrl,
+                        status: status,
+                        radius: 23,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -298,7 +273,7 @@ class _ProfileStrip extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.w900),
                           ),
                           Text(
-                            formatStatus(status),
+                            formatOwnStatus(status),
                             style: TextStyle(
                               color: colors.textMuted,
                               fontSize: 12,
@@ -399,7 +374,7 @@ class _ConversationTile extends StatelessWidget {
     final colors = context.colors;
     final lastMessage = conversation.lastMessage;
     final preview =
-        lastMessage?.content ??
+        messagePreview(lastMessage?.content) ??
         lastMessage?.fileName ??
         (lastMessage == null ? 'Henüz mesaj yok' : lastMessage.messageType);
     final time = conversation.lastMessageAt != null
@@ -418,7 +393,9 @@ class _ConversationTile extends StatelessWidget {
               TaxAvatar(
                 name: conversation.name,
                 avatarUrl: conversation.avatarUrl,
-                status: conversation.isGroup ? null : 'online',
+                status: conversation.isGroup
+                    ? null
+                    : conversation.otherUserStatus ?? 'offline',
               ),
               const SizedBox(width: 12),
               Expanded(

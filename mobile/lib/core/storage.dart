@@ -14,6 +14,10 @@ class AppStorage {
   static const _refreshTokenKey = 'refresh_token';
   static const _userKey = 'user_json';
   static const _themeModeKey = 'theme_mode';
+  static const _preferredStatusKey = 'preferredStatus';
+
+  /// Kullanıcının seçebildiği durumlar; `offline` = Görünmez.
+  static const statuses = ['online', 'away', 'busy', 'offline'];
 
   String? getToken() => _prefs.getString(_tokenKey);
   Future<void> setToken(String? token) async {
@@ -42,6 +46,14 @@ class AppStorage {
     }
   }
 
+  String? getPreferredStatus() {
+    final value = _prefs.getString(_preferredStatusKey);
+    return statuses.contains(value) ? value : null;
+  }
+
+  Future<void> setPreferredStatus(String? value) =>
+      setString(_preferredStatusKey, value);
+
   String? getThemeMode() => _prefs.getString(_themeModeKey);
   Future<void> setThemeMode(String? value) async {
     if (value == null) {
@@ -52,6 +64,12 @@ class AppStorage {
   }
 
   String? getString(String key) => _prefs.getString(key);
+
+  List<String> getStringList(String key) => _prefs.getStringList(key) ?? [];
+
+  Future<void> setStringList(String key, List<String> value) async {
+    await _prefs.setStringList(key, value);
+  }
 
   Future<void> setString(String key, String? value) async {
     if (value == null) {

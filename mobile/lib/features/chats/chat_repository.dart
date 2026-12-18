@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
+import '../../core/uploads.dart';
 import 'chat_models.dart';
 
 class AdminCommandResult {
@@ -113,12 +114,16 @@ class ChatRepository {
     String? name,
   }) async {
     final form = FormData.fromMap({
-      'file': await MultipartFile.fromFile(path, filename: name),
+      'file': await uploadPart(path, name ?? path.split('/').last),
     });
     final response = await _api.dio.post(
       '/chats/$conversationId/upload',
       data: form,
-      options: Options(contentType: 'multipart/form-data'),
+      options: Options(
+        contentType: 'multipart/form-data',
+        sendTimeout: const Duration(minutes: 5),
+        receiveTimeout: const Duration(minutes: 2),
+      ),
     );
     return _messageFromResponse(response);
   }
@@ -395,6 +400,16 @@ class ChatRepository {
 
   Future<void> joinInvite(String token) async {
     await _api.dio.post('/groups/invites/$token/join');
+  }
+
+  /// Paylaşılan grup kartının güncel bilgileri.
+  Future<Map<String, dynamic>> fetchGroupSharePreview(int groupId) async {
+    final response = await _api.dio.get('/groups/$groupId/share-preview');
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
+
+  Future<void> joinSharedGroup(int groupId) async {
+    await _api.dio.post('/groups/$groupId/share-join');
   }
 
   Future<void> leaveGroup(int groupId) async {

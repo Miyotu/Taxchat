@@ -40,9 +40,10 @@ const UserSettings = sequelize.define('UserSettings', {
         type: DataTypes.BOOLEAN,
         defaultValue: true
     },
+    // 0 = unused sessions never close by themselves
     session_timeout_minutes: {
         type: DataTypes.INTEGER,
-        defaultValue: 10080
+        defaultValue: 0
     },
     location_sharing_enabled: {
         type: DataTypes.BOOLEAN,

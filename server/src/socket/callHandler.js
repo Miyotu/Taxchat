@@ -1,3 +1,4 @@
+const { groupCallError } = require('../utils/moderationRules');
 const { CallHistory, CallParticipant, User, ConversationMember } = require('../models');
 
 // Active calls storage
@@ -13,6 +14,12 @@ module.exports = (io, socket) => {
             
             if (targetUserIds.length === 0) {
                 socket.emit('error', { message: 'No target users specified' });
+                return;
+            }
+
+            const callError = await groupCallError(conversationId);
+            if (callError) {
+                socket.emit('error', { code: 'CALL_BLOCKED', message: callError });
                 return;
             }
 

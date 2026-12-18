@@ -1,25 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:dio/dio.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart';
-import 'package:just_audio/just_audio.dart';
 
+import '../../core/app_nav.dart';
 import '../../core/app_preferences.dart';
+import '../../core/message_text.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
-import '../../core/config.dart';
 import 'chat_models.dart';
 import 'chat_providers.dart';
 import 'chat_repository.dart';
+import 'composer_widgets.dart';
 import 'group_info_screen.dart';
 import 'message_thread_controller.dart';
-import '../calls/call_list_screen.dart';
+import 'share_cards.dart';
+import '../calls/call_room_screen.dart';
+import '../profile/full_profile_screen.dart';
+import '../profile/mini_profile.dart';
+import '../profile/profile_actions.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key, required this.conversation});
@@ -34,6 +34,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _messageController = TextEditingController();
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  final _attachments = PendingAttachments();
+  bool _submitting = false;
+  late final MessageThreadController _thread;
   bool _searchOpen = false;
   List<ChatMessage> _searchResults = [];
   bool _searching = false;
@@ -42,8 +45,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _thread = ref.read(messageThreadProvider(widget.conversation.id).notifier);
     Future.microtask(() {
-      ref.read(messageThreadProvider(widget.conversation.id).notifier)
+      _thread
         ..bindSocket()
         ..loadInitial();
     });
@@ -51,10 +55,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   void dispose() {
-    ref
-        .read(messageThreadProvider(widget.conversation.id).notifier)
-        .unbindSocket();
-    ref.invalidate(chatListProvider);
+    _thread.unbindSocket();
+    // Liste yenilenirken bu ekranın ref'i artık kullanılamaz.
+    Future.microtask(() => appContainer.invalidate(chatListProvider));
+    _attachments.dispose();
     _messageController.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -63,17 +67,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _send() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty) return;
-    _messageController.clear();
+    if (_submitting || (text.isEmpty && _attachments.isEmpty)) return;
 
-    if (text.startsWith('/')) {
+    if (text.startsWith('/') && _attachments.isEmpty) {
+      _messageController.clear();
       await _runAdminCommand(text);
       return;
     }
 
-    await ref
-        .read(messageThreadProvider(widget.conversation.id).notifier)
-        .sendMessage(text);
+    // Önce metin, sonra bekleyen dosyalar sırayla gider.
+    setState(() => _submitting = true);
+    final files = _attachments.take();
+    _messageController.clear();
+    if (text.isNotEmpty && !await _thread.sendMessage(text) && mounted) {
+      _messageController.text = text;
+    }
+    final failed = <PendingAttachment>[];
+    for (final file in files) {
+      if (!await _thread.uploadFile(file.path, name: file.name)) {
+        failed.add(file);
+      }
+    }
+    if (!mounted) return;
+    if (failed.isNotEmpty) _attachments.add(failed);
+    setState(() => _submitting = false);
     _scrollToBottom();
   }
 
@@ -195,13 +212,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  // Yeni eklenen mesajın yüksekliği ancak sonraki karede belli olur.
   void _scrollToBottom() {
-    if (!_scrollController.hasClients) return;
-    _scrollController.animateTo(
-      _scrollController.position.maxScrollExtent + 120,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   // Sohbet ilk açıldığında en son (en yeni) mesaja anında konumlanır.
@@ -258,7 +278,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ? null
             : OutlinedButton.icon(
                 onPressed: () => ref
-                    .read(messageThreadProvider(widget.conversation.id).notifier)
+                    .read(
+                      messageThreadProvider(widget.conversation.id).notifier,
+                    )
                     .loadInitial(),
                 icon: const Icon(Icons.refresh),
                 label: const Text('Tekrar Dene'),
@@ -320,7 +342,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               onBack: () {
                 Navigator.of(context).maybePop();
               },
-              onTitleTap: widget.conversation.isGroup ? _openGroupInfo : null,
+              onTitleTap: widget.conversation.isGroup
+                  ? _openGroupInfo
+                  : () => showMiniProfile(widget.conversation.otherUserId ?? 0),
               onSearch: () => setState(() => _searchOpen = !_searchOpen),
               onAudioCall: () => _openCallSheet(video: false),
               onVideoCall: () => _openCallSheet(video: true),
@@ -353,11 +377,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
             if (threadState.loading && threadState.messages.isNotEmpty)
               LinearProgressIndicator(minHeight: 2, color: colors.primary),
-            _MessageComposer(
+            ChatComposer(
               controller: _messageController,
+              attachments: _attachments,
               onSend: _send,
               onOpenTools: _openComposerTools,
-              sending: threadState.sending,
+              onEmoji: _openEmojiSheet,
+              sending: threadState.sending || _submitting,
             ),
           ],
         ),
@@ -412,7 +438,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       border: Border.all(color: colors.border),
                     ),
                     child: Text(
-                      message.content ?? message.fileName ?? 'Mesaj',
+                      messagePreview(message.content) ??
+                          message.fileName ??
+                          'Mesaj',
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -443,6 +471,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.conversation.otherUserId != null)
+                TaxActionTile(
+                  icon: Icons.person_outline,
+                  title: 'Profili görüntüle',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    openFullProfile(widget.conversation.otherUserId!);
+                  },
+                ),
               TaxActionTile(
                 icon: Icons.notifications_off_outlined,
                 title: 'Sessize Al',
@@ -469,7 +506,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 destructive: true,
                 onTap: () {
                   Navigator.of(context).pop();
-                  _showSnack('Rapor ekranı arkadaş profilinden açılabilir');
+                  showReportUserSheet(
+                    widget.conversation.otherUserId ?? 0,
+                    widget.conversation.name,
+                  );
                 },
               ),
             ],
@@ -545,117 +585,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     Navigator.of(context).pop();
-    final socket = ref.read(socketServiceProvider);
-    await socket.connect();
-    late void Function(dynamic) handler;
-    handler = (data) {
-      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
-      final callId = int.tryParse(map['callId']?.toString() ?? '');
-      if (callId == null || !mounted) return;
-      socket.off('call:initiated', handler);
-      Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CallRoomScreen(
-          video: video,
-          callId: callId,
-          isCaller: true,
-          participantName: widget.conversation.name,
-        ),
-      ));
-    };
-    socket.on('call:initiated', handler);
-    socket.emit('call:initiate', {
-      'targetUserId': targetUserId,
-      'callType': video ? 'video' : 'voice',
-      'conversationId': widget.conversation.id,
-    });
+    await startUserCall(
+      targetUserId: targetUserId,
+      conversationId: widget.conversation.id,
+      name: widget.conversation.name,
+      avatarUrl: widget.conversation.avatarUrl,
+      video: video,
+    );
   }
 
   void _openComposerTools() {
-    showDialog(
-      context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _ModalHeading(title: 'Mesaja ekle'),
-              const SizedBox(height: 14),
-              _ToolGrid(
-                actions: [
-                  _ToolAction(
-                    Icons.attach_file,
-                    'Dosya',
-                    _pickAndSendFile,
-                  ),
-                  _ToolAction(
-                    Icons.image_outlined,
-                    'Görsel',
-                    _pickAndSendImage,
-                  ),
-                  _ToolAction(
-                    Icons.gif_box_outlined,
-                    'GIF',
-                    () => _openQuickSend('gif'),
-                  ),
-                  _ToolAction(
-                    Icons.emoji_emotions_outlined,
-                    'Emoji',
-                    _openEmojiSheet,
-                  ),
-                  _ToolAction(
-                    Icons.sticky_note_2_outlined,
-                    'Sticker',
-                    () => _openQuickSend('sticker'),
-                  ),
-                  _ToolAction(
-                    Icons.mic_none,
-                    'Sesli Mesaj',
-                    _openVoiceRecorder,
-                  ),
-                  _ToolAction(Icons.poll_outlined, 'Anket', _openPollSheet),
-                  _ToolAction(
-                    Icons.location_on_outlined,
-                    'Konum',
-                    _shareLocation,
-                  ),
-                  _ToolAction(
-                    Icons.event_outlined,
-                    'Hatırlatıcı',
-                    _createReminder,
-                  ),
-                ],
-              ),
-            ],
-          )),
-        ),
+    showComposerTools(context, [
+      ToolAction(Icons.attach_file, 'Dosya', _attachments.pickFiles),
+      ToolAction(Icons.image_outlined, 'Görsel', _attachments.pickImages),
+      ToolAction(Icons.photo_camera_outlined, 'Kamera', _attachments.takePhoto),
+      ToolAction(Icons.gif_box_outlined, 'GIF', () => _openQuickSend('gif')),
+      ToolAction(
+        Icons.sticky_note_2_outlined,
+        'Çıkartma',
+        () => _openQuickSend('sticker'),
       ),
-    );
-  }
-
-  Future<void> _pickAndSendFile() async {
-    Navigator.of(context).pop();
-    final file = await openFile();
-    if (file == null) return;
-    await ref.read(messageThreadProvider(widget.conversation.id).notifier)
-        .uploadFile(file.path, name: file.name);
-  }
-
-  Future<void> _pickAndSendImage() async {
-    Navigator.of(context).pop();
-    final image = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 92,
-    );
-    if (image == null) return;
-    await ref.read(messageThreadProvider(widget.conversation.id).notifier)
-        .uploadFile(image.path, name: image.name);
+      ToolAction(Icons.mic_none, 'Sesli mesaj', _openVoiceRecorder),
+      ToolAction(Icons.poll_outlined, 'Anket', _openPollSheet),
+      ToolAction(Icons.location_on_outlined, 'Konum', _shareLocation),
+      ToolAction(Icons.event_outlined, 'Hatırlatıcı', _createReminder),
+    ]);
   }
 
   Future<void> _shareLocation() async {
-    Navigator.of(context).pop();
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -666,13 +623,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     final position = await Geolocator.getCurrentPosition();
-    final url = 'https://maps.google.com/?q=${position.latitude},${position.longitude}';
-    await ref.read(messageThreadProvider(widget.conversation.id).notifier)
+    final url =
+        'https://maps.google.com/?q=${position.latitude},${position.longitude}';
+    await ref
+        .read(messageThreadProvider(widget.conversation.id).notifier)
         .sendTyped(content: '📍 Konumum\n$url');
   }
 
   Future<void> _createReminder() async {
-    Navigator.of(context).pop();
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
@@ -681,69 +639,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       initialDate: now,
     );
     if (date == null || !mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
     if (time == null) return;
-    final reminder = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    await ref.read(messageThreadProvider(widget.conversation.id).notifier)
-        .sendTyped(content: '📅 Hatırlatıcı · ${DateFormat('dd.MM.yyyy HH:mm').format(reminder)}');
+    final reminder = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    await ref
+        .read(messageThreadProvider(widget.conversation.id).notifier)
+        .sendTyped(
+          content:
+              '📅 Hatırlatıcı · ${DateFormat('dd.MM.yyyy HH:mm').format(reminder)}',
+        );
   }
 
-  void _openEmojiSheet() {
-    Navigator.of(context).pop();
-    showDialog(
-      context: context,
-      builder: (_) => Dialog(child: _EmojiSheet(
-        onSelected: (emoji) {
-          _messageController.text += emoji;
-          _messageController.selection = TextSelection.collapsed(
-            offset: _messageController.text.length,
-          );
-          Navigator.of(context).pop();
-        },
-      )),
+  Future<void> _openEmojiSheet() async {
+    final emoji = await pickEmoji(context);
+    if (emoji != null && mounted) insertText(_messageController, emoji);
+  }
+
+  Future<void> _openQuickSend(String type) async {
+    final asset = await pickExpression(context, type);
+    if (asset == null) return;
+    await _thread.sendTyped(
+      content: asset['name'],
+      messageType: type,
+      fileUrl: asset['url'],
     );
   }
 
-  void _openQuickSend(String type) {
-    Navigator.of(context).pop();
-    showDialog(
-      context: context,
-      builder: (_) => Dialog(
-        child: _AssetPickerDialog(
-          type: type,
-          onSelected: (asset) async {
-            Navigator.of(context).pop();
-            await ref.read(messageThreadProvider(widget.conversation.id).notifier)
-                .sendTyped(
-                  content: asset['name']?.toString(),
-                  messageType: type,
-                  fileUrl: asset['url']?.toString(),
-                );
-          },
-        ),
-      ),
-    );
-  }
-
-  void _openVoiceRecorder() {
-    Navigator.of(context).pop();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => Dialog(
-        child: _VoiceRecorderDialog(
-          onRecorded: (path) async {
-            Navigator.of(context).pop();
-            await ref.read(messageThreadProvider(widget.conversation.id).notifier)
-                .uploadFile(path, name: 'sesli-mesaj.m4a');
-          },
-        ),
-      ),
-    );
+  Future<void> _openVoiceRecorder() async {
+    final note = await recordVoiceNote(context);
+    if (note == null) return;
+    await _thread.uploadFile(note.path, name: note.name);
+    if (mounted) _scrollToBottom();
   }
 
   void _openPollSheet() {
-    Navigator.of(context).pop();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -772,7 +710,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (isMine && !message.isDeleted)
+              if (isMine &&
+                  !message.isDeleted &&
+                  parseShare(message.content) == null)
                 TaxActionTile(
                   icon: Icons.edit_outlined,
                   title: 'Mesajı Düzenle',
@@ -904,19 +844,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  void _openReactionSheet(ChatMessage message) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => _EmojiSheet(
-        onSelected: (emoji) {
-          Navigator.of(context).pop();
-          ref
-              .read(messageThreadProvider(widget.conversation.id).notifier)
-              .react(message, emoji);
-        },
-      ),
-    );
+  Future<void> _openReactionSheet(ChatMessage message) async {
+    final emoji = await pickEmoji(context);
+    if (emoji != null) await _thread.react(message, emoji);
   }
 }
 
@@ -946,7 +876,7 @@ class _ChatHeader extends StatelessWidget {
     final colors = context.colors;
     final subtitle = conversation.isGroup
         ? '${conversation.memberCount ?? 0} üye'
-        : 'Çevrimiçi';
+        : formatStatus(conversation.otherUserStatus);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
@@ -972,7 +902,9 @@ class _ChatHeader extends StatelessWidget {
                     TaxAvatar(
                       name: conversation.name,
                       avatarUrl: conversation.avatarUrl,
-                      status: conversation.isGroup ? null : 'online',
+                      status: conversation.isGroup
+                          ? null
+                          : conversation.otherUserStatus ?? 'offline',
                       radius: 22,
                     ),
                     const SizedBox(width: 10),
@@ -1087,8 +1019,16 @@ class _MessageBubble extends StatelessWidget {
             preferences.timeFormat == '12' ? 'h:mm a' : 'HH:mm',
           ).format(message.createdAt!.toLocal())
         : '';
-    final bubbleColor = isMine ? colors.sent : colors.received;
+    final share = message.isDeleted ? null : parseShare(message.content);
+    // Kişi ve grup kartları balonsuz çizilir.
+    final isCard = isProfileShare(share);
+    final bubbleColor = isCard
+        ? Colors.transparent
+        : isMine
+        ? colors.sent
+        : colors.received;
     final textColor = isMine ? Colors.white : colors.text;
+    final metaColor = isMine && !isCard ? Colors.white70 : colors.textFaint;
     final maxWidth =
         MediaQuery.of(context).size.width * preferences.messageMaxWidthFactor;
 
@@ -1110,20 +1050,25 @@ class _MessageBubble extends StatelessWidget {
                     message.senderName != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 6, bottom: 3),
-                    child: Text(
-                      message.senderName!,
-                      style: TextStyle(
-                        color: colors.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                    child: GestureDetector(
+                      onTap: () => showMiniProfile(message.senderId),
+                      child: Text(
+                        message.senderName!,
+                        style: TextStyle(
+                          color: colors.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
                 Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: preferences.compactMode ? 11 : 14,
-                    vertical: preferences.compactMode ? 8 : 10,
-                  ),
+                  padding: isCard
+                      ? EdgeInsets.zero
+                      : EdgeInsets.symmetric(
+                          horizontal: preferences.compactMode ? 11 : 14,
+                          vertical: preferences.compactMode ? 8 : 10,
+                        ),
                   decoration: BoxDecoration(
                     color: message.isDeleted
                         ? colors.surfaceAlt
@@ -1140,7 +1085,9 @@ class _MessageBubble extends StatelessWidget {
                     ),
                   ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: isCard
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
                     children: [
                       if (message.isDeleted)
                         Text(
@@ -1167,9 +1114,11 @@ class _MessageBubble extends StatelessWidget {
                               ],
                             ),
                           ),
-                        if (message.content?.isNotEmpty == true)
+                        if (isCard)
+                          SharedProfileCard(share!)
+                        else if (message.content?.isNotEmpty == true)
                           _MessageContent(
-                            content: message.content!,
+                            content: messageText(message.content!),
                             textColor: textColor,
                             preferences: preferences,
                           ),
@@ -1212,9 +1161,7 @@ class _MessageBubble extends StatelessWidget {
                                   fontSize: 11,
                                   color: message.isDeleted
                                       ? colors.textFaint
-                                      : isMine
-                                      ? Colors.white70
-                                      : colors.textFaint,
+                                      : metaColor,
                                 ),
                               ),
                               if (message.isEdited) ...[
@@ -1223,9 +1170,7 @@ class _MessageBubble extends StatelessWidget {
                                   'düzenlendi',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: isMine
-                                        ? Colors.white70
-                                        : colors.textFaint,
+                                    color: metaColor,
                                   ),
                                 ),
                               ],
@@ -1233,13 +1178,11 @@ class _MessageBubble extends StatelessWidget {
                               if (isMine && !message.isDeleted) ...[
                                 const SizedBox(width: 5),
                                 Icon(
-                                  message.isRead
-                                      ? Icons.done_all
-                                      : Icons.done,
+                                  message.isRead ? Icons.done_all : Icons.done,
                                   size: 14,
                                   color: message.isRead
                                       ? const Color(0xFF7CC7FF)
-                                      : Colors.white70,
+                                      : metaColor,
                                 ),
                               ],
                             ],
@@ -1273,8 +1216,9 @@ class _MessageContent extends StatelessWidget {
     final codePattern = RegExp(r'```(\w+)?\n([\s\S]*?)```');
     final matches = codePattern.allMatches(content).toList();
     if (matches.isEmpty) {
-      return Text(
+      return MessageText(
         content,
+        linkColor: textColor,
         style: TextStyle(
           color: textColor,
           height: preferences.lineHeight,
@@ -1368,12 +1312,6 @@ class _CodeBlock extends StatelessWidget {
   }
 }
 
-String _mediaUrl(String? value) {
-  final raw = value?.trim() ?? '';
-  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-  return raw.isEmpty ? '' : '${AppConfig.mediaBaseUrl}${raw.startsWith('/') ? raw : '/$raw'}';
-}
-
 class _MediaPreview extends StatelessWidget {
   const _MediaPreview({required this.message, required this.isMine});
 
@@ -1383,118 +1321,30 @@ class _MediaPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final url = _mediaUrl(message.fileUrl);
-    if (url.isNotEmpty && const ['image', 'gif', 'sticker'].contains(message.messageType)) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: message.messageType == 'sticker' ? 150 : 260,
-            maxHeight: message.messageType == 'sticker' ? 150 : 260,
-          ),
-          child: Image.network(url, fit: BoxFit.contain),
-        ),
+    final url = mediaUrl(message.fileUrl);
+    final type = message.messageType;
+    if (url.isNotEmpty && const ['image', 'gif', 'sticker'].contains(type)) {
+      return MessageImage(url: url, sticker: type == 'sticker');
+    }
+    final foreground = isMine ? Colors.white : null;
+    final background = isMine
+        ? Colors.black.withValues(alpha: 0.18)
+        : colors.surface;
+    if (url.isNotEmpty && type == 'audio') {
+      return AudioMessagePlayer(
+        key: ValueKey(url),
+        url: url,
+        foreground: foreground,
+        background: background,
       );
     }
-    if (url.isNotEmpty && message.messageType == 'audio') {
-      return _AudioMessagePlayer(url: url, isMine: isMine);
-    }
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: isMine ? 0.18 : 1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            _fileIcon(message.messageType),
-            color: isMine ? Colors.white : colors.primary,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              message.fileName ?? message.messageType,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: isMine ? Colors.white : colors.text),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AudioMessagePlayer extends StatefulWidget {
-  const _AudioMessagePlayer({required this.url, required this.isMine});
-  final String url;
-  final bool isMine;
-
-  @override
-  State<_AudioMessagePlayer> createState() => _AudioMessagePlayerState();
-}
-
-class _AudioMessagePlayerState extends State<_AudioMessagePlayer> {
-  final AudioPlayer _player = AudioPlayer();
-
-  @override
-  void initState() {
-    super.initState();
-    _player.setUrl(widget.url).catchError((_) => null);
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      width: 230,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: widget.isMine ? .18 : 1),
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: StreamBuilder<PlayerState>(
-        stream: _player.playerStateStream,
-        builder: (_, snapshot) {
-          final playing = snapshot.data?.playing == true;
-          return Row(children: [
-            IconButton.filledTonal(
-              onPressed: () => playing ? _player.pause() : _player.play(),
-              icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Sesli mesaj', style: TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 5),
-              Row(
-                children: List.generate(
-                  14,
-                  (i) => Expanded(
-                    child: Container(
-                      height: 4.0 + (i % 5) * 2.0,
-                      margin: const EdgeInsets.symmetric(horizontal: 1),
-                      decoration: BoxDecoration(
-                        color: colors.textMuted.withValues(alpha: .55),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ])),
-          ]);
-        },
-      ),
+    return FileMessageCard(
+      name: message.fileName ?? type,
+      size: message.fileSize ?? 0,
+      icon: _fileIcon(type),
+      foreground: foreground,
+      background: background,
+      onTap: () => openMedia(url),
     );
   }
 }
@@ -1633,383 +1483,6 @@ class _PollCardState extends State<_PollCard> {
             style: TextStyle(color: colors.textFaint, fontSize: 11),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _MessageComposer extends StatelessWidget {
-  const _MessageComposer({
-    required this.controller,
-    required this.onSend,
-    required this.onOpenTools,
-    required this.sending,
-  });
-
-  final TextEditingController controller;
-  final VoidCallback onSend;
-  final VoidCallback onOpenTools;
-  final bool sending;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-        decoration: BoxDecoration(
-          color: colors.sidebar,
-          border: Border(top: BorderSide(color: colors.border)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            IconButton(
-              tooltip: 'Ekle',
-              icon: const Icon(Icons.add_circle_outline),
-              color: colors.textMuted,
-              onPressed: onOpenTools,
-            ),
-            Expanded(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 46),
-                decoration: BoxDecoration(
-                  color: colors.surfaceAlt,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.border),
-                ),
-                child: TextField(
-                  controller: controller,
-                  minLines: 1,
-                  maxLines: 5,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    hintText: 'Mesaj yaz...',
-                    isDense: true,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 13,
-                    ),
-                    hintStyle: TextStyle(color: colors.textFaint),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 46,
-              height: 46,
-              child: IconButton.filled(
-                tooltip: 'Gönder',
-                style: IconButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                icon: sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send),
-                onPressed: sending ? null : onSend,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModalHeading extends StatelessWidget {
-  const _ModalHeading({required this.title, this.subtitle});
-  final String title;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-            if (subtitle != null) Text(subtitle!, style: TextStyle(color: context.colors.textMuted, fontSize: 12)),
-          ],
-        ),
-      ),
-      IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close)),
-    ],
-  );
-}
-
-class _AssetPickerDialog extends ConsumerStatefulWidget {
-  const _AssetPickerDialog({required this.type, required this.onSelected});
-  final String type;
-  final ValueChanged<Map<String, dynamic>> onSelected;
-
-  @override
-  ConsumerState<_AssetPickerDialog> createState() => _AssetPickerDialogState();
-}
-
-class _AssetPickerDialogState extends ConsumerState<_AssetPickerDialog> {
-  final _search = TextEditingController();
-  List<Map<String, dynamic>> _items = [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load([String query = '']) async {
-    setState(() => _loading = true);
-    try {
-      if (widget.type == 'gif') {
-        final path = query.trim().isEmpty ? 'trending' : 'search';
-        final response = await Dio().get(
-          'https://api.giphy.com/v1/gifs/$path',
-          queryParameters: {
-            'api_key': 'GlVGYHkr3WSBnllca54iNt0yFbjz7L65',
-            'limit': 30,
-            'rating': 'pg-13',
-            if (query.trim().isNotEmpty) 'q': query.trim(),
-          },
-        );
-        final data = (response.data['data'] as List? ?? const []);
-        _items = data.whereType<Map>().map((raw) {
-          final item = Map<String, dynamic>.from(raw);
-          final images = item['images'] as Map? ?? const {};
-          final preview = images['fixed_width_small'] as Map? ?? images['fixed_width'] as Map? ?? const {};
-          final original = images['original'] as Map? ?? preview;
-          return {
-            'name': item['title']?.toString() ?? 'GIF',
-            'preview': preview['url']?.toString() ?? '',
-            'url': original['url']?.toString() ?? preview['url']?.toString() ?? '',
-          };
-        }).where((item) => item['url'].toString().isNotEmpty).toList();
-      } else {
-        final assets = await ref.read(chatRepositoryProvider).fetchInteractionAssets();
-        final stickers = assets['stickers'] as List? ?? const [];
-        _items = stickers.whereType<Map>().map((raw) {
-          final item = Map<String, dynamic>.from(raw);
-          return {
-            'name': item['name']?.toString() ?? 'Sticker',
-            'preview': item['imageUrl']?.toString() ?? '',
-            'url': item['imageUrl']?.toString() ?? '',
-          };
-        }).where((item) => item['url'].toString().isNotEmpty).toList();
-      }
-    } catch (_) {
-      _items = [];
-    }
-    if (mounted) setState(() => _loading = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 420,
-      height: 520,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            _ModalHeading(title: widget.type == 'gif' ? 'GIF seç' : 'Sticker seç'),
-            if (widget.type == 'gif') ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: _search,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'GIF ara...'),
-                onSubmitted: _load,
-              ),
-            ],
-            const SizedBox(height: 10),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _items.isEmpty
-                      ? const Center(child: Text('İçerik bulunamadı'))
-                      : GridView.builder(
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            mainAxisSpacing: 8,
-                            crossAxisSpacing: 8,
-                          ),
-                          itemCount: _items.length,
-                          itemBuilder: (_, index) {
-                            final item = _items[index];
-                            return InkWell(
-                              onTap: () => widget.onSelected(item),
-                              borderRadius: BorderRadius.circular(12),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: context.colors.surfaceAlt,
-                                  border: Border.all(color: context.colors.border),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(11),
-                                  child: Image.network(_mediaUrl(item['preview']?.toString()), fit: BoxFit.cover),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _VoiceRecorderDialog extends StatefulWidget {
-  const _VoiceRecorderDialog({required this.onRecorded});
-  final ValueChanged<String> onRecorded;
-
-  @override
-  State<_VoiceRecorderDialog> createState() => _VoiceRecorderDialogState();
-}
-
-class _VoiceRecorderDialogState extends State<_VoiceRecorderDialog> {
-  final AudioRecorder _recorder = AudioRecorder();
-  bool _recording = false;
-
-  Future<void> _toggle() async {
-    if (_recording) {
-      final path = await _recorder.stop();
-      if (path != null) widget.onRecorded(path);
-      return;
-    }
-    if (!await _recorder.hasPermission()) return;
-    final directory = await getTemporaryDirectory();
-    final path = '${directory.path}/voice-${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-    if (mounted) setState(() => _recording = true);
-  }
-
-  @override
-  void dispose() {
-    _recorder.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const _ModalHeading(title: 'Sesli mesaj'),
-        const SizedBox(height: 22),
-        Icon(_recording ? Icons.graphic_eq : Icons.mic_none, size: 54, color: _recording ? context.colors.error : context.colors.primary),
-        const SizedBox(height: 12),
-        Text(_recording ? 'Kayıt devam ediyor' : 'Kaydı başlatmaya hazır'),
-        const SizedBox(height: 18),
-        FilledButton.icon(
-          onPressed: _toggle,
-          icon: Icon(_recording ? Icons.stop : Icons.mic),
-          label: Text(_recording ? 'Durdur ve Gönder' : 'Kaydı Başlat'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _ToolAction {
-  const _ToolAction(this.icon, this.label, this.onTap);
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-}
-
-class _ToolGrid extends StatelessWidget {
-  const _ToolGrid({required this.actions});
-
-  final List<_ToolAction> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GridView.count(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 3,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.12,
-      children: [
-        for (final action in actions)
-          InkWell(
-            onTap: action.onTap,
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: colors.border),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(action.icon, color: colors.primary),
-                  const SizedBox(height: 8),
-                  Text(
-                    action.label,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _EmojiSheet extends StatelessWidget {
-  const _EmojiSheet({required this.onSelected});
-
-  final ValueChanged<String> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    const emojis = [
-      '😀','😃','😄','😁','😅','😂','🤣','😊','😇','🙂','🙃','😉','😍','🥰','😘','😋','😜','🤪','🤗','🤭','🤫','🤔','😐','🙄','😬','😔','😴','🤒','🥳','😎','🤓','🧐','😕','😮','😳','🥺','😢','😭','😱','😤','😡','🤬','😈','💀','🤡','👻','👽','🤖','👋','✋','👌','✌️','🤞','🤟','🤘','🤙','👉','👈','👍','👎','✊','👊','👏','🙌','🙏','💪','👀','🧠','🫶','🐶','🐱','🐭','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐸','🐵','🐧','🐦','🦄','🐝','🦋','🐢','🐙','🐬','🦈','🍎','🍋','🍉','🍇','🍓','🍒','🍑','🥑','🍕','🍔','🍟','🌮','🍣','🍰','🎂','🍪','☕','🍺','❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','💕','💯','✅','❌','⚠️','❓','‼️','🔥','✨','⭐','🎉','🎯','🚀','⚡','💬','🔔','🇹🇷','🏳️‍🌈',
-    ];
-    return SizedBox(
-      width: 420,
-      height: 520,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(children: [
-          const _ModalHeading(title: 'Emoji seç'),
-          const SizedBox(height: 8),
-          Expanded(child: GridView.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7),
-            itemCount: emojis.length,
-            itemBuilder: (_, index) => InkWell(
-              onTap: () => onSelected(emojis[index]),
-              borderRadius: BorderRadius.circular(10),
-              child: Center(child: Text(emojis[index], style: const TextStyle(fontSize: 27))),
-            ),
-          )),
-        ]),
       ),
     );
   }

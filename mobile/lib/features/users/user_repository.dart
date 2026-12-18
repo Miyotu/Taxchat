@@ -1,6 +1,85 @@
 import 'package:dio/dio.dart';
 
 import '../../core/api_client.dart';
+import '../../core/uploads.dart';
+
+/// Profil rozeti. `iconUrl` yüklenmiş bir görsel ya da `builtin:beta` olabilir.
+class ProfileBadge {
+  const ProfileBadge({
+    required this.name,
+    this.description = '',
+    this.iconUrl,
+    this.color,
+    this.rarityLabel = '',
+    this.rarityColor,
+    this.grantedAt,
+  });
+
+  final String name;
+  final String description;
+  final String? iconUrl;
+  final String? color;
+
+  /// Nadirlik adı ve rengi; eski sunucular göndermez.
+  final String rarityLabel;
+  final String? rarityColor;
+  final DateTime? grantedAt;
+
+  String get tooltip => [
+    name,
+    rarityLabel,
+    description,
+  ].where((part) => part.isNotEmpty).join(' — ');
+
+  factory ProfileBadge.fromJson(Map<String, dynamic> json) => ProfileBadge(
+    name: json['name']?.toString() ?? '',
+    description: json['description']?.toString() ?? '',
+    iconUrl: json['iconUrl']?.toString(),
+    color: json['color']?.toString(),
+    rarityLabel: json['rarityLabel']?.toString() ?? '',
+    rarityColor: json['rarityColor']?.toString(),
+    grantedAt: _date(json['grantedAt']),
+  );
+}
+
+class ProfileLink {
+  const ProfileLink({
+    this.id,
+    this.platform = '',
+    this.label = '',
+    required this.url,
+  });
+
+  final String? id;
+  final String platform;
+  final String label;
+  final String url;
+
+  String get host =>
+      (Uri.tryParse(url)?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
+
+  factory ProfileLink.fromJson(Map<String, dynamic> json) => ProfileLink(
+    id: json['id']?.toString(),
+    platform: (json['platform'] ?? json['key'])?.toString() ?? '',
+    label: json['label']?.toString() ?? '',
+    url: json['url']?.toString() ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (id != null) 'id': id,
+    if (platform.isNotEmpty) 'platform': platform,
+    if (label.isNotEmpty) 'label': label,
+    'url': url,
+  };
+}
+
+class ProfileServer {
+  const ProfileServer({required this.id, required this.name, this.iconUrl});
+
+  final int id;
+  final String name;
+  final String? iconUrl;
+}
 
 class UserProfileDetails {
   const UserProfileDetails({
@@ -11,13 +90,28 @@ class UserProfileDetails {
     this.bio,
     this.avatarUrl,
     this.bannerUrl,
+    this.status,
     this.customStatus,
     this.profileDesign,
     this.badgeLabel,
     this.badgeColor,
+    this.badgeIconUrl,
     this.isVerified = false,
-    this.profileLinks = const {},
-    this.featuredAchievements = const [],
+    this.isBot = false,
+    this.joinDate,
+    this.badges = const [],
+    this.links = const [],
+    this.messagesSent = 0,
+    this.groupsCreated = 0,
+    this.voiceMinutes = 0,
+    this.appMinutes = 0,
+    this.mutualFriendCount = 0,
+    this.mutualFriends = const [],
+    this.mutualServerCount = 0,
+    this.mutualServers = const [],
+    this.isSelf = false,
+    this.isFriend = false,
+    this.isBlocked = false,
   });
 
   final int id;
@@ -27,18 +121,52 @@ class UserProfileDetails {
   final String? bio;
   final String? avatarUrl;
   final String? bannerUrl;
+  final String? status;
   final String? customStatus;
   final String? profileDesign;
   final String? badgeLabel;
   final String? badgeColor;
+  final String? badgeIconUrl;
   final bool isVerified;
-  final Map<String, dynamic> profileLinks;
-  final List<dynamic> featuredAchievements;
+
+  /// Resmî sunucu botu: mesaj, arama ve arkadaşlık kapalıdır.
+  final bool isBot;
+  final DateTime? joinDate;
+  final List<ProfileBadge> badges;
+  final List<ProfileLink> links;
+  final int messagesSent;
+  final int groupsCreated;
+  final int voiceMinutes;
+  final int appMinutes;
+  final int mutualFriendCount;
+  final List<UserProfileDetails> mutualFriends;
+  final int mutualServerCount;
+  final List<ProfileServer> mutualServers;
+  final bool isSelf;
+  final bool isFriend;
+  final bool isBlocked;
 
   String get visibleName =>
       displayName?.isNotEmpty == true ? displayName! : username;
 
+  /// Hesabın kendi rozet görseli (ör. sahip rozeti) ve ardından diğerleri.
+  List<ProfileBadge> get allBadges => [
+    if (badgeIconUrl?.isNotEmpty == true)
+      ProfileBadge(
+        name: badgeLabel?.isNotEmpty == true ? badgeLabel! : 'Rozet',
+        iconUrl: badgeIconUrl,
+      ),
+    ...badges,
+  ];
+
   factory UserProfileDetails.fromJson(Map<String, dynamic> json) {
+    final stats = _asMap(json['stats']);
+    final friends = _asMap(json['mutualFriends']);
+    final servers = _asMap(json['mutualServers']);
+    final legacyLinks = _asMap(json['profileLinks'] ?? json['profile_links']);
+    final links = _maps(
+      json['links'] ?? legacyLinks['entries'],
+    ).map(ProfileLink.fromJson).where((link) => link.url.isNotEmpty).toList();
     return UserProfileDetails(
       id: _int(json['id']),
       username: _string(json['username'], 'kullanici'),
@@ -47,7 +175,10 @@ class UserProfileDetails {
           json['displayName'] as String? ?? json['display_name'] as String?,
       bio: json['bio'] as String?,
       avatarUrl: json['avatarUrl'] as String? ?? json['avatar_url'] as String?,
-      bannerUrl: json['bannerUrl'] as String? ?? json['banner_url'] as String?,
+      bannerUrl:
+          json['profileBannerUrl'] as String? ??
+          json['profile_banner_url'] as String?,
+      status: json['status'] as String?,
       customStatus:
           json['customStatus'] as String? ?? json['custom_status'] as String?,
       profileDesign:
@@ -56,18 +187,66 @@ class UserProfileDetails {
           json['badgeLabel'] as String? ?? json['badge_label'] as String?,
       badgeColor:
           json['badgeColor'] as String? ?? json['badge_color'] as String?,
-      isVerified: json['isVerified'] == true || json['is_verified'] == true,
-      profileLinks:
-          (json['profileLinks'] as Map<String, dynamic>?) ??
-          (json['profile_links'] as Map<String, dynamic>?) ??
-          const {},
-      featuredAchievements:
-          (json['featuredAchievements'] as List<dynamic>?) ??
-          (json['featured_achievements'] as List<dynamic>?) ??
-          const [],
+      badgeIconUrl:
+          json['badgeIconUrl'] as String? ?? json['badge_icon_url'] as String?,
+      isBot: json['isBot'] == true,
+      // Bot kendi onay rozetini taşır.
+      isVerified:
+          json['isBot'] != true &&
+          (json['isVerified'] == true || json['is_verified'] == true),
+      joinDate: _date(json['joinDate']),
+      badges: _maps(json['badges'])
+          .map(ProfileBadge.fromJson)
+          .where((badge) => badge.name.isNotEmpty)
+          .toList(),
+      links: links.isNotEmpty
+          ? links
+          : [
+              for (final (key, label) in const [
+                ('website', 'Website'),
+                ('github', 'GitHub'),
+                ('social', 'Bağlantı'),
+              ])
+                if ((legacyLinks[key]?.toString() ?? '').isNotEmpty)
+                  ProfileLink(
+                    platform: key,
+                    label: label,
+                    url: legacyLinks[key].toString(),
+                  ),
+            ],
+      messagesSent: _int(stats['messagesSent']),
+      groupsCreated: _int(stats['groupsCreated']),
+      voiceMinutes: _int(stats['voiceMinutes']),
+      appMinutes: _int(stats['appMinutes']),
+      mutualFriendCount: _int(friends['count']),
+      mutualFriends: _maps(
+        friends['users'],
+      ).map(UserProfileDetails.fromJson).toList(),
+      mutualServerCount: _int(servers['count']),
+      mutualServers: [
+        for (final server in _maps(servers['servers']))
+          ProfileServer(
+            id: _int(server['id']),
+            name: _string(server['name'], 'Sunucu'),
+            iconUrl: server['iconUrl'] as String?,
+          ),
+      ],
+      isSelf: json['isSelf'] == true,
+      isFriend: json['isFriend'] == true,
+      isBlocked: json['isBlocked'] == true,
     );
   }
 }
+
+Map<String, dynamic> _asMap(dynamic value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};
+
+List<Map<String, dynamic>> _maps(dynamic value) => value is List
+    ? value
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList()
+    : const [];
 
 class SessionInfo {
   const SessionInfo({
@@ -307,7 +486,7 @@ class UserRepository {
     String? bio,
     String? customStatus,
     String? profileDesign,
-    Map<String, dynamic>? profileLinks,
+    List<ProfileLink>? links,
   }) async {
     final response = await _api.dio.put(
       '/users/me',
@@ -317,7 +496,8 @@ class UserRepository {
         if (bio != null) 'bio': bio,
         if (customStatus != null) 'customStatus': customStatus,
         if (profileDesign != null) 'profileDesign': profileDesign,
-        if (profileLinks != null) 'profileLinks': profileLinks,
+        if (links != null)
+          'profileLinks': {'entries': links.map((e) => e.toJson()).toList()},
       },
     );
     return UserProfileDetails.fromJson(_payload(response.data));
@@ -540,19 +720,22 @@ class UserRepository {
     await _api.dio.post('/users/me/delete', data: {'password': password});
   }
 
-  Future<void> updateStatus(String status) async {
-    await _api.dio.put('/users/me/status', data: {'status': status});
+  Future<void> removeFriend(int userId) async {
+    await _api.dio.delete('/users/$userId/friend');
   }
 
-  Future<List<dynamic>> fetchAchievements() async {
-    final response = await _api.dio.get('/users/me/achievements');
-    return _listRaw(response.data);
+  Future<String?> uploadAvatar(String path, String name) async {
+    final response = await _api.dio.post(
+      '/users/me/avatar',
+      data: FormData.fromMap({'avatar': await uploadPart(path, name)}),
+    );
+    return _payload(response.data)['avatarUrl'] as String?;
   }
 
-  Future<void> updateFeaturedAchievements(List<int> ids) async {
-    await _api.dio.put(
-      '/users/me/featured-achievements',
-      data: {'achievementIds': ids},
+  Future<void> uploadBanner(String path, String name) async {
+    await _api.dio.post(
+      '/users/me/banner',
+      data: FormData.fromMap({'banner': await uploadPart(path, name)}),
     );
   }
 }
@@ -608,8 +791,11 @@ String apiErrorMessage(
 ]) {
   if (error is DioException) {
     final data = error.response?.data;
-    if (data is Map<String, dynamic>) {
-      return data['message'] as String? ?? fallback;
+    if (data is Map && data['message'] is String) {
+      return data['message'] as String;
+    }
+    if (error.response == null) {
+      return 'Sunucuya ulaşılamadı. Bağlantını kontrol et.';
     }
   }
   return fallback;

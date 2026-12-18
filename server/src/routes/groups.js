@@ -47,6 +47,12 @@ router.post('/invites/:token/join', [
     validateRequest
 ], groupController.joinWithInvite);
 
+// Live details for a shared group card (members, or anyone if the group is shareable)
+router.get('/:id/share-preview', [
+    param('id').isInt().withMessage('Geçersiz grup ID'),
+    validateRequest
+], groupController.getSharePreview);
+
 router.post('/:id/share-join', [
     param('id').isInt().withMessage('Geçersiz grup ID'),
     validateRequest

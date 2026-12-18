@@ -26,25 +26,46 @@ class ApiClient {
         },
         onError: (error, handler) async {
           final requestOptions = error.requestOptions;
-          final isAuthEndpoint = requestOptions.path.contains('/auth/');
+          // socket-token oturum açmış kullanıcıya aittir; 401'de yenilenebilir.
+          final isAuthEndpoint =
+              requestOptions.path.contains('/auth/') &&
+              !requestOptions.path.endsWith('/auth/socket-token');
           final alreadyRetried = requestOptions.extra['__retried'] == true;
+          // Şifre isteyen yönetici işlemi; token yenilemek işe yaramaz.
+          final body = error.response?.data;
+          final needsPassword =
+              body is Map && body['code'] == 'REAUTH_REQUIRED';
 
           // Access token süresi dolduysa (401) refresh token ile yenile ve
           // isteği bir kez daha dene. Böylece "oturum süresi doldu" hatası
           // yalnızca refresh de başarısız olursa gösterilir.
           if (error.response?.statusCode == 401 &&
               !isAuthEndpoint &&
+              !needsPassword &&
               !alreadyRetried) {
             final newToken = await _refreshToken();
             if (newToken != null && newToken.isNotEmpty) {
               try {
                 requestOptions.extra['__retried'] = true;
                 requestOptions.headers['Authorization'] = 'Bearer $newToken';
+                // Gönderilmiş bir form yeniden kullanılamaz; kopyası gider.
+                final body = requestOptions.data;
+                if (body is FormData) requestOptions.data = body.clone();
                 final retryResponse = await _dio.fetch(requestOptions);
                 return handler.resolve(retryResponse);
               } on DioException catch (retryError) {
                 return handler.next(retryError);
               }
+            }
+            // Yenileme yalnızca geçici olarak başarısızsa 401 iletilmez; yoksa
+            // ekranlar oturumu kapatır.
+            if (_storage.getRefreshToken()?.isNotEmpty == true) {
+              return handler.next(
+                DioException.connectionError(
+                  requestOptions: requestOptions,
+                  reason: 'Oturum şu anda yenilenemiyor',
+                ),
+              );
             }
           }
 
@@ -105,13 +126,16 @@ class ApiClient {
           return newToken;
         }
       }
+    } on DioException catch (error) {
+      // Oturumu yalnızca sunucunun açık reddi kapatır; internet kesintisi ya da
+      // sunucu hatası kapatmaz.
+      if (error.response?.statusCode == 401) {
+        await _storage.setToken(null);
+        await _storage.setRefreshToken(null);
+      }
     } catch (_) {
-      // Refresh başarısız — aşağıda token'lar temizlenir.
+      // Beklenmeyen yanıt: bir sonraki istekte yeniden denenir.
     }
-
-    // Yenileme başarısızsa oturumu temizle ki UI giriş ekranına düşsün.
-    await _storage.setToken(null);
-    await _storage.setRefreshToken(null);
     return null;
   }
 }

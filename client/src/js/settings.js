@@ -19,7 +19,6 @@ let profileLinkDragEndedAt = 0;
 let activeAppearanceTab = 'theme';
 let activeAppearancePreviewMode = 'theme';
 let appearanceBaselineSettings = null;
-const settingsDashboardDefaults = new Map();
 const settingsDashboardBaselines = new Map();
 let currentPremiumStatus = {
     plan: null,
@@ -33,19 +32,13 @@ function readSettingsDashboardState(section) {
     return Array.from(section.querySelectorAll('input[id], select[id], textarea[id]'))
         .filter((control) => {
             const type = String(control.type || '').toLowerCase();
-            return !['button', 'submit', 'reset', 'file', 'hidden', 'password', 'text', 'email', 'url'].includes(type);
+            return !('notASetting' in control.dataset) && !['button', 'submit', 'reset', 'file', 'hidden', 'password', 'text', 'email', 'url'].includes(type);
         })
         .map((control) => ({
             id: control.id,
             kind: (control.type === 'checkbox' || control.type === 'radio') ? 'checked' : 'value',
             value: (control.type === 'checkbox' || control.type === 'radio') ? control.checked : control.value
         }));
-}
-
-function captureSettingsDashboardDefaults() {
-    document.querySelectorAll('[data-settings-dashboard]').forEach((section) => {
-        settingsDashboardDefaults.set(section.id, readSettingsDashboardState(section));
-    });
 }
 
 function applySettingsDashboardState(section, state) {
@@ -72,33 +65,164 @@ function applySettingsDashboardState(section, state) {
     });
 }
 
-function initializeSettingsDashboards() {
+function captureSettingsBaselines() {
     document.querySelectorAll('[data-settings-dashboard]').forEach((section) => {
         settingsDashboardBaselines.set(section.id, readSettingsDashboardState(section));
-        if (section.dataset.dashboardReady === 'true') return;
-        section.dataset.dashboardReady = 'true';
-
-        section.querySelector('[data-dashboard-action="reset"]')?.addEventListener('click', () => {
-            applySettingsDashboardState(section, settingsDashboardBaselines.get(section.id));
-            showToast('Bu bölüm son kaydettiğiniz değerlere döndürüldü.', 'success');
-        });
-
-        section.querySelector('[data-dashboard-action="defaults"]')?.addEventListener('click', () => {
-            applySettingsDashboardState(section, settingsDashboardDefaults.get(section.id));
-            showToast('Bu bölümün varsayılan ayarları uygulandı.', 'success');
-        });
-
-        section.querySelector('[data-dashboard-action="save"]')?.addEventListener('click', () => {
-            settingsDashboardBaselines.set(section.id, readSettingsDashboardState(section));
-            showToast('Ayarlar kaydedildi.', 'success');
-        });
     });
 }
+
+// ===== SAVE BAR =====
+// Changes are only staged until the user presses save. Dirty is worked out by
+// comparing the controls with their baselines, so undoing a change by hand
+// hides the bar again.
+const stagedSettings = new Map();
+let settingsReady = false;
+let settingsDirty = false;
+let settingsSaving = false;
+let saveBarFrame = 0;
+let profileBaseline = null;
+let savedBubbleColors = { sent: '', received: '' };
+
+function dirtyDashboards() {
+    return Array.from(document.querySelectorAll('[data-settings-dashboard]')).filter((section) => (
+        JSON.stringify(readSettingsDashboardState(section)) !== JSON.stringify(settingsDashboardBaselines.get(section.id))
+    ));
+}
+
+function isAppearanceDirty() {
+    return !!appearanceBaselineSettings
+        && JSON.stringify(captureAppearanceSettings()) !== JSON.stringify(appearanceBaselineSettings);
+}
+
+function readProfileState() {
+    return {
+        displayName: document.getElementById('profile-displayname')?.value.trim() || '',
+        bio: document.getElementById('profile-bio')?.value.trim() || '',
+        design: getProfileDesignKey(),
+        links: getValidProfileLinkEntries().map((entry) => entry.url)
+    };
+}
+
+function isProfileDirty() {
+    return !!profileBaseline && JSON.stringify(readProfileState()) !== JSON.stringify(profileBaseline);
+}
+
+function refreshSaveBar() {
+    saveBarFrame = 0;
+    if (!settingsReady) return;
+    const dirty = isProfileDirty() || isAppearanceDirty() || dirtyDashboards().length > 0;
+    if (!dirty && !settingsSaving) stagedSettings.clear();
+    const bar = document.getElementById('settings-savebar');
+    bar?.classList.toggle('is-visible', dirty);
+    if (bar) bar.inert = !dirty;
+    document.body.classList.toggle('has-savebar', dirty);
+    if (dirty !== settingsDirty) {
+        settingsDirty = dirty;
+        notifySettingsParent({ type: 'aethro-settings-dirty', dirty });
+    }
+}
+
+function queueSaveBarRefresh() {
+    if (!saveBarFrame) saveBarFrame = setTimeout(refreshSaveBar, 30);
+}
+
+function nudgeSaveBar() {
+    const bar = document.getElementById('settings-savebar');
+    if (!bar) return;
+    bar.classList.remove('is-nudged');
+    void bar.offsetWidth;
+    bar.classList.add('is-nudged');
+}
+
+function stageSetting(key, value, onSaved) {
+    stagedSettings.set(key, { value, onSaved });
+    queueSaveBarRefresh();
+}
+
+// Returns false (and tells the user) when the server refuses; the changes then
+// stay staged.
+async function persistStagedSettings() {
+    const entries = Array.from(stagedSettings);
+    const payload = {};
+    entries.forEach(([key, { value }]) => {
+        if (BACKEND_SETTING_KEYS[key]) payload[BACKEND_SETTING_KEYS[key]] = value;
+    });
+    if (Object.keys(payload).length) {
+        const data = await fetchJsonWithAuth(`${API_URL}/users/me/settings`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!data?.success) {
+            if (data) showToast(data.message || 'Ayarlar kaydedilemedi', 'error');
+            return false;
+        }
+    }
+    for (const [key, { value, onSaved }] of entries) {
+        await window.electronAPI.store.set(key, value);
+        if (LOCAL_SETTING_KEYS.has(key)) localStorage.setItem(key, String(value));
+        onSaved?.(value);
+    }
+    stagedSettings.clear();
+    return true;
+}
+
+async function saveAllSettings() {
+    refreshSaveBar();
+    if (settingsSaving || !settingsDirty) return;
+    settingsSaving = true;
+    const content = document.querySelector('.settings-content');
+    const saveButton = document.getElementById('settings-savebar-save');
+    if (content) content.inert = true;
+    if (saveButton) saveButton.disabled = true;
+    try {
+        if (isProfileDirty() && !(await saveProfileForm())) return;
+        if (!(await persistStagedSettings())) return;
+        captureSettingsBaselines();
+        captureAppearanceBaseline();
+        showToast('Değişiklikler kaydedildi', 'success');
+    } catch (error) {
+        console.error('Save settings error:', error);
+        showToast('Sunucuya ulaşılamadı. Değişiklikler kaydedilmedi.', 'error');
+    } finally {
+        settingsSaving = false;
+        if (content) content.inert = false;
+        if (saveButton) saveButton.disabled = false;
+        refreshSaveBar();
+    }
+}
+
+async function resetAllSettings() {
+    if (settingsSaving) return;
+    settingsSaving = true;
+    try {
+        const dashboards = dirtyDashboards();
+        if (isAppearanceDirty()) await restoreAppearanceBaseline();
+        dashboards.forEach((section) => applySettingsDashboardState(section, settingsDashboardBaselines.get(section.id)));
+        if (isProfileDirty()) {
+            currentUser = { ...currentUser, profileDesign: profileBaseline.design, profile_design: profileBaseline.design };
+            populateProfileForm();
+        }
+        stagedSettings.clear();
+    } finally {
+        settingsSaving = false;
+        refreshSaveBar();
+    }
+}
+
+function setupSaveBar() {
+    document.getElementById('settings-savebar-save')?.addEventListener('click', saveAllSettings);
+    document.getElementById('settings-savebar-reset')?.addEventListener('click', resetAllSettings);
+    const content = document.querySelector('.settings-content');
+    ['input', 'change', 'click', 'drop', 'dragend'].forEach((type) => content?.addEventListener(type, queueSaveBarRefresh));
+    window.addEventListener('message', (event) => {
+        if (event.data?.type === 'aethro-settings-nudge') nudgeSaveBar();
+    });
+}
+
 let emailChangeState = {
     requestId: null,
-    proposedEmail: '',
     twoFactorEnabled: false,
-    pendingProfilePayload: null,
     busy: false,
     step: 'consent'
 };
@@ -147,41 +271,6 @@ const PROFILE_LINK_PLATFORM_META = Object.freeze({
     reddit: { label: 'Reddit', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="7"/><circle cx="9" cy="13" r="1" fill="currentColor"/><circle cx="15" cy="13" r="1" fill="currentColor"/><path d="M9 17c2 1 4 1 6 0M13 7l1-4 4 1"/></svg>' },
     spotify: { label: 'Spotify', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M7 10c4-1 8-.6 11 1M8 14c3-.7 6-.4 9 .7M9 17c2-.4 4-.2 6 .5"/></svg>' },
     social: { label: 'Sosyal', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>' }
-});
-
-const APPEARANCE_DEFAULT_SETTINGS = Object.freeze({
-    theme: 'dark',
-    fontSize: 'medium',
-    roundedBubbles: true,
-    messageBubbleStyle: 'bubble',
-    messageBubbleSize: 'comfortable',
-    messageSentColor: '#5865F2',
-    messageReceivedColor: '#1a1a1a',
-    fontFamily: 'system',
-    lineHeight: '1.5',
-    listDensity: 'comfortable',
-    uiDensity: 'comfortable',
-    cornerStyle: 'soft',
-    motionIntensity: 'full',
-    scrollbarStyle: 'default',
-    iconStyle: 'regular',
-    iconSet: 'round',
-    codeBlockTheme: 'graphite',
-    chatWallpaper: '',
-    chatWallpaperOpacity: 0,
-    chatWallpaperBlur: 0,
-    timeFormat: '24',
-    dateFormat: 'locale',
-    themeUseSystem: false,
-    themeSchedule: Object.freeze({
-        enabled: false,
-        start: '22:00',
-        end: '07:00',
-        dayTheme: 'light',
-        nightTheme: 'dark'
-    }),
-    colorVisionMode: 'off',
-    highContrast: false
 });
 
 const APPEARANCE_TAB_DEFAULT_PREVIEWS = Object.freeze({
@@ -350,7 +439,7 @@ async function fetchJsonWithAuth(url, options = {}) {
                 return null;
             }
         }
-        showToast(data.message || 'Oturum gecersiz', 'error');
+        showToast(data.message || 'Oturum geçersiz', 'error');
         window.electronAPI.navigate('login');
         return null;
     }
@@ -384,12 +473,12 @@ function findPremiumPlanByKey(value) {
 
 function getPremiumFeatureLabel(key) {
     const labels = {
-        allThemes: 'Tum temalara erisim',
-        prioritySupport: 'Oncelikli destek',
+        allThemes: 'Tüm temalara erişim',
+        prioritySupport: 'Öncelikli destek',
         adFree: 'Reklamsiz deneyim',
-        betaAccess: 'Beta ozelliklere erisim',
-        customBadges: 'Ozel rozetler',
-        customStickers: 'Ozel sticker paketleri',
+        betaAccess: 'Beta özelliklere erişim',
+        customBadges: 'Özel rozetler',
+        customStickers: 'Özel çıkartma paketleri',
         animatedAvatar: 'Animasyonlu avatar',
         messageEffects: 'Mesaj efektleri',
         groupAnalytics: 'Grup analitikleri'
@@ -402,10 +491,10 @@ function buildPremiumPlanFeatures(plan) {
     const features = [];
 
     if (plan?.maxGroupMembers) {
-        features.push(`${plan.maxGroupMembers} uye limiti`);
+        features.push(`${plan.maxGroupMembers} üye limiti`);
     }
     if (plan?.maxFileSize) {
-        features.push(`${formatBytes(plan.maxFileSize)} dosya yukleme`);
+        features.push(`${formatBytes(plan.maxFileSize)} dosya yükleme`);
     }
 
     Object.entries(plan?.features || {}).forEach(([key, enabled]) => {
@@ -461,7 +550,6 @@ function updatePremiumPlansDisplay() {
 async function init() {
     try {
         console.log('Settings initializing...');
-        captureSettingsDashboardDefaults();
         
         currentUser = await window.electronAPI.store.get('user');
         if (!currentUser && settingsEmbedded) {
@@ -484,14 +572,18 @@ async function init() {
         await loadSettings();
 
         setupEventListeners();
-        initializeSettingsDashboards();
+        setupSaveBar();
+        captureSettingsBaselines();
         initializeAppearanceExperience();
         renderProfileDesignOptions();
         populateProfileForm();
         initTheme();
+        settingsReady = true;
 
         const refreshProfileTask = refreshCurrentUser().then(() => {
-            populateProfileForm();
+            // Never overwrite something the user is already typing.
+            if (isProfileDirty()) renderEmailField();
+            else populateProfileForm();
         });
 
         const backgroundTasks = [
@@ -580,7 +672,7 @@ async function loadSettings() {
             showLastSeen: await window.electronAPI.store.get('showLastSeen') !== false,
             sendReadReceipts: await window.electronAPI.store.get('sendReadReceipts') !== false,
             showTyping: await window.electronAPI.store.get('showTyping') !== false,
-            sessionTimeoutMinutes: await window.electronAPI.store.get('sessionTimeoutMinutes') || 10080,
+            sessionTimeoutMinutes: await window.electronAPI.store.get('sessionTimeoutMinutes') ?? 0,
             locationSharingEnabled: await window.electronAPI.store.get('locationSharingEnabled') ?? false,
             mediaAutoDownload: await window.electronAPI.store.get('mediaAutoDownload') ?? false,
             requireTrustedDevices: await window.electronAPI.store.get('requireTrustedDevices') ?? false,
@@ -841,7 +933,7 @@ function applySettingsToUI() {
             ? currentSettings.voiceBitrate
             : 64000;
         voiceBitrate.value = String(value);
-        if (voiceBitrateValue) voiceBitrateValue.textContent = String(value);
+        if (voiceBitrateValue) voiceBitrateValue.textContent = formatBitrate(value);
     }
 
     const voiceEcho = document.getElementById('voice-echo-cancellation');
@@ -855,7 +947,7 @@ function applySettingsToUI() {
 
     const sessionTimeout = document.getElementById('session-timeout');
     if (sessionTimeout) {
-        sessionTimeout.value = String(currentSettings.sessionTimeoutMinutes || 10080);
+        sessionTimeout.value = String(currentSettings.sessionTimeoutMinutes ?? 0);
     }
 
     const messagePreview = document.getElementById('message-preview');
@@ -882,6 +974,9 @@ function applySettingsToUI() {
     if (dndStart) dndStart.value = currentSettings.dndStart || '22:00';
     const dndEnd = document.getElementById('dnd-end');
     if (dndEnd) dndEnd.value = currentSettings.dndEnd || '08:00';
+
+    document.querySelectorAll('select').forEach((select) => select.refreshThemedButton?.());
+    document.querySelectorAll('input[type="range"]').forEach(updateRangeFill);
 }
 
 async function refreshCurrentUser() {
@@ -1157,6 +1252,26 @@ function renderProfileDesignOptions() {
     `).join('');
 }
 
+const SHOWCASE_SHIELD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" fill="currentColor"/><path d="m8.5 12 2.5 2.5 4.5-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// Same order as the full profile: verified, own badge image, then the rest.
+function showcaseBadges() {
+    const item = (name, content, color = '') => `<span class="showcase-badge" title="${escapeProfileLinkAttribute(name)}"${color ? ` style="color:${color}"` : ''}>${content}</span>`;
+    const image = (url) => `<img src="${escapeProfileLinkAttribute(url)}" alt="">`;
+    const items = [];
+    if (currentUser?.isVerified || currentUser?.is_verified) items.push(item('Doğrulanmış hesap', SHOWCASE_SHIELD, '#23a55a'));
+    const ownBadge = currentUser?.badgeIconUrl || currentUser?.badge_icon_url;
+    if (ownBadge) items.push(item(currentUser.badgeLabel || 'Rozet', image(resolveMediaUrl(ownBadge))));
+    (Array.isArray(currentUser?.badges) ? currentUser.badges : []).filter((badge) => badge?.name).slice(0, 8).forEach((badge) => {
+        const icon = String(badge.iconUrl || '');
+        let content = SHOWCASE_SHIELD;
+        if (icon === 'builtin:beta') content = image('../../assets/images/badge-beta.png');
+        else if (icon && !icon.startsWith('builtin:')) content = image(resolveMediaUrl(icon));
+        items.push(item([badge.name, badge.rarityLabel].filter(Boolean).join(' · '), content, /^#[0-9a-f]{6}$/i.test(badge.color || '') ? badge.color : ''));
+    });
+    return items;
+}
+
 function renderProfileShowcase() {
     const showcase = document.getElementById('profile-showcase');
     if (!showcase) return;
@@ -1165,11 +1280,11 @@ function renderProfileShowcase() {
         || currentUser?.displayName
         || currentUser?.display_name
         || currentUser?.username
-        || 'Kullanici';
+        || 'Kullanıcı';
     const bio = document.getElementById('profile-bio')?.value?.trim()
         || currentUser?.bio
         || currentUser?.about
-        || 'Burada profil banneri ve baglantilarin gorunur.';
+        || 'Burada profil bannerin ve bağlantıların görünür.';
 
     const avatarUrl = resolveAvatarUrl(currentUser?.avatarUrl || currentUser?.avatar_url || currentUser?.profilePicture || '')
         || getDefaultAvatar();
@@ -1180,20 +1295,7 @@ function renderProfileShowcase() {
         return { ...entry, platform: meta.platform, label: meta.label };
     });
 
-    const badgeMarkup = [];
-    if (currentUser?.isVerified || currentUser?.is_verified) {
-        badgeMarkup.push('<span class="profile-badge profile-badge-verified">Dogrulandi</span>');
-    }
-    if (currentUser?.badgeLabel || currentUser?.badge_label || currentUser?.badgeIconUrl || currentUser?.badge_icon_url) {
-        const badgeText = currentUser.badgeLabel || currentUser.badge_label || 'Ozel Rozet';
-        const badgeColorValue = currentUser.badgeColor || currentUser.badge_color || '';
-        const badgeColor = badgeColorValue ? `style="border-color:${escapeHtml(badgeColorValue)}; color:${escapeHtml(badgeColorValue)};"` : '';
-        const badgeImageUrl = currentUser.badgeIconUrl || currentUser.badge_icon_url || '';
-        const badgeImage = badgeImageUrl
-            ? `<img class="profile-badge-art" src="${resolveMediaUrl(badgeImageUrl)}" alt="${escapeHtml(badgeText)}">`
-            : '';
-        badgeMarkup.push(`<span class="profile-badge${badgeImage ? ' has-art' : ''}" ${badgeColor}>${badgeImage}${escapeHtml(badgeText)}</span>`);
-    }
+    const badges = showcaseBadges();
 
     showcase.dataset.profileDesign = designKey;
     showcase.innerHTML = `
@@ -1205,7 +1307,7 @@ function renderProfileShowcase() {
                         <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                         <circle cx="12" cy="13" r="4"/>
                     </svg>
-                    Banner Yukle
+                    Banner Yükle
                 </span>
             </button>
             <div class="profile-showcase-body">
@@ -1224,19 +1326,19 @@ function renderProfileShowcase() {
                     </div>
                     <div class="profile-showcase-meta">
                         <h3>${escapeHtml(displayName)}</h3>
-                        <p>@${escapeHtml(currentUser?.username || '')}</p>
-                        <div class="profile-badges compact">${badgeMarkup.join('')}</div>
+                        <p class="profile-showcase-username">@${escapeHtml(currentUser?.username || '')}</p>
+                        ${badges.length ? `<div class="showcase-badges">${badges.join('')}</div>` : ''}
+                        <p class="profile-showcase-bio">${escapeHtml(bio)}</p>
+                        <div class="profile-showcase-links">
+                            ${links.length ? links.map((link) => `
+                                <span class="profile-link-chip">
+                                    <span class="profile-link-chip-icon">${getProfileLinkIconMarkup(link.platform, link.url)}</span>
+                                    <strong>${escapeHtml(link.label)}</strong>
+                                    <span class="profile-link-chip-value">${escapeHtml(formatProfileLinkValue(link.url))}</span>
+                                </span>
+                            `).join('') : '<span class="profile-link-empty">Bağlantı eklediğinizde burada görünür.</span>'}
+                        </div>
                     </div>
-                </div>
-                <p class="profile-showcase-bio">${escapeHtml(bio)}</p>
-                <div class="profile-showcase-links">
-                    ${links.length ? links.map((link) => `
-                        <span class="profile-link-chip">
-                            <span class="profile-link-chip-icon">${getProfileLinkIconMarkup(link.platform, link.url)}</span>
-                            <strong>${escapeHtml(link.label)}</strong>
-                            <span class="profile-link-chip-value">${escapeHtml(formatProfileLinkValue(link.url))}</span>
-                        </span>
-                    `).join('') : '<span class="profile-link-empty">Bağlantı eklediğinizde burada görünür.</span>'}
                 </div>
             </div>
         </div>
@@ -1261,13 +1363,13 @@ async function handleBannerUpload(event) {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-        showToast('Banner icin gorsel secmelisin', 'error');
+        showToast('Banner için görsel seçmelisin', 'error');
         event.target.value = '';
         return;
     }
 
     if (file.size > 8 * 1024 * 1024) {
-        showToast('Banner dosyasi 8MB altinda olmali', 'error');
+        showToast('Banner dosyası 8 MB altında olmalı', 'error');
         event.target.value = '';
         return;
     }
@@ -1292,14 +1394,13 @@ async function handleBannerUpload(event) {
             };
             await window.electronAPI.store.set('user', currentUser);
             renderProfileShowcase();
-            populateProfileForm();
-            showToast(data.message || 'Banner guncellendi', 'success');
+            showToast(data.message || 'Banner güncellendi', 'success');
         } else {
-            showToast(data.message || 'Banner yuklenemedi', 'error');
+            showToast(data.message || 'Banner yüklenemedi', 'error');
         }
     } catch (error) {
         console.error('Banner upload error:', error);
-        showToast('Banner yuklenemedi', 'error');
+        showToast('Banner yüklenemedi', 'error');
     } finally {
         if (event?.target) event.target.value = '';
     }
@@ -1312,7 +1413,7 @@ async function deleteProfileBanner() {
         });
 
         if (!data?.success) {
-            showToast(data?.message || 'Banner kaldirilamadi', 'error');
+            showToast(data?.message || 'Banner kaldırılamadı', 'error');
             return;
         }
 
@@ -1323,11 +1424,10 @@ async function deleteProfileBanner() {
         };
         await window.electronAPI.store.set('user', currentUser);
         renderProfileShowcase();
-        populateProfileForm();
-        showToast(data.message || 'Banner kaldirildi', 'success');
+        showToast(data.message || 'Banner kaldırıldı', 'success');
     } catch (error) {
         console.error('Delete banner error:', error);
-        showToast('Banner kaldirilamadi', 'error');
+        showToast('Banner kaldırılamadı', 'error');
     }
 }
 
@@ -1348,14 +1448,14 @@ async function redeemPremiumCode() {
 
         if (data?.success) {
             if (codeInput) codeInput.value = '';
-            showToast(data.message || 'Premium kodu kullanildi', 'success');
+            showToast(data.message || 'Premium kodu kullanıldı', 'success');
             await loadPremiumSubscription();
         } else {
-            showToast(data?.message || 'Premium kodu kullanilamadi', 'error');
+            showToast(data?.message || 'Premium kodu kullanılamadı', 'error');
         }
     } catch (error) {
         console.error('Redeem premium code error:', error);
-        showToast('Premium kodu kullanilamadi', 'error');
+        showToast('Premium kodu kullanılamadı', 'error');
     }
 }
 
@@ -1363,7 +1463,7 @@ async function subscribeToPremium(planId) {
     try {
         const plan = findPremiumPlanByKey(planId);
         if (!plan) {
-            showToast('Plan bilgisi yuklenemedi', 'error');
+            showToast('Plan bilgisi yüklenemedi', 'error');
             return;
         }
 
@@ -1377,18 +1477,33 @@ async function subscribeToPremium(planId) {
         });
 
         if (data?.success) {
-            showToast(`${plan.name} planiniz aktif edildi`, 'success');
+            showToast(`${plan.name} planınız etkinleştirildi`, 'success');
             await loadPremiumSubscription();
         } else {
-            showToast(data?.message || 'Plan satin alinamadi', 'error');
+            showToast(data?.message || 'Plan satın alınamadı', 'error');
         }
     } catch (error) {
         console.error('Subscribe to premium error:', error);
-        showToast('Plan satin alinamadi', 'error');
+        showToast('Plan satın alınamadı', 'error');
     }
 }
 
 // Populate profile form with current user data
+function renderEmailField() {
+    const emailInput = document.getElementById('profile-email');
+    const emailHint = document.getElementById('profile-email-hint');
+    const changeButton = document.getElementById('profile-email-change-btn');
+    const availableAt = new Date(currentUser?.emailChangeAvailableAt || NaN);
+    const locked = !!currentUser?.emailChangeLocked && availableAt.getTime() > Date.now();
+    if (emailInput) emailInput.value = currentUser?.email || '';
+    if (changeButton) changeButton.disabled = locked;
+    if (emailHint) {
+        emailHint.textContent = locked
+            ? `E-posta adresinizi ${availableAt.toLocaleDateString('tr-TR')} tarihinden sonra yeniden değiştirebilirsiniz.`
+            : 'Değiştirmek için mevcut ve yeni adresinize kod gönderilir. Yılda bir kez değiştirilebilir.';
+    }
+}
+
 function populateProfileForm() {
     currentUser = normalizeCurrentUserMediaFields(currentUser || {});
 
@@ -1407,27 +1522,7 @@ function populateProfileForm() {
     const displayNameInput = document.getElementById('profile-displayname');
     if (displayNameInput) displayNameInput.value = currentUser.displayName || currentUser.display_name || '';
 
-    const emailInput = document.getElementById('profile-email');
-    const emailHint = document.getElementById('profile-email-hint');
-    const emailAvailableAt = currentUser.emailChangeAvailableAt
-        ? new Date(currentUser.emailChangeAvailableAt)
-        : null;
-    const emailChangeLocked = !!currentUser.emailChangeLocked
-        && emailAvailableAt instanceof Date
-        && Number.isFinite(emailAvailableAt.getTime())
-        && emailAvailableAt.getTime() > Date.now();
-    if (emailInput) {
-        emailInput.value = currentUser.email || '';
-        emailInput.disabled = emailChangeLocked;
-        emailInput.title = emailChangeLocked
-            ? `E-posta adresi ${emailAvailableAt.toLocaleDateString('tr-TR')} tarihine kadar değiştirilemez`
-            : '';
-    }
-    if (emailHint) {
-        emailHint.textContent = emailChangeLocked
-            ? `E-posta adresinizi ${emailAvailableAt.toLocaleDateString('tr-TR')} tarihinden sonra yeniden değiştirebilirsiniz.`
-            : 'E-posta değişikliği güvenlik doğrulaması gerektirir ve yılda yalnızca bir kez yapılabilir.';
-    }
+    renderEmailField();
 
     const bioInput = document.getElementById('profile-bio');
     if (bioInput) {
@@ -1441,16 +1536,8 @@ function populateProfileForm() {
         if (currentUser.isVerified || currentUser.is_verified) {
             items.push('<span class="profile-badge profile-badge-verified">Doğrulandı</span>');
         }
-        if (currentUser.badgeLabel || currentUser.badge_label || currentUser.badgeIconUrl || currentUser.badge_icon_url) {
-            const badgeText = currentUser.badgeLabel || currentUser.badge_label || 'Özel Rozet';
-            const badgeColor = currentUser.badgeColor || currentUser.badge_color || '';
-            const color = badgeColor ? `style="border-color:${badgeColor}; color:${badgeColor};"` : '';
-            const badgeImageValue = currentUser.badgeIconUrl || currentUser.badge_icon_url || '';
-            const badgeImage = badgeImageValue
-                ? `<img class="profile-badge-art" src="${resolveMediaUrl(badgeImageValue)}" alt="${badgeText}">`
-                : '';
-            items.push(`<span class="profile-badge${badgeImage ? ' has-art' : ''}" ${color}>${badgeImage}${badgeText}</span>`);
-        }
+        const badgeImageUrl = currentUser.badgeIconUrl || currentUser.badge_icon_url;
+        if (badgeImageUrl) items.push(`<img class="profile-badge-image" src="${escapeHtml(resolveMediaUrl(badgeImageUrl))}" alt="Rozet">`);
         badges.innerHTML = items.length ? items.join('') : '';
     }
 
@@ -1467,6 +1554,8 @@ function populateProfileForm() {
 
     renderProfileDesignOptions();
     renderProfileShowcase();
+    profileBaseline = readProfileState();
+    queueSaveBarRefresh();
 
     // Update current plan display
 
@@ -1825,7 +1914,7 @@ function initializeAppearanceExperience() {
     const section = document.getElementById('appearance-section');
     if (!(section instanceof HTMLElement) || section.dataset.appearanceReady === 'true') return;
     section.dataset.appearanceReady = 'true';
-    appearanceBaselineSettings = cloneAppearanceSettings(captureAppearanceSettings());
+    captureAppearanceBaseline();
     activateAppearanceTab(activeAppearanceTab, { updatePreview: false });
     renderAppearancePreview(activeAppearancePreviewMode);
 
@@ -1849,22 +1938,38 @@ function initializeAppearanceExperience() {
     };
     section.addEventListener('input', updatePreviewFromControl);
     section.addEventListener('change', updatePreviewFromControl);
+}
 
-    document.getElementById('appearance-reset-btn')?.addEventListener('click', async () => {
-        if (!appearanceBaselineSettings) return;
-        await applyAppearanceSettings(cloneAppearanceSettings(appearanceBaselineSettings));
-        renderAppearancePreview(activeAppearancePreviewMode);
-        showToast('Görünüm ayarları son kaydedilen haline döndürüldü', 'success');
+function captureAppearanceBaseline() {
+    appearanceBaselineSettings = cloneAppearanceSettings(captureAppearanceSettings());
+    savedBubbleColors = {
+        sent: currentSettings.messageSentColor || '',
+        received: currentSettings.messageReceivedColor || ''
+    };
+}
+
+async function restoreAppearanceBaseline() {
+    const colors = savedBubbleColors;
+    await applyAppearanceSettings({
+        ...cloneAppearanceSettings(appearanceBaselineSettings),
+        messageSentColor: colors.sent,
+        messageReceivedColor: colors.received
     });
-    document.getElementById('appearance-default-btn')?.addEventListener('click', async () => {
-        await applyAppearanceSettings(cloneAppearanceSettings(APPEARANCE_DEFAULT_SETTINGS));
-        renderAppearancePreview(activeAppearancePreviewMode);
-        showToast('Varsayılan görünüm ayarları uygulandı', 'success');
-    });
-    document.getElementById('appearance-save-btn')?.addEventListener('click', () => {
-        appearanceBaselineSettings = cloneAppearanceSettings(captureAppearanceSettings());
-        showToast('Görünüm ayarları kaydedildi', 'success');
-    });
+    // An unset colour means "use the theme's own", which no setter can restore.
+    const unset = [
+        [colors.sent, 'messageSentColor', '--color-msg-sent', 'bubble-sent-color'],
+        [colors.received, 'messageReceivedColor', '--color-msg-received', 'bubble-received-color']
+    ].filter(([value]) => !value);
+    for (const [, key, cssVar, inputId] of unset) {
+        document.documentElement.style.removeProperty(cssVar);
+        document.documentElement.style.removeProperty(`${cssVar}-text`);
+        localStorage.removeItem(key);
+        await window.electronAPI.store.delete(key);
+        currentSettings[key] = '';
+        const input = document.getElementById(inputId);
+        if (input) input.value = appearanceBaselineSettings[key];
+    }
+    notifySettingsParent({ type: 'aethro-theme', theme: appearanceBaselineSettings.theme });
 }
 
 async function exportThemeSettings() {
@@ -2075,6 +2180,10 @@ function setupEventListeners() {
     });
 
     document.getElementById('close-btn')?.addEventListener('click', () => {
+        if (settingsDirty) {
+            nudgeSaveBar();
+            return;
+        }
         if (settingsEmbedded) {
             notifySettingsParent({ type: 'aethro-settings-close' });
             return;
@@ -2084,6 +2193,10 @@ function setupEventListeners() {
 
     // Back button
     document.getElementById('back-btn')?.addEventListener('click', () => {
+        if (settingsDirty) {
+            nudgeSaveBar();
+            return;
+        }
         if (settingsEmbedded) {
             notifySettingsParent({ type: 'aethro-settings-close' });
             return;
@@ -2093,6 +2206,12 @@ function setupEventListeners() {
 
     document.getElementById('open-admin-panel-btn')?.addEventListener('click', () => {
         window.electronAPI.navigate('admin');
+    });
+
+    setupDeveloperSettings();
+    setupServerSettings();
+    document.addEventListener('input', (event) => {
+        if (event.target instanceof HTMLInputElement && event.target.type === 'range') updateRangeFill(event.target);
     });
 
     // Navigation items
@@ -2124,7 +2243,11 @@ function setupEventListeners() {
 
     // Profile form submit
 
-    document.getElementById('profile-form')?.addEventListener('submit', handleProfileSubmit);
+    document.getElementById('profile-form')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        saveAllSettings();
+    });
+    document.getElementById('profile-email-change-btn')?.addEventListener('click', openEmailChangeModal);
 
     document.getElementById('email-change-close')?.addEventListener('click', closeEmailChangeModal);
     document.getElementById('email-change-backdrop')?.addEventListener('click', closeEmailChangeModal);
@@ -2218,15 +2341,6 @@ function setupEventListeners() {
             ? 'banner-input'
             : 'avatar-input';
         document.getElementById(inputId)?.click();
-    });
-    document.getElementById('profile-preview-btn')?.addEventListener('click', () => {
-        renderProfileShowcase();
-        const card = document.querySelector('#profile-showcase .profile-showcase-card');
-        if (!(card instanceof HTMLElement)) return;
-        card.classList.remove('is-previewing');
-        void card.offsetWidth;
-        card.classList.add('is-previewing');
-        card.focus({ preventScroll: true });
     });
     document.getElementById('profile-add-link-btn')?.addEventListener('click', () => {
         if (profileLinkEntries.length >= MAX_PROFILE_LINKS) {
@@ -2646,7 +2760,7 @@ function setupEventListeners() {
     const voiceActivation = document.getElementById('voice-activation-threshold');
     const voiceActivationValue = document.getElementById('voice-activation-threshold-value');
     voiceActivation?.addEventListener('input', (e) => {
-        const value = parseInt(e.target.value, 10) || 35;
+        const value = Number(e.target.value);
         if (voiceActivationValue) voiceActivationValue.textContent = String(value);
         saveSetting('voiceActivationThreshold', value);
     });
@@ -2655,7 +2769,7 @@ function setupEventListeners() {
     const voiceBitrateValue = document.getElementById('voice-bitrate-value');
     voiceBitrate?.addEventListener('input', (e) => {
         const value = parseInt(e.target.value, 10) || 64000;
-        if (voiceBitrateValue) voiceBitrateValue.textContent = String(value);
+        if (voiceBitrateValue) voiceBitrateValue.textContent = formatBitrate(value);
         saveSetting('voiceBitrate', value);
     });
 
@@ -2710,11 +2824,15 @@ function setupEventListeners() {
         const value = parseInt(e.target.value, 10);
         if (Number.isFinite(value)) {
             saveSetting('sessionTimeoutMinutes', value);
-            showToast('Oturum süresi güncellendi', 'success');
         }
     });
 
     document.getElementById('revoke-others-btn')?.addEventListener('click', revokeOtherSessions);
+    document.getElementById('login-history-toggle')?.addEventListener('click', () => {
+        loginHistoryExpanded = !loginHistoryExpanded;
+        renderLoginHistory();
+    });
+    document.getElementById('login-history-clear')?.addEventListener('click', clearLoginHistory);
 
     document.getElementById('sessions-list')?.addEventListener('click', (e) => {
         const actionBtn = e.target.closest('[data-session-action]');
@@ -2776,50 +2894,124 @@ function setupEventListeners() {
     document.getElementById('logout-btn')?.addEventListener('click', logout);
 }
 
-// Navigate to section
+// The open menu lives on <body>, so no card can clip it.
+let openThemedMenu = null;
+
+function closeThemedMenu() {
+    if (!openThemedMenu) return;
+    openThemedMenu.menu.remove();
+    openThemedMenu.button.setAttribute('aria-expanded', 'false');
+    openThemedMenu = null;
+}
+
+document.addEventListener('click', closeThemedMenu);
+window.addEventListener('resize', closeThemedMenu);
+window.addEventListener('blur', closeThemedMenu);
+document.addEventListener('scroll', (event) => {
+    if (openThemedMenu && !openThemedMenu.menu.contains(event.target)) placeThemedMenu();
+}, true);
+
+// Follows its button while the page scrolls; closes once the button is gone.
+function placeThemedMenu() {
+    const { menu, button } = openThemedMenu;
+    const box = button.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > window.innerHeight) {
+        closeThemedMenu();
+        return;
+    }
+    menu.style.minWidth = `${Math.max(180, box.width)}px`;
+    menu.style.maxHeight = '';
+    const below = window.innerHeight - box.bottom - 14;
+    const above = box.top - 14;
+    const openUp = menu.offsetHeight > below && above > below;
+    menu.style.maxHeight = `${Math.max(120, openUp ? above : below)}px`;
+    menu.style.left = `${Math.max(8, box.right - menu.offsetWidth)}px`;
+    menu.style.top = `${openUp ? box.top - menu.offsetHeight - 6 : box.bottom + 6}px`;
+}
+
+function openThemedSelect(select, button) {
+    const menu = document.createElement('div');
+    menu.className = 'themed-select-menu';
+    menu.setAttribute('role', 'listbox');
+    Array.from(select.options).forEach((option) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'themed-select-option';
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', String(option.selected));
+        item.textContent = option.textContent;
+        item.classList.toggle('active', option.selected);
+        item.addEventListener('click', () => {
+            closeThemedMenu();
+            button.focus();
+            if (select.value === option.value) return;
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        menu.appendChild(item);
+    });
+    menu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' || event.key === 'Tab') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeThemedMenu();
+            button.focus();
+            return;
+        }
+        const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = Array.from(menu.children);
+        items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+
+    document.body.appendChild(menu);
+    button.setAttribute('aria-expanded', 'true');
+    openThemedMenu = { menu, button };
+    placeThemedMenu();
+    (menu.querySelector('.active') || menu.firstElementChild)?.focus({ preventScroll: true });
+}
+
 function mountThemedSelect(select) {
     if (!(select instanceof HTMLSelectElement) || select.dataset.themed === '1') return;
     select.dataset.themed = '1';
     select.classList.add('themed-select-native');
+    const name = select.labels?.[0]?.textContent.trim() || '';
     const wrap = document.createElement('div');
     wrap.className = 'themed-select';
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'themed-select-button';
-    const menu = document.createElement('div');
-    menu.className = 'themed-select-menu hidden';
-    const render = () => {
-        button.textContent = select.options[select.selectedIndex]?.textContent || '';
-        menu.replaceChildren();
-        Array.from(select.options).forEach((option) => {
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'themed-select-option';
-            item.textContent = option.textContent;
-            item.classList.toggle('active', option.value === select.value);
-            item.addEventListener('click', (event) => {
-                event.stopPropagation();
-                select.value = option.value;
-                select.dispatchEvent(new Event('change', { bubbles: true }));
-                menu.classList.add('hidden');
-                render();
-            });
-            menu.appendChild(item);
-        });
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    select.refreshThemedButton = () => {
+        const value = select.options[select.selectedIndex]?.textContent || '';
+        button.textContent = value;
+        if (name) button.setAttribute('aria-label', `${name}: ${value}`);
     };
     button.addEventListener('click', (event) => {
         event.stopPropagation();
-        const willOpen = menu.classList.contains('hidden');
-        document.querySelectorAll('.themed-select-menu').forEach((openMenu) => openMenu.classList.add('hidden'));
-        menu.classList.toggle('hidden', !willOpen);
+        const wasOpen = openThemedMenu?.button === button;
+        closeThemedMenu();
+        if (!wasOpen) openThemedSelect(select, button);
     });
-    document.addEventListener('click', () => menu.classList.add('hidden'));
-    select.addEventListener('change', render);
+    select.addEventListener('change', select.refreshThemedButton);
     select.after(wrap);
-    wrap.append(button, menu);
-    render();
+    wrap.append(button);
+    select.refreshThemedButton();
 }
 
+function updateRangeFill(range) {
+    const min = Number(range.min) || 0;
+    const max = Number(range.max) || 100;
+    range.style.setProperty('--range-fill', `${((Number(range.value) - min) / (max - min)) * 100}%`);
+}
+
+function formatBitrate(value) {
+    return `${Math.round(value / 1000)} kbps`;
+}
+
+// Navigate to section
 function navigateToSection(sectionId, appearanceTab) {
     currentSection = sectionId;
     const nextAppearanceTab = appearanceTab || (sectionId === 'appearance' ? activeAppearanceTab : '');
@@ -2909,6 +3101,7 @@ async function handleAvatarUpload(e) {
                 
                 const avatar = document.getElementById('profile-avatar');
                 if (avatar) avatar.src = fullAvatarUrl;
+                renderProfileShowcase();
                 
                 showToast('Profil fotoğrafı güncellendi', 'success');
             } else {
@@ -2926,9 +3119,7 @@ async function handleAvatarUpload(e) {
 function resetEmailChangeState() {
     emailChangeState = {
         requestId: null,
-        proposedEmail: '',
         twoFactorEnabled: false,
-        pendingProfilePayload: null,
         busy: false,
         step: 'consent'
     };
@@ -2979,17 +3170,13 @@ function setEmailChangeBusy(buttonId, busy, busyLabel = 'İşleniyor...') {
     button.disabled = busy;
 }
 
-function openEmailChangeModal(proposedEmail, pendingProfilePayload) {
+function openEmailChangeModal() {
     resetEmailChangeState();
-    emailChangeState.proposedEmail = String(proposedEmail || '').trim().toLowerCase();
-    emailChangeState.pendingProfilePayload = pendingProfilePayload;
 
-    ['email-change-current-code', 'email-change-password', 'email-change-two-factor', 'email-change-new-code'].forEach((id) => {
+    ['email-change-current-code', 'email-change-password', 'email-change-two-factor', 'email-change-new-email', 'email-change-new-code'].forEach((id) => {
         const input = document.getElementById(id);
         if (input) input.value = '';
     });
-    const newEmailInput = document.getElementById('email-change-new-email');
-    if (newEmailInput) newEmailInput.value = emailChangeState.proposedEmail;
 
     const modal = document.getElementById('email-change-modal');
     if (!modal) return;
@@ -3001,8 +3188,6 @@ function openEmailChangeModal(proposedEmail, pendingProfilePayload) {
 function closeEmailChangeModal() {
     if (emailChangeState.busy) return;
     document.getElementById('email-change-modal')?.classList.add('hidden');
-    const emailInput = document.getElementById('profile-email');
-    if (emailInput) emailInput.value = currentUser?.email || '';
     resetEmailChangeState();
     setEmailChangeError('');
 }
@@ -3115,7 +3300,6 @@ async function sendNewEmailChangeCode() {
             setEmailChangeError(data?.message || 'Yeni e-posta adresine kod gönderilemedi');
             return;
         }
-        emailChangeState.proposedEmail = newEmail;
         const newAddress = document.getElementById('email-change-new-address');
         if (newAddress) newAddress.textContent = data.data?.maskedEmail || newEmail;
         showEmailChangeStep('new-code');
@@ -3142,24 +3326,15 @@ async function confirmNewEmailChangeCode() {
             return;
         }
 
-        const pendingProfilePayload = emailChangeState.pendingProfilePayload;
-        currentUser = normalizeCurrentUserMediaFields({ ...currentUser, ...(data.data || {}) });
+        const { email, emailChangedAt, emailChangeLocked, emailChangeAvailableAt } = data.data || {};
+        currentUser = { ...currentUser, email, emailChangedAt, emailChangeLocked, emailChangeAvailableAt };
         await window.electronAPI.store.set('user', currentUser);
-
-        let profileSaved = true;
-        if (pendingProfilePayload) {
-            const profileResult = await saveProfileDetails(pendingProfilePayload, { notify: false, refreshForm: false });
-            profileSaved = profileResult.success;
-        }
 
         emailChangeState.busy = false;
         document.getElementById('email-change-modal')?.classList.add('hidden');
         resetEmailChangeState();
-        populateProfileForm();
-        showToast(profileSaved
-            ? (data.message || 'E-posta adresiniz değiştirildi')
-            : 'E-posta değiştirildi; diğer profil alanları kaydedilemedi',
-        profileSaved ? 'success' : 'error');
+        renderEmailField();
+        showToast(data.message || 'E-posta adresiniz değiştirildi', 'success');
     } catch (error) {
         console.error('Confirm new email error:', error);
         setEmailChangeError('Sunucuya ulaşılamadı. Lütfen tekrar deneyin.');
@@ -3189,7 +3364,7 @@ function handleEmailChangeKeydown(event) {
     actions[emailChangeState.step]?.();
 }
 
-async function saveProfileDetails(payload, { notify = true, refreshForm = true } = {}) {
+async function saveProfileDetails(payload) {
     try {
         const data = await fetchJsonWithAuth(`${API_URL}/users/me`, {
             method: 'PUT',
@@ -3197,28 +3372,23 @@ async function saveProfileDetails(payload, { notify = true, refreshForm = true }
             body: JSON.stringify(payload)
         });
         if (!data?.success) {
-            if (notify) showToast(data?.message || 'Güncelleme başarısız', 'error');
+            showToast(data?.message || 'Güncelleme başarısız', 'error');
             return { success: false, data };
         }
         currentUser = normalizeCurrentUserMediaFields({ ...currentUser, ...(data.data || {}) });
         await window.electronAPI.store.set('user', currentUser);
-        if (refreshForm) populateProfileForm();
-        if (notify) showToast(data.message || 'Profil güncellendi');
+        populateProfileForm();
         return { success: true, data };
     } catch (error) {
         console.error('Profile update error:', error);
-        if (notify) showToast('Bir hata oluştu', 'error');
+        showToast('Bir hata oluştu', 'error');
         return { success: false, error };
     }
 }
 
-// Handle profile form submit
-async function handleProfileSubmit(e) {
-    e.preventDefault();
-
+// Returns false when a field is invalid or the server refuses.
+async function saveProfileForm() {
     const displayName = document.getElementById('profile-displayname')?.value.trim();
-    const emailInput = document.getElementById('profile-email');
-    const email = emailInput?.value.trim().toLowerCase() || '';
     const bio = document.getElementById('profile-bio')?.value.trim();
     const profileDesign = getProfileDesignKey();
     const invalidProfileLinkInput = Array.from(document.querySelectorAll('[data-profile-link-url]'))
@@ -3226,7 +3396,7 @@ async function handleProfileSubmit(e) {
     if (invalidProfileLinkInput instanceof HTMLInputElement) {
         showToast('Bağlantı adresi https:// ile başlayan geçerli bir adres olmalı', 'error');
         invalidProfileLinkInput.focus();
-        return;
+        return false;
     }
     const profileLinks = getValidProfileLinkEntries().map((entry) => {
         const meta = getProfileLinkMeta(entry.platform, entry.url);
@@ -3240,26 +3410,10 @@ async function handleProfileSubmit(e) {
 
     if (!displayName) {
         showToast('Görünen ad gerekli', 'error');
-        return;
+        return false;
     }
-    if (!email) {
-        showToast('E-posta adresi gerekli', 'error');
-        emailInput?.focus();
-        return;
-    }
-
     const payload = { displayName, bio, profileDesign, profileLinks };
-    const currentEmail = String(currentUser?.email || '').trim().toLowerCase();
-    if (!emailInput?.disabled && email && email !== currentEmail) {
-        if (!emailInput.checkValidity()) {
-            showToast('Geçerli bir e-posta adresi girin', 'error');
-            return;
-        }
-        openEmailChangeModal(email, payload);
-        return;
-    }
-
-    await saveProfileDetails(payload);
+    return (await saveProfileDetails(payload)).success;
 }
 
 function validatePasswordStrength(password) {
@@ -3393,77 +3547,50 @@ function setTheme(theme) {
     notifySettingsParent({ type: 'aethro-theme', theme });
 }
 
-// Save setting to local store and backend
-async function saveSetting(key, value) {
-    try {
-        // Save locally
-        await window.electronAPI.store.set(key, value);
-        currentSettings[key] = value;
+const LOCAL_SETTING_KEYS = new Set([
+    'timeFormat',
+    'dateFormat',
+    'notifications',
+    'sounds',
+    'messagePreview',
+    'globalMute',
+    'inAppNotifications',
+    'notifyDM',
+    'notifyGroup',
+    'notifyMentions',
+    'notifySystem',
+    'notificationSoundType',
+    'vibrationNotifications',
+    'dndMode',
+    'dndStart',
+    'dndEnd'
+]);
 
-        const localKeys = new Set([
-            'timeFormat',
-            'dateFormat',
-            'notifications',
-            'sounds',
-            'messagePreview',
-            'globalMute',
-            'inAppNotifications',
-            'notifyDM',
-            'notifyGroup',
-            'notifyMentions',
-            'notifySystem',
-            'notificationSoundType',
-            'vibrationNotifications',
-            'dndMode',
-            'dndStart',
-            'dndEnd'
-        ]);
-        if (localKeys.has(key)) {
-            localStorage.setItem(key, String(value));
-        }
-        
-        // Sync privacy/notification settings to backend
-        const backendKeys = {
-            'notifications': 'notificationsEnabled',
-            'sounds': 'notificationSound',
-            'showOnlineStatus': 'showOnlineStatus',
-            'showLastSeen': 'showLastSeen',
-            'sendReadReceipts': 'showReadReceipts',
-            'showTyping': 'showTyping',
-            'sessionTimeoutMinutes': 'sessionTimeoutMinutes',
-            'locationSharingEnabled': 'locationSharingEnabled',
-            'mediaAutoDownload': 'mediaAutoDownload',
-            'requireTrustedDevices': 'requireTrustedDevices',
-            'ipAllowlistEnabled': 'ipAllowlistEnabled',
-            'ipBlocklistEnabled': 'ipBlocklistEnabled',
-            'voicePushToTalk': 'voicePushToTalk',
-            'voiceActivationThreshold': 'voiceActivationThreshold',
-            'voiceBitrate': 'voiceBitrate',
-            'voiceEchoCancellation': 'voiceEchoCancellation',
-            'voiceNoiseSuppression': 'voiceNoiseSuppression',
-            'voiceAutoGain': 'voiceAutoGain'
-        };
-        
-        if (backendKeys[key]) {
-            try {
-                const token = await window.electronAPI.store.get('token');
-                if (token) {
-                    await fetch(`${API_URL}/users/me/settings`, {
-                        method: 'PUT',
-                        headers: {
-                            'Authorization': `Bearer ${token}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({ [backendKeys[key]]: value })
-                    });
-                }
-            } catch (backendError) {
-                console.warn('Could not sync setting to backend:', backendError);
-            }
-        }
-    } catch (error) {
-        console.error('Error saving setting:', error);
-    }
+const BACKEND_SETTING_KEYS = Object.freeze({
+    notifications: 'notificationsEnabled',
+    sounds: 'notificationSound',
+    showOnlineStatus: 'showOnlineStatus',
+    showLastSeen: 'showLastSeen',
+    sendReadReceipts: 'showReadReceipts',
+    showTyping: 'showTyping',
+    sessionTimeoutMinutes: 'sessionTimeoutMinutes',
+    locationSharingEnabled: 'locationSharingEnabled',
+    mediaAutoDownload: 'mediaAutoDownload',
+    requireTrustedDevices: 'requireTrustedDevices',
+    ipAllowlistEnabled: 'ipAllowlistEnabled',
+    ipBlocklistEnabled: 'ipBlocklistEnabled',
+    voicePushToTalk: 'voicePushToTalk',
+    voiceActivationThreshold: 'voiceActivationThreshold',
+    voiceBitrate: 'voiceBitrate',
+    voiceEchoCancellation: 'voiceEchoCancellation',
+    voiceNoiseSuppression: 'voiceNoiseSuppression',
+    voiceAutoGain: 'voiceAutoGain'
+});
+
+// The save bar writes staged settings to the store and the server.
+async function saveSetting(key, value) {
+    currentSettings[key] = value;
+    stageSetting(key, value);
 }
 
 // Load blocked users
@@ -3594,6 +3721,7 @@ function updatePremiumDisplay() {
 async function logout() {
     try {
         // Clear stored data
+        await window.electronAPI.store.delete('preferredStatus');
         await window.electronAPI.store.delete('token');
         await window.electronAPI.store.delete('refreshToken');
         await window.electronAPI.store.delete('user');
@@ -3615,7 +3743,7 @@ function showToast(message, type = 'success') {
     toast.id = 'toast';
     toast.className = `toast ${type}`;
 
-    const title = type === 'success' ? 'Basarili!' : type === 'error' ? 'Hata!' : 'Bilgi';
+    const title = type === 'success' ? 'Başarılı!' : type === 'error' ? 'Hata!' : 'Bilgi';
     const icon = type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ';
 
     toast.innerHTML = `
@@ -4162,7 +4290,7 @@ async function loadIpRules() {
 }
 
 function renderIpRuleItem(rule) {
-    const typeLabel = rule.type === 'allow' ? 'Allow' : 'Block';
+    const typeLabel = rule.type === 'allow' ? 'İzinli' : 'Engelli';
     const badgeClass = rule.type === 'allow' ? 'allow' : 'block';
     const ipValue = escapeHtml(rule.ip || '');
     const label = rule.label ? `<div class="ip-rule-label">${escapeHtml(rule.label)}</div>` : '';
@@ -4269,9 +4397,8 @@ async function loadSessions() {
             ? activeSessions.map(renderSessionItem).join('')
             : '<div class="form-hint">Aktif oturum yok</div>';
 
-        historyList.innerHTML = sessions.length
-            ? sessions.map(renderHistoryItem).join('')
-            : '<div class="form-hint">Geçmiş bulunamadı</div>';
+        loginHistory = sessions;
+        renderLoginHistory();
     } catch (error) {
         console.error('Load sessions error:', error);
         showToast('Oturumlar yüklenemedi', 'error');
@@ -4311,6 +4438,48 @@ function renderSessionItem(session) {
             </div>
         </div>
     `;
+}
+
+const LOGIN_HISTORY_PREVIEW = 5;
+let loginHistory = [];
+let loginHistoryExpanded = false;
+
+function renderLoginHistory() {
+    const list = document.getElementById('login-history-list');
+    if (!list) return;
+    const shown = loginHistoryExpanded ? loginHistory : loginHistory.slice(0, LOGIN_HISTORY_PREVIEW);
+    list.innerHTML = shown.length
+        ? shown.map(renderHistoryItem).join('')
+        : '<div class="form-hint">Geçmiş bulunamadı</div>';
+
+    const hasMore = loginHistory.length > LOGIN_HISTORY_PREVIEW;
+    const toggle = document.getElementById('login-history-toggle');
+    if (toggle) {
+        toggle.classList.toggle('hidden', !hasMore);
+        toggle.setAttribute('aria-expanded', String(loginHistoryExpanded));
+        toggle.textContent = loginHistoryExpanded ? 'Daha az göster' : `Tümünü göster (${loginHistory.length})`;
+    }
+    // Open sessions always stay listed, so there must be a closed one to delete.
+    const canClear = loginHistory.some((session) => !session.isActive && !session.pendingApproval);
+    document.getElementById('login-history-clear')?.classList.toggle('hidden', !canClear);
+    document.getElementById('login-history-actions')?.classList.toggle('hidden', !hasMore && !canClear);
+}
+
+async function clearLoginHistory() {
+    if (!confirm('Giriş geçmişiniz silinsin mi? Açık oturumlarınız kapanmaz.')) return;
+    try {
+        const data = await fetchJsonWithAuth(`${API_URL}/users/me/sessions/history`, { method: 'DELETE' });
+        if (!data?.success) {
+            if (data) showToast(data.message || 'Giriş geçmişi silinemedi', 'error');
+            return;
+        }
+        loginHistoryExpanded = false;
+        showToast('Giriş geçmişi silindi', 'success');
+        loadSessions();
+    } catch (error) {
+        console.error('Clear login history error:', error);
+        showToast('Giriş geçmişi silinemedi', 'error');
+    }
 }
 
 function renderHistoryItem(session) {
@@ -4773,3 +4942,56 @@ setTimeout(initUpdater, 100);
 
 // Initialize on load
 init();
+
+
+// ===== DEVELOPER SECTION =====
+// "developerMode" lives in the app store; the main window reads it whenever it
+// builds a profile or menu, so the switch applies without a restart.
+async function setupDeveloperSettings() {
+    const toggle = document.getElementById('developer-mode-toggle');
+    const idLabel = document.getElementById('developer-own-id');
+    const copyButton = document.getElementById('developer-copy-own-id');
+    try {
+        if (toggle) toggle.checked = !!(await window.electronAPI.store.get('developerMode'));
+        const user = await window.electronAPI.store.get('user');
+        if (idLabel && user?.id) idLabel.textContent = String(user.id);
+    } catch (error) {
+        console.warn('Developer settings could not load:', error);
+    }
+    if (toggle) rebaseSection(toggle);
+    toggle?.addEventListener('change', () => stageSetting('developerMode', toggle.checked, (enabled) => {
+        notifySettingsParent({ type: 'aethrowire:developer-mode', enabled });
+    }));
+    copyButton?.addEventListener('click', async () => {
+        const value = idLabel?.textContent?.trim();
+        if (!value || value === '—') return;
+        try {
+            await navigator.clipboard.writeText(value);
+            if (typeof showToast === 'function') showToast('Kullanıcı ID kopyalandı', 'success');
+        } catch (_error) {
+            if (typeof showToast === 'function') showToast('Kopyalanamadı', 'error');
+        }
+    });
+}
+
+// ===== SERVERS SECTION =====
+// "serverDockBeta" lives in the app store; js/server-dock.js applies it.
+async function setupServerSettings() {
+    const toggle = document.getElementById('server-dock-toggle');
+    if (!toggle) return;
+    try {
+        toggle.checked = !!(await window.electronAPI.store.get('serverDockBeta'));
+    } catch (error) {
+        console.warn('Server settings could not load:', error);
+    }
+    rebaseSection(toggle);
+    toggle.addEventListener('change', () => stageSetting('serverDockBeta', toggle.checked, (enabled) => {
+        notifySettingsParent({ type: 'aethrowire:server-dock', enabled });
+    }));
+}
+
+// These switches load after the other baselines were taken.
+function rebaseSection(control) {
+    const section = control.closest('[data-settings-dashboard]');
+    if (section) settingsDashboardBaselines.set(section.id, readSettingsDashboardState(section));
+}

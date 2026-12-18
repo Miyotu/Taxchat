@@ -1,4 +1,5 @@
 // Voice Channel Handler - Discord-style voice rooms
+const { groupCallError } = require('../utils/moderationRules');
 const { VoiceChannel, VoiceState, User, Conversation, ConversationMember } = require('../models');
 const { isServerVoiceId } = require('./serverVoiceHandler');
 
@@ -69,6 +70,12 @@ module.exports = (io, socket) => {
                 return;
             }
             
+            const callError = await groupCallError(conversationId);
+            if (callError) {
+                socket.emit('error', { message: callError });
+                return;
+            }
+
             // Ses kanalını bul veya oluştur
             let channel = await VoiceChannel.findOne({
                 where: { conversation_id: conversationId, is_active: true }

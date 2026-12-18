@@ -68,3 +68,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
 // Platform bilgisi
 contextBridge.exposeInMainWorld('platform', process.platform);
+
+// Title bar buttons never take focus. Otherwise the window gives it back to them
+// on restore: a focus ring shows up by itself and Space minimises the app again.
+window.addEventListener('mousedown', (event) => {
+    if (event.target?.closest?.('.title-bar-btn')) event.preventDefault();
+}, true);

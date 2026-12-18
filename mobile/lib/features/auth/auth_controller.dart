@@ -28,7 +28,9 @@ class AuthController extends StateNotifier<AuthState> {
       if (token != null && rawUser != null) {
         try {
           final json = jsonDecode(rawUser) as Map<String, dynamic>;
-          final user = UserProfile.fromJson(json);
+          final user = UserProfile.fromJson(
+            json,
+          ).copyWith(status: _storage.getPreferredStatus() ?? 'online');
           final isAdmin = await _fetchAdminStatus();
           state = state.copyWith(
             isLoading: false,
@@ -350,18 +352,23 @@ class AuthController extends StateNotifier<AuthState> {
     await _storage.setToken(null);
     await _storage.setRefreshToken(null);
     await _storage.setUserJson(null);
+    await _storage.setPreferredStatus(null);
     state = AuthState.initial().copyWith(
       isLoading: false,
       hasBootstrapped: true,
     );
   }
 
-  // Kullanıcının kendi durumunu (çevrimiçi/uzakta/meşgul/görünmez) ayarlar.
-  // Socket üzerinden yayınlanır; "invisible" başkalarına çevrimdışı görünür.
-  Future<void> setPresence(String status) async {
-    const valid = {'online', 'away', 'busy', 'invisible'};
-    if (!valid.contains(status)) return;
-
+  // Kullanıcının kendi durumunu ayarlar ve cihazda saklar. Soket her
+  // bağlandığında saklanan değer yeniden gönderilir. `offline` = Görünmez.
+  Future<bool> setPresence(String status) async {
+    if (!AppStorage.statuses.contains(status)) return false;
+    try {
+      await _api.dio.put('/users/me/status', data: {'status': status});
+    } catch (_) {
+      return false;
+    }
+    await _storage.setPreferredStatus(status);
     _socket.emit('status:update', status);
 
     final currentUser = state.user;
@@ -370,6 +377,19 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(user: updated);
       await _storage.setUserJson(jsonEncode(updated.toJson()));
     }
+    return true;
+  }
+
+  // Profil ekranında değişen ad/avatar bilgisini oturuma yansıtır.
+  Future<void> updateLocalUser({String? displayName, String? avatarUrl}) async {
+    final currentUser = state.user;
+    if (currentUser == null) return;
+    final updated = currentUser.copyWith(
+      displayName: displayName,
+      avatarUrl: avatarUrl,
+    );
+    state = state.copyWith(user: updated);
+    await _storage.setUserJson(jsonEncode(updated.toJson()));
   }
 
   Future<bool> reauth({required String password, String? code}) async {
@@ -413,7 +433,9 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return false;
     }
-    final user = UserProfile.fromJson(userJson);
+    final user = UserProfile.fromJson(
+      userJson,
+    ).copyWith(status: _storage.getPreferredStatus() ?? 'online');
 
     await _storage.setToken(token);
     await _storage.setRefreshToken(refreshToken);

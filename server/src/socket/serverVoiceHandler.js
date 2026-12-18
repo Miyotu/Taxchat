@@ -8,6 +8,8 @@
 // group voice channel ids.
 
 const { ServerChannel, ServerMember, User } = require('../models');
+const { serverRules } = require('../utils/moderationRules');
+const { channelAccess, channelAudience, permissionsOf, timeoutOf } = require('../utils/serverAccess');
 
 const PREFIX = 'srv-';
 const rooms = new Map();        // serverChannelId -> Map<userId, state>
@@ -56,7 +58,8 @@ async function broadcastPresence(io, channelId) {
     const serverId = channelServer.get(channelId);
     if (!serverId) return;
     try {
-        const members = await ServerMember.findAll({ where: { server_id: serverId }, attributes: ['user_id'] });
+        const channel = await ServerChannel.findByPk(channelId);
+        const members = channel ? await channelAudience(channel) : [];
         const payload = { serverId, channelId, participants: roomParticipants(channelId) };
         members.forEach((member) => io.to(`user:${member.user_id}`).emit('srvvoice:presence', payload));
     } catch (error) {
@@ -105,8 +108,28 @@ module.exports = (io, socket) => {
                 socket.emit('voice:error', { message: 'Bu sunucuya erişiminiz yok' });
                 return;
             }
+            const perms = await permissionsOf(member);
+            if (!channelAccess(member, perms, channel).connect) {
+                socket.emit('voice:error', { message: 'Bu ses kanalına bağlanma yetkiniz yok' });
+                return;
+            }
+            const rules = await serverRules(channel.server_id);
+            if (rules.frozen || !rules.voice) {
+                socket.emit('voice:error', { message: rules.frozenText || 'Bu sunucuda ses kanalları kapalı' });
+                return;
+            }
+            if (timeoutOf(member)) {
+                socket.emit('voice:error', { message: 'Zaman aşımındayken ses kanalına katılamazsınız' });
+                return;
+            }
             const user = await User.findByPk(socket.userId, { attributes: ['id', 'username', 'display_name', 'avatar_url'] });
             if (!user) return;
+            // No await between this check and joining the room, so two people cannot take the last place.
+            const occupants = rooms.get(channelId);
+            if (channel.user_limit && !perms.manageChannels && !occupants?.has(user.id) && (occupants?.size || 0) >= channel.user_limit) {
+                socket.emit('voice:error', { message: `Ses kanalı dolu (${channel.user_limit}/${channel.user_limit})` });
+                return;
+            }
 
             if (userRoom.get(socket.userId) !== channelId) leaveCurrent(io, socket);
 
@@ -115,8 +138,8 @@ module.exports = (io, socket) => {
             const state = {
                 id: user.id,
                 username: user.username,
-                displayName: user.display_name || user.username,
-                avatarUrl: user.avatar_url || '',
+                displayName: member.nickname || user.display_name || user.username,
+                avatarUrl: member.avatar_url || user.avatar_url || '',
                 isMuted: false,
                 isDeafened: false,
                 isVideoOn: false,
@@ -177,7 +200,9 @@ module.exports = (io, socket) => {
         try {
             const member = await ServerMember.findOne({ where: { server_id: serverId, user_id: socket.userId } });
             if (!member) return;
-            const channels = await ServerChannel.findAll({ where: { server_id: serverId, type: 'voice' }, attributes: ['id'] });
+            const perms = await permissionsOf(member);
+            const channels = (await ServerChannel.findAll({ where: { server_id: serverId, type: 'voice' } }))
+                .filter((channel) => channelAccess(member, perms, channel).viewChannel);
             channels.forEach((channel) => {
                 socket.emit('srvvoice:presence', {
                     serverId: Number(serverId),
@@ -195,6 +220,16 @@ module.exports = (io, socket) => {
         const channelId = userRoom.get(socket.userId);
         const state = channelId ? rooms.get(channelId)?.get(socket.userId) : null;
         if (state && state.socketId === socket.id) leaveCurrent(io, socket);
+    });
+};
+
+// Puts out everyone in a voice room who may no longer be there.
+module.exports.evictWithoutAccess = (io, channelId, mayStay) => {
+    [...(rooms.get(Number(channelId))?.values() || [])].filter((state) => !mayStay(state.id)).forEach((state) => {
+        const socket = io.sockets.sockets.get(state.socketId);
+        if (!socket) return;
+        leaveCurrent(io, socket);
+        socket.emit('voice:removed', { channelId: `${PREFIX}${channelId}`, message: 'Ses kanalından çıkarıldınız' });
     });
 };
 

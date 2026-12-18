@@ -157,6 +157,12 @@ body.scrollbar-hidden ::-webkit-scrollbar {
     background-color: var(--color-bg-hover);
 }
 
+/* Restoring the window hands focus back to the last button; no ring there. */
+.title-bar-btn:focus-visible {
+    outline: none;
+    background-color: var(--color-bg-hover);
+}
+
 .title-bar-btn.close:hover {
     background-color: var(--color-error);
     color: white;
@@ -864,10 +870,14 @@ html.web-client {
     bottom: 0;
     left: 0;
     height: 3px;
-    background: linear-gradient(90deg, var(--color-primary, #AD91FF), #7B68EE);
+    background: var(--color-primary);
     border-radius: 0 0 12px 12px;
     animation: toastProgress 3s linear forwards;
 }
+
+.toast.success .toast-progress { background: #3ba55d; }
+.toast.error .toast-progress { background: var(--color-error); }
+.toast.warning .toast-progress { background: #faa61a; }
 
 @keyframes toastProgress {
     from { width: 100%; }

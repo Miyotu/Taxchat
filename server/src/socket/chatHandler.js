@@ -1,3 +1,4 @@
+const { sendError } = require('../utils/accountState');
 const crypto = require('crypto');
 const { Message, Conversation, ConversationMember, User, MessageStatus, BlockedUser, UserSettings, ContentFilter } = require('../models');
 const { Op } = require('sequelize');
@@ -118,6 +119,12 @@ module.exports = (io, socket) => {
 
             if (!member) {
                 socket.emit('error', { message: 'Not a member of this conversation' });
+                return;
+            }
+
+            const blockedReason = await sendError(socket.userId, conversationId, { isFile: ['image', 'video', 'audio', 'file'].includes(messageType) || (!!fileUrl && messageType === 'text') });
+            if (blockedReason) {
+                socket.emit('error', { code: 'SEND_BLOCKED', message: blockedReason });
                 return;
             }
 

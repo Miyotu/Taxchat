@@ -95,6 +95,11 @@ const User = sequelize.define('User', {
         type: DataTypes.BOOLEAN,
         defaultValue: true
     },
+    is_bot: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+    },
     failed_login_attempts: {
         type: DataTypes.INTEGER,
         defaultValue: 0
@@ -210,6 +215,7 @@ User.prototype.toPublicJSON = function() {
         bio: this.bio,
         lastSeen: this.last_seen,
         isVerified: this.is_verified,
+        isBot: !!this.is_bot,
         badgeLabel: this.badge_label,
         badgeColor: this.badge_color,
         badgeIconUrl: this.badge_icon_url,

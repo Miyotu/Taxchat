@@ -45,5 +45,13 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Görüntülü arama ve fotoğraf göndermek için kamera kullanılır.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Aramalar, ses kanalları ve sesli mesajlar için mikrofon kullanılır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Mesajlarda ve profilinde paylaşacağın görselleri seçmek için kullanılır.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Sohbette konumunu paylaşman için kullanılır.</string>
 </dict>
 </plist>

@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const serverController = require('../controllers/serverController');
+const features = require('../controllers/serverFeaturesController');
+const bot = require('../controllers/serverBotController');
 const { authenticate } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 
@@ -32,6 +34,8 @@ router.use(authenticate);
 
 router.get('/invites/:code', serverController.previewInvite);
 router.post('/invites/:code/join', serverController.joinInvite);
+
+router.get('/link-preview', features.linkPreview);
 
 router.get('/', serverController.listServers);
 router.post('/', optionalIcon, serverController.createServer);
@@ -65,5 +69,18 @@ router.delete('/:id/channels/:channelId/messages/:messageId', serverController.d
 router.post('/:id/channels/:channelId/messages/:messageId/report', serverController.reportMessage);
 router.get('/:id/channels/:channelId/messages', serverController.getMessages);
 router.post('/:id/channels/:channelId/messages', serverController.createMessage);
+router.post('/:id/channels/:channelId/read', features.markChannelRead);
+router.post('/:id/channels/:channelId/role-picker', features.createRolePicker);
+router.post('/:id/channels/:channelId/messages/:messageId/role', features.togglePickedRole);
+router.post('/:id/channels/:channelId/messages/:messageId/reactions', features.toggleReaction);
+router.put('/:id/notifications', features.updateNotifications);
+router.patch('/:id/profile', optionalFile('serverAvatar'), features.updateServerProfile);
+router.put('/:id/members/:userId/timeout', features.setTimeout);
+router.get('/:id/bans', features.listBans);
+router.post('/:id/bans', features.banMember);
+router.delete('/:id/bans/:userId', features.unbanMember);
+router.get('/:id/bot', bot.getBot);
+router.put('/:id/bot', bot.updateBot);
+router.patch('/:id/bot/profile', optionalFile('serverAvatar'), bot.updateBotProfile);
 
 module.exports = router;

@@ -14,6 +14,7 @@ class Conversation {
     this.maxMembers,
     this.isShareable = false,
     this.otherUserId,
+    this.otherUserStatus,
   });
 
   final int id;
@@ -30,17 +31,28 @@ class Conversation {
   final int? maxMembers;
   final bool isShareable;
   final int? otherUserId;
+  final String? otherUserStatus;
 
   bool get isGroup => type == 'group';
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
     final lastMessageJson =
         _map(json['lastMessage']) ?? _map(json['last_message']);
+    // Yeni oluşturulan sohbet yanıtında ad ve avatar yalnızca burada bulunur.
+    final other = _map(json['otherUser']);
     return Conversation(
       id: _int(json['id']),
       type: _string(json['type'], 'private'),
-      name: _string(json['name'] ?? json['title'], 'Sohbet'),
-      avatarUrl: _nullableString(json['avatarUrl'] ?? json['avatar_url']),
+      name: _string(
+        json['name'] ??
+            json['title'] ??
+            other?['displayName'] ??
+            other?['username'],
+        'Sohbet',
+      ),
+      avatarUrl: _nullableString(
+        json['avatarUrl'] ?? json['avatar_url'] ?? other?['avatarUrl'],
+      ),
       description: _nullableString(json['description']),
       lastMessage: lastMessageJson != null
           ? ChatMessage.fromJson(lastMessageJson)
@@ -52,7 +64,8 @@ class Conversation {
       memberCount: _nullableInt(json['memberCount'] ?? json['member_count']),
       maxMembers: _nullableInt(json['maxMembers'] ?? json['max_members']),
       isShareable: json['isShareable'] == true || json['is_shareable'] == true,
-      otherUserId: _nullableInt(_map(json['otherUser'])?['id']),
+      otherUserId: _nullableInt(other?['id']),
+      otherUserStatus: _nullableString(other?['status']),
     );
   }
 }

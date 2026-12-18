@@ -41,6 +41,11 @@ const Conversation = sequelize.define('Conversation', {
         allowNull: true,
         defaultValue: []
     },
+    // Set in the admin panel only, see utils/moderationRules.js.
+    admin_settings: {
+        type: DataTypes.JSON,
+        allowNull: true
+    },
     is_active: {
         type: DataTypes.BOOLEAN,
         defaultValue: true

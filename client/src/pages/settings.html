@@ -11,9 +11,9 @@
         }
     </script>
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.5" id="theme-style">
-    <link rel="stylesheet" href="../css/main.css?v=20261206.5">
+    <link rel="stylesheet" href="../css/main.css?v=20261218.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.5">
-    <link rel="stylesheet" href="../css/settings.css?v=20261206.5">
+    <link rel="stylesheet" href="../css/settings.css?v=20261218.2">
     <link rel="stylesheet" href="../css/modal.css?v=20261206.5">
 </head>
 <body>
@@ -137,6 +137,20 @@
                     </svg>
                     <span>Engellenenler</span>
                 </button>
+                <button class="settings-nav-item" data-section="servers">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>
+                    </svg>
+                    <span>Sunucular</span>
+                    <span class="beta-tag">BETA</span>
+                </button>
+                <button class="settings-nav-item" data-section="developer">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="16 18 22 12 16 6"/>
+                        <polyline points="8 6 2 12 8 18"/>
+                    </svg>
+                    <span>Geliştirici</span>
+                </button>
                 <button class="settings-nav-item" data-section="about">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="10"/>
@@ -189,11 +203,11 @@
                     <div class="profile-banner-header">
                         <div>
                             <h3>Profil Banneri</h3>
-                            <p class="settings-description">Buyuk profil kartinda ve mini profilde ust alani banner ile ozellestir.</p>
+                            <p class="settings-description">Büyük profil kartında ve mini profilde üst alanı banner ile özelleştir.</p>
                         </div>
                         <div class="form-actions">
-                            <button type="button" class="btn btn-secondary" id="change-banner-btn">Banner Yukle</button>
-                            <button type="button" class="btn btn-secondary" id="delete-banner-btn">Banner Kaldir</button>
+                            <button type="button" class="btn btn-secondary" id="change-banner-btn">Banner Yükle</button>
+                            <button type="button" class="btn btn-secondary" id="delete-banner-btn">Banner Kaldır</button>
                         </div>
                     </div>
                     <input type="file" id="banner-input" class="hidden" accept="image/*">
@@ -211,16 +225,12 @@
                                 <p>Bu bilgiler, profil sayfanızda diğer kullanıcılar tarafından görülecektir.</p>
                             </div>
                         </div>
-                        <button type="button" class="profile-preview-btn" id="profile-preview-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
-                            <span>Önizle</span>
-                        </button>
                     </div>
                     <div class="profile-showcase" id="profile-showcase"></div>
                 </div>
 
                 <div class="settings-group profile-achievements-group hidden">
-                    <h3>Profil Tasarimi</h3>
+                    <h3>Profil Tasarımı</h3>
                     <div class="profile-design-options" id="profile-design-options"></div>
                 </div>
 
@@ -253,8 +263,11 @@
                         </div>
                         <div class="form-group">
                             <label for="profile-email">E-posta</label>
-                            <input type="email" id="profile-email" maxlength="100" required>
-                            <span class="form-hint" id="profile-email-hint">E-posta değişikliği güvenlik doğrulaması gerektirir.</span>
+                            <div class="profile-email-row">
+                                <input type="email" id="profile-email" readonly>
+                                <button type="button" class="btn btn-secondary" id="profile-email-change-btn">Değiştir</button>
+                            </div>
+                            <span class="form-hint" id="profile-email-hint">Değiştirmek için mevcut ve yeni adresinize kod gönderilir.</span>
                         </div>
                         <div class="form-group">
                             <label for="profile-bio">Biyografi</label>
@@ -285,40 +298,7 @@
                         </button>
                     </section>
 
-                    <div class="profile-settings-savebar">
-                        <span>Değişiklikler kaydedilene kadar profilinizde görünmez.</span>
-                        <button type="submit" class="btn btn-primary">Değişiklikleri Kaydet</button>
-                    </div>
                 </form>
-
-                <section class="profile-password-panel" aria-labelledby="profile-password-title">
-                    <div class="profile-panel-heading">
-                        <div class="profile-panel-title">
-                            <span class="profile-panel-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-                            </span>
-                            <div>
-                                <h3 id="profile-password-title">Şifre Değiştir</h3>
-                                <p>Hesabınızı güçlü ve benzersiz bir şifreyle koruyun.</p>
-                            </div>
-                        </div>
-                    </div>
-                    <form class="profile-password-form" id="password-form">
-                        <div class="form-group">
-                            <label for="current-password">Mevcut Şifre</label>
-                            <input type="password" id="current-password" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="new-password">Yeni Şifre</label>
-                            <input type="password" id="new-password" required minlength="6">
-                        </div>
-                        <div class="form-group">
-                            <label for="confirm-new-password">Yeni Şifre Tekrar</label>
-                            <input type="password" id="confirm-new-password" required>
-                        </div>
-                        <button type="submit" class="btn btn-primary">Şifreyi Değiştir</button>
-                    </form>
-                </section>
             </section>
 
             <!-- Account Section -->
@@ -329,29 +309,28 @@
                         <h2>Hesap ve Oturumlar</h2>
                         <p>Oturum sürenizi, bağlı cihazları ve hesap işlemlerini tek yerden yönetin.</p>
                     </div>
-                    <div class="settings-dashboard-actions" aria-label="Hesap ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="reset">Sıfırla</button>
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="defaults">Varsayılan</button>
-                        <button class="btn btn-primary" type="button" data-dashboard-action="save">Kaydet</button>
-                    </div>
                 </header>
 
                 <div class="settings-group dashboard-span-4">
-                    <h3>Oturum Zaman Aşımı</h3>
-                    <p class="settings-card-description">Etkin olmayan oturumun ne kadar süre açık kalacağını belirleyin.</p>
+                    <h3>Oturumun Açık Kalma Süresi</h3>
+                    <p class="settings-card-description">Uygulamayı hiç kullanmazsanız oturumunuzun ne zaman kendiliğinden kapanacağını seçin. Bütün cihazlarınız için geçerlidir.</p>
                     <div class="form-group">
-                        <label for="session-timeout">Süre</label>
+                        <label for="session-timeout">Kullanılmazsa kapat</label>
                         <select id="session-timeout">
-                            <option value="30">30 dk</option>
-                            <option value="60">1 saat</option>
-                            <option value="240">4 saat</option>
-                            <option value="720">12 saat</option>
-                            <option value="1440">1 gün</option>
-                            <option value="4320">3 gün</option>
-                            <option value="10080" selected>7 gün</option>
-                            <option value="20160">14 gün</option>
+                            <option value="0" selected>Hiçbir zaman</option>
+                            <option value="525600">1 yıl sonra</option>
+                            <option value="129600">90 gün sonra</option>
+                            <option value="43200">30 gün sonra</option>
+                            <option value="20160">14 gün sonra</option>
+                            <option value="10080">7 gün sonra</option>
+                            <option value="4320">3 gün sonra</option>
+                            <option value="1440">1 gün sonra</option>
+                            <option value="720">12 saat sonra</option>
+                            <option value="240">4 saat sonra</option>
+                            <option value="60">1 saat sonra</option>
+                            <option value="30">30 dakika sonra</option>
                         </select>
-                        <span class="form-hint">Varsayılan 7 gündür. Uygulama açıkken 15 dakikalık erişim anahtarı süresi dolmadan otomatik yenilenir ve bu süre son etkinlikten itibaren yeniden başlar.</span>
+                        <span class="form-hint">Uygulamayı her kullandığınızda süre baştan başlar. “Hiçbir zaman” seçiliyken siz çıkış yapana kadar oturum açık kalır.</span>
                     </div>
                 </div>
 
@@ -363,7 +342,6 @@
                     <div class="sessions-list" id="sessions-list">
                         <!-- sessions -->
                     </div>
-                    <button class="btn btn-secondary" id="revoke-others-btn">Diğer Oturumlardan Çıkış Yap</button>
                 </div>
 
                 <div class="settings-divider"></div>
@@ -374,22 +352,40 @@
                     <div class="sessions-list" id="login-history-list">
                         <!-- history -->
                     </div>
+                    <div class="login-history-actions hidden" id="login-history-actions">
+                        <button class="account-link-btn" type="button" id="login-history-toggle" aria-controls="login-history-list"></button>
+                        <button class="account-link-btn is-danger" type="button" id="login-history-clear">Geçmişi sil</button>
+                    </div>
                 </div>
 
                 <div class="settings-divider"></div>
 
-                <div class="settings-group danger dashboard-span-6">
-                    <h3>Hesap Dondurma</h3>
-                    <p class="form-hint">Hesabınız devre dışı kalır ve giriş engellenir.</p>
-                    <button class="btn btn-danger" id="deactivate-account-btn">Hesabı Dondur</button>
-                </div>
-
-                <div class="settings-divider"></div>
-
-                <div class="settings-group danger dashboard-span-6">
-                    <h3>Hesap Silme (Hard Delete)</h3>
-                    <p class="form-hint">Tüm verileriniz kalıcı olarak silinir.</p>
-                    <button class="btn btn-danger" id="delete-account-btn">Hesabı Sil</button>
+                <div class="settings-group dashboard-span-full">
+                    <h3>Hesap İşlemleri</h3>
+                    <div class="account-action-row">
+                        <span class="account-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></span>
+                        <div class="account-action-copy">
+                            <strong>Diğer oturumlardan çıkış yap</strong>
+                            <p>Bu cihaz dışındaki bütün cihazlarda oturumunuz kapanır.</p>
+                        </div>
+                        <button class="account-action-btn" type="button" id="revoke-others-btn">Çıkış yap</button>
+                    </div>
+                    <div class="account-action-row">
+                        <span class="account-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></span>
+                        <div class="account-action-copy">
+                            <strong>Hesabı dondur</strong>
+                            <p>Hesabınız devre dışı kalır ve giriş yapılamaz. Verileriniz silinmez.</p>
+                        </div>
+                        <button class="account-action-btn" type="button" id="deactivate-account-btn">Dondur</button>
+                    </div>
+                    <div class="account-action-row is-danger">
+                        <span class="account-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg></span>
+                        <div class="account-action-copy">
+                            <strong>Hesabı sil</strong>
+                            <p>Bütün verileriniz kalıcı olarak silinir. Bu işlem geri alınamaz.</p>
+                        </div>
+                        <button class="account-action-btn" type="button" id="delete-account-btn">Sil</button>
+                    </div>
                 </div>
             </section>
 
@@ -399,20 +395,6 @@
                     <div>
                         <h2>Görünüm Ayarları</h2>
                         <p>Uygulamanın görünümünü kendinize göre kişiselleştirin.</p>
-                    </div>
-                    <div class="appearance-header-actions" aria-label="Görünüm ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" id="appearance-reset-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                            Sıfırla
-                        </button>
-                        <button class="btn btn-secondary" type="button" id="appearance-default-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 3 2.6 5.3 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/></svg>
-                            Varsayılan
-                        </button>
-                        <button class="btn btn-primary" type="button" id="appearance-save-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
-                            Kaydet
-                        </button>
                     </div>
                 </header>
 
@@ -823,11 +805,6 @@
                         <h2>Bildirim Ayarları</h2>
                         <p>Bildirim tercihlerinizi yönetin ve nasıl uyarılmak istediğinizi özelleştirin.</p>
                     </div>
-                    <div class="settings-dashboard-actions" aria-label="Bildirim ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="reset">Sıfırla</button>
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="defaults">Varsayılan</button>
-                        <button class="btn btn-primary" type="button" data-dashboard-action="save">Kaydet</button>
-                    </div>
                 </header>
 
                 <div class="settings-group dashboard-span-full notification-settings-card">
@@ -961,18 +938,13 @@
                         <h2>Ses Ayarları</h2>
                         <p>Konuşma algılama, ses kalitesi ve mikrofon işleme seçeneklerini düzenleyin.</p>
                     </div>
-                    <div class="settings-dashboard-actions" aria-label="Ses ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="reset">Sıfırla</button>
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="defaults">Varsayılan</button>
-                        <button class="btn btn-primary" type="button" data-dashboard-action="save">Kaydet</button>
-                    </div>
                 </header>
 
                 <div class="settings-group dashboard-span-full dashboard-control-grid dashboard-control-grid-3">
                     <h3>Mikrofon</h3>
                     <p class="settings-card-description">Sesinizin görüşmelerde nasıl algılanacağını ve işleneceğini belirleyin.</p>
                     <label class="toggle-wrapper">
-                        <span>Push-to-Talk</span>
+                        <span>Bas-konuş</span>
                         <input type="checkbox" id="voice-push-to-talk">
                         <span class="toggle-slider"></span>
                     </label>
@@ -984,30 +956,30 @@
                         </div>
                     </div>
                     <div class="form-group">
-                        <label for="voice-bitrate">Bitrate</label>
+                        <label for="voice-bitrate">Ses Kalitesi (bit hızı)</label>
                         <div class="range-input">
                             <input type="range" id="voice-bitrate" min="16000" max="128000" step="1000" value="64000">
-                            <span class="range-value" id="voice-bitrate-value">64000</span>
+                            <span class="range-value" id="voice-bitrate-value">64 kbps</span>
                         </div>
                     </div>
                     <label class="toggle-wrapper">
-                        <span>Echo Cancellation</span>
+                        <span>Yankı engelleme</span>
                         <input type="checkbox" id="voice-echo-cancellation" checked>
                         <span class="toggle-slider"></span>
                     </label>
                     <label class="toggle-wrapper">
-                        <span>Noise Suppression</span>
+                        <span>Gürültü engelleme</span>
                         <input type="checkbox" id="voice-noise-suppression" checked>
                         <span class="toggle-slider"></span>
                     </label>
                     <label class="toggle-wrapper">
-                        <span>Auto Gain Control</span>
+                        <span>Otomatik mikrofon düzeyi</span>
                         <input type="checkbox" id="voice-auto-gain" checked>
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
 
-                <p class="settings-description dashboard-span-full settings-dashboard-note">Push-to-talk açıkken varsayılan tuş: V</p>
+                <p class="settings-description dashboard-span-full settings-dashboard-note">Bas-konuş açıkken varsayılan tuş: V</p>
             </section>
 
             <!-- Privacy Section -->
@@ -1017,11 +989,6 @@
                         <span class="settings-dashboard-kicker">GİZLİLİK TERCİHLERİ</span>
                         <h2>Gizlilik Ayarları</h2>
                         <p>Diğer kullanıcıların hangi etkinlik bilgilerinizi görebileceğini belirleyin.</p>
-                    </div>
-                    <div class="settings-dashboard-actions" aria-label="Gizlilik ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="reset">Sıfırla</button>
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="defaults">Varsayılan</button>
-                        <button class="btn btn-primary" type="button" data-dashboard-action="save">Kaydet</button>
                     </div>
                 </header>
 
@@ -1073,12 +1040,31 @@
                         <h2>Güvenlik Ayarları</h2>
                         <p>Doğrulama yöntemlerini, güvenilir cihazları ve ağ erişim kurallarını yönetin.</p>
                     </div>
-                    <div class="settings-dashboard-actions" aria-label="Güvenlik ayarları işlemleri">
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="reset">Sıfırla</button>
-                        <button class="btn btn-secondary" type="button" data-dashboard-action="defaults">Varsayılan</button>
-                        <button class="btn btn-primary" type="button" data-dashboard-action="save">Kaydet</button>
-                    </div>
                 </header>
+
+                <div class="settings-group dashboard-span-full">
+                    <h3>Şifre Değiştir</h3>
+                    <p class="settings-card-description">Şifreniz değişince tüm cihazlardaki oturumlarınız kapanır.</p>
+                    <form class="password-form" id="password-form">
+                        <div class="form-group">
+                            <label for="current-password">Mevcut şifre</label>
+                            <input type="password" id="current-password" autocomplete="current-password" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="new-password">Yeni şifre</label>
+                            <input type="password" id="new-password" autocomplete="new-password" required minlength="8">
+                        </div>
+                        <div class="form-group">
+                            <label for="confirm-new-password">Yeni şifre tekrar</label>
+                            <input type="password" id="confirm-new-password" autocomplete="new-password" required>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary">Şifreyi Değiştir</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="settings-divider"></div>
 
                 <div class="settings-group dashboard-span-full dashboard-control-grid dashboard-control-grid-3">
                     <h3>Gizlilik ve Cihaz</h3>
@@ -1154,17 +1140,17 @@
                 <div class="settings-divider"></div>
 
                 <div class="settings-group dashboard-span-full">
-                    <h3>IP Allowlist / Blocklist</h3>
-                    <p class="settings-description">Blocklist açıksa engellenen IP'ler giriş yapamaz. Allowlist açıksa yalnızca izinli IP'ler erişebilir.</p>
+                    <h3>IP İzin ve Engel Listesi</h3>
+                    <p class="settings-description">Engel listesi açıksa listedeki IP'ler giriş yapamaz. İzin listesi açıksa yalnızca listedeki IP'ler erişebilir.</p>
 
                     <div class="ip-rule-toggles">
                         <label class="toggle-wrapper">
-                            <span>Allowlist etkin</span>
+                            <span>İzin listesi etkin</span>
                             <input type="checkbox" id="ip-allowlist">
                             <span class="toggle-slider"></span>
                         </label>
                         <label class="toggle-wrapper">
-                            <span>Blocklist etkin</span>
+                            <span>Engel listesi etkin</span>
                             <input type="checkbox" id="ip-blocklist">
                             <span class="toggle-slider"></span>
                         </label>
@@ -1173,9 +1159,9 @@
                     <form class="ip-rule-form" id="ip-rule-form">
                         <div class="form-group">
                             <label for="ip-rule-type">Kural Tipi</label>
-                            <select id="ip-rule-type">
-                                <option value="allow">Allowlist</option>
-                                <option value="block">Blocklist</option>
+                            <select id="ip-rule-type" data-not-a-setting>
+                                <option value="allow">İzin ver</option>
+                                <option value="block">Engelle</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -1183,7 +1169,7 @@
                             <input type="text" id="ip-rule-ip" placeholder="Örn: 192.168.1.10">
                         </div>
                         <div class="form-group">
-                            <label for="ip-rule-label">Etiket (opsiyonel)</label>
+                            <label for="ip-rule-label">Etiket (isteğe bağlı)</label>
                             <input type="text" id="ip-rule-label" placeholder="Ev, Ofis, VPN">
                         </div>
                         <div class="form-actions">
@@ -1332,7 +1318,57 @@
                 </div>
             </section>
 
+            <section class="settings-section settings-dashboard-section hidden" id="servers-section" data-settings-dashboard>
+                <header class="settings-dashboard-header">
+                    <div>
+                        <h2>Sunucular</h2>
+                        <p>Sunucularının uygulamada nasıl göründüğünü seç.</p>
+                    </div>
+                </header>
+
+                <div class="settings-group dashboard-span-4">
+                    <h3>Sunucular sol menüde <span class="beta-tag">BETA</span></h3>
+                    <p class="settings-card-description">Beş sunucun sol menünün ortasındaki kutuda durur. Kutunun üzerine gelince bütün sunucuların açılır. Bu görünüm deneme aşamasında, değişebilir.</p>
+                    <label class="toggle-wrapper">
+                        <span>Sunucuları sol menüde göster</span>
+                        <input type="checkbox" id="server-dock-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+            </section>
+
             <!-- About Section -->
+            <section class="settings-section settings-dashboard-section hidden" id="developer-section" data-settings-dashboard>
+                <header class="settings-dashboard-header">
+                    <div>
+                        <span class="settings-dashboard-kicker">GELİŞTİRİCİ ÖZELLİKLERİ</span>
+                        <h2>Geliştirici Özellikleri</h2>
+                        <p>Bot, entegrasyon veya hata bildirimi için gereken teknik bilgileri gösterir.</p>
+                    </div>
+                </header>
+
+                <div class="settings-group dashboard-span-4">
+                    <h3>Geliştirici Modu</h3>
+                    <p class="settings-card-description">Açıkken profillerde ve menülerde "Kullanıcı ID'sini kopyala" seçeneği ile profil altında kullanıcı ID'si görünür.</p>
+                    <label class="toggle-wrapper">
+                        <span>Geliştirici modunu aç</span>
+                        <input type="checkbox" id="developer-mode-toggle">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+
+                <div class="settings-divider"></div>
+
+                <div class="settings-group dashboard-span-4 developer-id-group">
+                    <h3>Kullanıcı ID'n</h3>
+                    <p class="settings-card-description">Hesabının benzersiz numarası.</p>
+                    <div class="developer-id-row">
+                        <code id="developer-own-id">—</code>
+                        <button class="btn btn-secondary" type="button" id="developer-copy-own-id">Kopyala</button>
+                    </div>
+                </div>
+            </section>
+
             <section class="settings-section hidden" id="about-section">
                 <h2>Hakkında</h2>
 
@@ -1424,6 +1460,12 @@
                 </div>
             </section>
         </main>
+
+        <div class="settings-savebar" id="settings-savebar" role="region" aria-label="Kaydedilmemiş değişiklikler" inert>
+            <span>Kaydedilmemiş değişiklikleriniz var</span>
+            <button class="settings-savebar-reset" type="button" id="settings-savebar-reset">Sıfırla</button>
+            <button class="settings-savebar-save" type="button" id="settings-savebar-save">Değişiklikleri Kaydet</button>
+        </div>
     </div>
 
     <div class="modal hidden" id="email-change-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title">
@@ -1664,7 +1706,7 @@
     <script src="../js/web-bridge.js"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261017.5"></script>
-    <script src="../js/socket.js?v=20260807.1"></script>
-    <script src="../js/settings.js?v=20261018.11"></script>
+    <script src="../js/socket.js?v=20261218.5"></script>
+    <script src="../js/settings.js?v=20261218.9"></script>
 </body>
 </html>

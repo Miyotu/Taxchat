@@ -12,14 +12,40 @@ const {
     ServerEmoji,
     ServerAuditLog,
     ServerInvite,
+    ServerBan,
+    ServerBot,
+    ServerChannelRead,
+    ServerMessageReaction,
     UserReport,
     User
 } = require('../models');
+const {
+    parseJson,
+    cleanPermissions,
+    roleIdsOf,
+    permissionsOf,
+    canManageRole,
+    overwritesOf,
+    cleanOverwrites,
+    channelAccess,
+    timeoutOf,
+    channelAudience,
+    revalidateRooms,
+    parseMentions,
+    isMentioned,
+    notificationsOf,
+    shouldNotify,
+    unreadFor,
+    markRead
+} = require('../utils/serverAccess');
 const crypto = require('crypto');
+const { muteError } = require('../utils/accountState');
+const bot = require('../utils/serverBot');
+const guard = require('../utils/botGuard');
+const { creationError, serverRules, serverJoinError } = require('../utils/moderationRules');
 
-const USER_FIELDS = ['id', 'username', 'display_name', 'avatar_url', 'status'];
+const USER_FIELDS = ['id', 'username', 'display_name', 'avatar_url', 'status', 'is_bot'];
 
-const PERMISSIONS = ['administrator', 'manageServer', 'manageChannels', 'manageRoles', 'manageMessages', 'kickMembers', 'manageEmojis', 'viewAuditLog', 'createInvite'];
 const MESSAGE_TYPES = new Set(['text', 'image', 'video', 'audio', 'file', 'sticker', 'gif']);
 
 function isOnline(userId) {
@@ -30,37 +56,9 @@ function isOnline(userId) {
     }
 }
 
-function cleanPermissions(raw) {
-    const out = {};
-    PERMISSIONS.forEach((key) => { out[key] = !!raw?.[key]; });
-    return out;
-}
-
 function cleanColor(value) {
     const color = String(value || '').trim();
     return /^#[0-9a-fA-F]{6}$/.test(color) ? color : null;
-}
-
-function roleIdsOf(member) {
-    const raw = member?.role_ids;
-    const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? (() => { try { return JSON.parse(raw); } catch (_e) { return []; } })() : []);
-    return list.map(Number).filter(Number.isFinite);
-}
-
-// Resolves a member's effective permissions: the owner has all of them.
-async function permissionsOf(member) {
-    const all = cleanPermissions(Object.fromEntries(PERMISSIONS.map((key) => [key, true])));
-    if (!member) return cleanPermissions({});
-    if (member.role === 'owner') return all;
-    const ids = roleIdsOf(member);
-    if (!ids.length) return { ...cleanPermissions({}), createInvite: true };
-    const roles = await ServerRole.findAll({ where: { id: ids, server_id: member.server_id } });
-    const merged = { createInvite: true };
-    roles.forEach((role) => {
-        const perms = typeof role.permissions === 'string' ? JSON.parse(role.permissions || '{}') : (role.permissions || {});
-        PERMISSIONS.forEach((key) => { if (perms[key]) merged[key] = true; });
-    });
-    return merged.administrator ? all : cleanPermissions(merged);
 }
 
 async function audit(serverId, userId, action, targetType, targetId, metadata) {
@@ -78,13 +76,72 @@ async function audit(serverId, userId, action, targetType, targetId, metadata) {
     }
 }
 
-function emitToServer(serverId, event, payload) {
+// Sends an event to every member of a server (each user's personal room).
+async function emitToServer(serverId, event, payload) {
     try {
         const { getIO } = require('../socket');
-        getIO().to(`server:${serverId}`).emit(event, payload);
+        const io = getIO();
+        const rows = await ServerMember.findAll({ where: { server_id: serverId }, attributes: ['user_id'] });
+        rows.forEach((row) => io.to(`user:${row.user_id}`).emit(event, payload));
     } catch (_error) {
         // Sockets unavailable.
     }
+}
+
+// A member as clients see them: the server nickname and avatar win over the account's.
+function publicMember(entry) {
+    if (!entry?.User) return null;
+    const account = publicUser(entry.User);
+    return {
+        role: entry.role,
+        roleIds: roleIdsOf(entry),
+        joinedAt: entry.created_at || entry.createdAt || entry.joined_at || null,
+        isOnline: (account.isBot || isOnline(account.id)) && account.status !== 'invisible' && account.status !== 'offline',
+        nickname: entry.nickname || null,
+        serverAvatarUrl: entry.avatar_url || null,
+        globalName: account.displayName,
+        timeoutUntil: timeoutOf(entry),
+        user: { ...account, displayName: entry.nickname || account.displayName, avatarUrl: entry.avatar_url || account.avatarUrl }
+    };
+}
+
+async function announceMember(serverId, userId, event = 'server:member-joined') {
+    const entry = await ServerMember.findOne({
+        where: { server_id: serverId, user_id: userId },
+        include: [{ model: User, attributes: USER_FIELDS }]
+    });
+    const member = publicMember(entry);
+    if (member) await emitToServer(serverId, event, { serverId: Number(serverId), member });
+    return member;
+}
+
+// Takes someone out of a server (leave, kick, ban) and stops their live updates.
+async function removeMember(serverId, member, { notify = true } = {}) {
+    const userId = Number(member.user_id);
+    await member.destroy();
+    await emitToServer(serverId, 'server:member-left', { serverId: Number(serverId), userId });
+    if (notify) {
+        try {
+            require('../socket').getIO().to(`user:${userId}`).emit('server:removed', { serverId: Number(serverId) });
+        } catch (_error) { /* sockets unavailable */ }
+    }
+    await revalidateRooms(serverId);
+}
+
+// Leaving and rejoining must not end a timeout: the audit log still knows it.
+async function carriedTimeout(serverId, userId) {
+    const entry = await ServerAuditLog.findOne({
+        where: { server_id: serverId, target_type: 'user', target_id: userId, action: ['member_timeout', 'member_timeout_remove'] },
+        order: [['id', 'DESC']]
+    });
+    if (entry?.action !== 'member_timeout') return null;
+    const minutes = Number(parseJson(entry.metadata, {}).minutes) || 0;
+    const until = new Date(new Date(entry.created_at || entry.createdAt).getTime() + minutes * 60000);
+    return until > new Date() ? until : null;
+}
+
+async function isBanned(serverId, userId) {
+    return !!(await ServerBan.findOne({ where: { server_id: serverId, user_id: userId } }));
 }
 
 function publicUser(user) {
@@ -94,7 +151,8 @@ function publicUser(user) {
         username: user.username,
         displayName: user.display_name || user.username,
         avatarUrl: user.avatar_url || '',
-        status: user.status || 'offline'
+        status: user.is_bot ? 'online' : (user.status || 'offline'),
+        isBot: !!user.is_bot
     };
 }
 
@@ -105,7 +163,8 @@ function cleanName(value, fallback) {
 }
 
 function cleanMessage(value) {
-    return sanitizeHtml(String(value || ''), { allowedTags: [], allowedAttributes: {} }).trim().slice(0, 2000);
+    // sanitize-html encodes "&"; clients escape on display, so keep links and text as typed.
+    return sanitizeHtml(String(value || ''), { allowedTags: [], allowedAttributes: {} }).replace(/&amp;/g, '&').trim().slice(0, 2000);
 }
 
 const ICON_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
@@ -142,7 +201,7 @@ function publicRole(role) {
 }
 
 function serverSummary(server) {
-    return { id: server.id, name: server.name, ownerId: server.owner_id, iconUrl: server.icon_url || '' };
+    return { id: server.id, name: server.name, ownerId: server.owner_id, iconUrl: server.icon_url || '', verified: !!parseJson(server.admin_settings, {}).verified };
 }
 
 const CHANNEL_TYPES = new Set(['text', 'voice']);
@@ -164,7 +223,55 @@ function publicMessage(message, channel) {
         replyToId: message.reply_to_id || null,
         replyTo: message.replyTo || null,
         editedAt: message.edited_at || null,
+        mentions: parseJson(message.mentions, null),
+        roleOptions: parseJson(message.role_options, null),
+        reactions: message.reactionSummary || [],
         user: publicUser(message.User)
+    };
+}
+
+// Map of message id -> [{ emoji, count, userIds }], in the order first used.
+async function reactionsFor(messageIds) {
+    const result = new Map();
+    if (!messageIds.length) return result;
+    const rows = await ServerMessageReaction.findAll({ where: { message_id: messageIds }, order: [['id', 'ASC']] });
+    rows.forEach((row) => {
+        const id = Number(row.message_id);
+        if (!result.has(id)) result.set(id, []);
+        let entry = result.get(id).find((item) => item.emoji === row.emoji);
+        if (!entry) {
+            entry = { emoji: row.emoji, count: 0, userIds: [] };
+            result.get(id).push(entry);
+        }
+        entry.count += 1;
+        entry.userIds.push(Number(row.user_id));
+    });
+    return result;
+}
+
+async function withDetails(messages) {
+    const [, reactions] = await Promise.all([withReplies(messages), reactionsFor(messages.map((message) => message.id))]);
+    messages.forEach((message) => { message.reactionSummary = reactions.get(Number(message.id)) || []; });
+    return messages;
+}
+
+function publicChannel(channel, member, perms, unread, rules = null) {
+    const access = channelAccess(member, perms, channel);
+    const open = !rules?.frozen;
+    return {
+        id: channel.id,
+        name: channel.name,
+        type: channel.type,
+        position: channel.position,
+        categoryId: channel.category_id || null,
+        slowmodeSeconds: channel.slowmode_seconds || 0,
+        userLimit: channel.user_limit || 0,
+        isPrivate: overwritesOf(channel).some((entry) => entry.roleId === 'everyone' && (entry.deny || []).includes('viewChannel')),
+        canSend: access.sendMessages && open,
+        canConnect: access.connect && open && rules?.voice !== false,
+        unread: unread?.unread || 0,
+        mentions: unread?.mentions || 0,
+        ...(perms.manageChannels ? { permissionOverwrites: overwritesOf(channel) } : {})
     };
 }
 
@@ -209,6 +316,7 @@ async function membership(serverId, userId) {
 async function loadServer(serverId, userId) {
     const member = await membership(serverId, userId);
     if (!member) return null;
+    await bot.refreshIdentity(serverId);
     const server = await CommunityServer.findByPk(serverId);
     if (!server) return null;
     const [channels, members, categories, roles, emojis, permissions] = await Promise.all([
@@ -222,32 +330,27 @@ async function loadServer(serverId, userId) {
         ServerEmoji.findAll({ where: { server_id: serverId }, order: [['name', 'ASC']] }),
         permissionsOf(member)
     ]);
+    const rules = await serverRules(server);
+    const visible = channels.filter((channel) => channelAccess(member, permissions, channel).viewChannel);
+    const unread = await unreadFor(userId, visible.filter((channel) => channel.type === 'text'), new Map([[Number(server.id), member]]));
     return {
         id: server.id,
         name: server.name,
         ownerId: server.owner_id,
         iconUrl: server.icon_url || '',
+        verified: rules.verified,
+        frozenText: rules.frozenText,
+        maxEmojis: rules.maxEmojis,
         createdAt: server.created_at || server.createdAt || null,
-        voicePresence: voicePresenceFor(channels),
+        voicePresence: voicePresenceFor(visible),
         role: member.role,
+        notifications: notificationsOf(member),
         permissions,
         categories: categories.map((category) => ({ id: category.id, name: category.name, position: category.position })),
         roles: roles.map(publicRole),
         emojis: emojis.map((emoji) => ({ id: emoji.id, name: emoji.name, imageUrl: emoji.image_url })),
-        channels: channels.map((channel) => ({
-            id: channel.id,
-            name: channel.name,
-            type: channel.type,
-            position: channel.position,
-            categoryId: channel.category_id || null
-        })),
-        members: members.map((entry) => ({
-            role: entry.role,
-            roleIds: roleIdsOf(entry),
-            joinedAt: entry.created_at || entry.createdAt || entry.joined_at || null,
-            isOnline: entry.User ? isOnline(entry.User.id) && entry.User.status !== 'invisible' && entry.User.status !== 'offline' : false,
-            user: publicUser(entry.User)
-        })).filter((entry) => entry.user)
+        channels: visible.map((channel) => publicChannel(channel, member, permissions, unread[channel.id], rules)),
+        members: members.map(publicMember).filter(Boolean)
     };
 }
 
@@ -257,10 +360,23 @@ exports.listServers = async (req, res) => {
             where: { user_id: req.user.id },
             include: [{ model: CommunityServer }]
         });
-        const servers = memberships
-            .map((entry) => entry.CommunityServer)
-            .filter(Boolean)
-            .map(serverSummary);
+        const active = memberships.filter((entry) => entry.CommunityServer);
+        const serverIds = active.map((entry) => entry.server_id);
+        const channels = serverIds.length ? await ServerChannel.findAll({ where: { server_id: serverIds, type: 'text' } }) : [];
+        const memberByServer = new Map(active.map((entry) => [Number(entry.server_id), entry]));
+        const permsByServer = new Map(await Promise.all(active.map(async (entry) => [Number(entry.server_id), await permissionsOf(entry)])));
+        const visible = channels.filter((channel) => channelAccess(memberByServer.get(Number(channel.server_id)), permsByServer.get(Number(channel.server_id)), channel).viewChannel);
+        const unread = await unreadFor(req.user.id, visible, memberByServer);
+        const servers = active.map((entry) => {
+            const notifications = notificationsOf(entry);
+            const own = visible.filter((channel) => Number(channel.server_id) === Number(entry.server_id));
+            return {
+                ...serverSummary(entry.CommunityServer),
+                notifications,
+                unread: own.filter((channel) => notifications.channels[channel.id] !== 'none').reduce((sum, channel) => sum + unread[channel.id].unread, 0),
+                mentions: own.reduce((sum, channel) => sum + unread[channel.id].mentions, 0)
+            };
+        });
         res.json({ success: true, data: servers });
     } catch (error) {
         console.error('List servers error:', error);
@@ -274,6 +390,11 @@ exports.createServer = async (req, res) => {
         if (!name) {
             discardUpload(req.file);
             return res.status(400).json({ success: false, message: 'Sunucu adı gerekli' });
+        }
+        const notAllowed = await creationError('servers', req.user.id);
+        if (notAllowed) {
+            discardUpload(req.file);
+            return res.status(403).json({ success: false, message: notAllowed });
         }
         const icon = await acceptIcon(req.file);
         if (icon.error) return res.status(400).json({ success: false, message: icon.error });
@@ -337,6 +458,9 @@ exports.createChannel = async (req, res) => {
         // Text channels are slugs (#genel-sohbet); voice channels keep their display name.
         const name = type === 'text' ? rawName.toLocaleLowerCase('tr').replace(/\s+/g, '-') : rawName;
         if (!name) return res.status(400).json({ success: false, message: 'Kanal adı gerekli' });
+        const { maxChannels } = await serverRules(serverId);
+        if (maxChannels && await ServerChannel.count({ where: { server_id: serverId } }) >= maxChannels) return res.status(400).json({ success: false, message: `Bu sunucuda en fazla ${maxChannels} kanal olabilir` });
+        if (await guarded(req, res, 'channel', 'create')) return;
         const last = await ServerChannel.max('position', { where: { server_id: serverId } });
         const channel = await ServerChannel.create({
             server_id: serverId,
@@ -345,10 +469,16 @@ exports.createChannel = async (req, res) => {
             category_id: categoryId,
             position: Number.isFinite(last) ? last + 1 : 0
         });
+        if (type === 'text') {
+            // Start everyone at "nothing read" so the first messages count as new.
+            const rows = await ServerMember.findAll({ where: { server_id: serverId }, attributes: ['user_id'] });
+            await ServerChannelRead.bulkCreate(rows.map((row) => ({ user_id: row.user_id, channel_id: channel.id, last_read_id: 0 })), { ignoreDuplicates: true });
+        }
         await audit(serverId, req.user.id, 'channel_create', 'channel', channel.id, { name, type });
+        await emitToServer(serverId, 'server:updated', { serverId: Number(serverId) });
         res.status(201).json({
             success: true,
-            data: { id: channel.id, name: channel.name, type: channel.type, position: channel.position, categoryId: channel.category_id || null }
+            data: publicChannel(channel, member, await permissionsOf(member))
         });
     } catch (error) {
         console.error('Create channel error:', error);
@@ -367,10 +497,16 @@ exports.addMember = async (req, res) => {
         if (!username) return res.status(400).json({ success: false, message: 'Kullanıcı adı gerekli' });
         const user = await User.findOne({ where: { username } });
         if (!user) return res.status(404).json({ success: false, message: 'Kullanıcı bulunamadı' });
+        if (user.is_bot) return res.status(400).json({ success: false, message: 'Bot, sunucu ayarlarındaki Bot bölümünden eklenir' });
         const existing = await membership(serverId, user.id);
         if (existing) return res.status(409).json({ success: false, message: 'Kullanıcı zaten sunucuda' });
-        await ServerMember.create({ server_id: serverId, user_id: user.id, role: 'member' });
+        const joinError = await serverJoinError(await CommunityServer.findByPk(serverId));
+        if (joinError) return res.status(403).json({ success: false, message: joinError });
+        if (await isBanned(serverId, user.id)) return res.status(403).json({ success: false, message: 'Bu kullanıcı sunucudan yasaklı' });
+        await ServerMember.create({ server_id: serverId, user_id: user.id, role: 'member', timeout_until: await carriedTimeout(serverId, user.id) });
         await audit(serverId, req.user.id, 'member_add', 'user', user.id, { username: user.username });
+        await announceMember(serverId, user.id);
+        await bot.onMemberJoin(serverId, user.id);
         res.status(201).json({ success: true, data: { role: 'member', user: publicUser(user) } });
     } catch (error) {
         console.error('Add server member error:', error);
@@ -380,12 +516,10 @@ exports.addMember = async (req, res) => {
 
 exports.getMessages = async (req, res) => {
     try {
-        const channel = await ServerChannel.findByPk(req.params.channelId);
-        if (!channel || String(channel.server_id) !== String(req.params.id)) {
-            return res.status(404).json({ success: false, message: 'Kanal bulunamadı' });
-        }
-        const member = await membership(channel.server_id, req.user.id);
-        if (!member) return res.status(403).json({ success: false, message: 'Bu kanala erişiminiz yok' });
+        const access = await channelForMember(req, res);
+        if (!access) return;
+        const { channel } = access;
+        const read = await ServerChannelRead.findOne({ where: { user_id: req.user.id, channel_id: channel.id } });
         const messages = await ServerMessage.findAll({
             where: { channel_id: channel.id },
             include: [{ model: User, attributes: USER_FIELDS }],
@@ -393,8 +527,8 @@ exports.getMessages = async (req, res) => {
             limit: 100
         });
         messages.reverse();
-        await withReplies(messages);
-        res.json({ success: true, data: messages.map((message) => publicMessage(message, channel)) });
+        await withDetails(messages);
+        res.json({ success: true, data: messages.map((message) => publicMessage(message, channel)), lastReadId: read ? Number(read.last_read_id) : null });
     } catch (error) {
         console.error('Get channel messages error:', error);
         res.status(500).json({ success: false, message: 'Mesajlar yüklenemedi' });
@@ -421,6 +555,69 @@ function cleanAttachment(extra) {
     };
 }
 
+// Slow mode: last send per member and channel. One composer submit may carry a
+// text and several files as separate messages; they share a batchId and count once.
+const lastSends = new Map();
+setInterval(() => {
+    const limit = Date.now() - 6 * 3600000;
+    lastSends.forEach((entry, key) => { if (entry.at < limit) lastSends.delete(key); });
+}, 600000).unref();
+
+async function reserveSlowmode(channel, userId, batchId) {
+    const seconds = Number(channel.slowmode_seconds) || 0;
+    if (!seconds) return 0;
+    const key = `${channel.id}:${userId}`;
+    if (!lastSends.has(key)) {
+        const last = await ServerMessage.findOne({ where: { channel_id: channel.id, user_id: userId }, order: [['id', 'DESC']] });
+        if (!lastSends.has(key)) lastSends.set(key, { at: last ? new Date(last.created_at || last.createdAt).getTime() : 0, batchId: null, count: 0 });
+    }
+    const entry = lastSends.get(key);
+    if (batchId && entry.batchId === batchId && entry.count < 11 && Date.now() - entry.at < 120000) {
+        entry.count += 1;
+        return 0;
+    }
+    const wait = Math.ceil((entry.at + seconds * 1000 - Date.now()) / 1000);
+    if (wait > 0) return wait;
+    lastSends.set(key, { at: Date.now(), batchId: batchId || null, count: 1 });
+    return 0;
+}
+
+// Sends a saved message to the open channel and tells the other members about it.
+async function publishMessage(message, channel) {
+    if (!message.User) message.User = await User.findByPk(message.user_id, { attributes: USER_FIELDS });
+    await withDetails([message]);
+    const data = publicMessage(message, channel);
+    emitToChannel(channel.id, 'server:message', data);
+    notifyChannel(message, channel, data).catch((error) => console.error('Server activity error:', error.message));
+    return data;
+}
+
+async function notifyChannel(message, channel, data) {
+    await markRead(message.user_id, channel.id);
+    let io;
+    try { io = require('../socket').getIO(); } catch (_error) { return; }
+    const [audience, server] = await Promise.all([channelAudience(channel), CommunityServer.findByPk(channel.server_id)]);
+    const author = audience.find((member) => Number(member.user_id) === Number(message.user_id));
+    audience.forEach((member) => {
+        if (Number(member.user_id) === Number(message.user_id)) return;
+        const mentioned = isMentioned(message.mentions, member);
+        io.to(`user:${member.user_id}`).emit('server:activity', {
+            serverId: Number(channel.server_id),
+            serverName: server?.name || '',
+            channelId: channel.id,
+            channelName: channel.name,
+            messageId: message.id,
+            authorId: Number(message.user_id),
+            authorName: author?.nickname || data.user?.displayName || '',
+            authorAvatar: author?.avatar_url || data.user?.avatarUrl || '',
+            messageType: data.messageType,
+            preview: String(message.content || message.file_name || '').slice(0, 140),
+            mentioned,
+            notify: shouldNotify(member, channel.id, mentioned)
+        });
+    });
+}
+
 async function saveChannelMessage(userId, channelId, rawContent, extra = {}) {
     const content = cleanMessage(rawContent);
     const attachment = cleanAttachment(extra);
@@ -431,11 +628,42 @@ async function saveChannelMessage(userId, channelId, rawContent, extra = {}) {
     if (!channel) return { error: 'Kanal bulunamadı', status: 404 };
     if (channel.type && channel.type !== 'text') return { error: 'Sesli kanallara yazı gönderilemez', status: 400 };
     const member = await membership(channel.server_id, userId);
-    if (!member) return { error: 'Bu kanala erişiminiz yok', status: 403 };
+    const perms = await permissionsOf(member);
+    const access = channelAccess(member, perms, channel);
+    if (!access.viewChannel) return { error: 'Bu kanala erişiminiz yok', status: 403 };
+    if (!access.sendMessages) return { error: 'Bu kanala yazma yetkiniz yok', status: 403 };
+    const rules = await serverRules(channel.server_id);
+    if (rules.frozen) return { error: rules.frozenText, status: 403 };
+    if (!rules.uploads && !['text', 'sticker', 'gif'].includes(attachment.messageType)) return { error: 'Bu sunucuda dosya gönderme kapalı', status: 403 };
+    const muted = await muteError(userId);
+    if (muted) return { error: muted, status: 403 };
+    const timeout = timeoutOf(member);
+    if (timeout) {
+        const until = timeout.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' });
+        return { error: `Zaman aşımındasınız (${until} tarihine kadar)`, status: 403 };
+    }
+    const blocked = await guard.checkMessage(channel, member, perms, content, { batchId: extra?.batchId ? String(extra.batchId).slice(0, 64) : null });
+    if (blocked) return { error: blocked, status: 403 };
     let replyToId = Number(extra?.replyToId) || null;
-    if (replyToId) {
-        const parent = await ServerMessage.findOne({ where: { id: replyToId, channel_id: channel.id } });
-        if (!parent) replyToId = null;
+    const parent = replyToId ? await ServerMessage.findOne({ where: { id: replyToId, channel_id: channel.id } }) : null;
+    if (!parent) replyToId = null;
+    let mentions = null;
+    if (content.includes('@') || parent) {
+        const [entries, roles] = await Promise.all([
+            ServerMember.findAll({ where: { server_id: channel.server_id }, include: [{ model: User, attributes: ['id', 'username'] }] }),
+            ServerRole.findAll({ where: { server_id: channel.server_id } })
+        ]);
+        mentions = parseMentions(content, {
+            members: entries.map((entry) => entry.User).filter(Boolean),
+            roles,
+            canEveryone: perms.mentionEveryone,
+            replyUserId: parent?.user_id
+        });
+    }
+    if (!perms.manageMessages && !perms.manageChannels) {
+        const batchId = extra?.batchId ? String(extra.batchId).slice(0, 64) : null;
+        const wait = await reserveSlowmode(channel, userId, batchId);
+        if (wait) return { error: `Yavaş mod açık: ${wait} saniye sonra yazabilirsiniz`, status: 429, retryAfter: wait };
     }
     const message = await ServerMessage.create({
         channel_id: channel.id,
@@ -445,23 +673,19 @@ async function saveChannelMessage(userId, channelId, rawContent, extra = {}) {
         file_url: attachment.fileUrl || null,
         file_name: attachment.fileName || null,
         file_size: attachment.fileSize || null,
-        reply_to_id: replyToId
+        reply_to_id: replyToId,
+        mentions
     });
-    message.User = await User.findByPk(userId, { attributes: USER_FIELDS });
-    await withReplies([message]);
-    return { message: publicMessage(message, channel) };
+    const published = await publishMessage(message, channel);
+    // Not awaited: the sender gets an answer before the bot replies.
+    bot.onMessage(message, channel);
+    return { message: published };
 }
 
 exports.createMessage = async (req, res) => {
     try {
         const result = await saveChannelMessage(req.user.id, req.params.channelId, req.body?.content, req.body || {});
-        if (result.error) return res.status(result.status).json({ success: false, message: result.error });
-        try {
-            const { getIO } = require('../socket');
-            getIO().to(`server-channel:${result.message.channelId}`).emit('server:message', result.message);
-        } catch (_error) {
-            // REST response still returns the saved message when sockets are unavailable.
-        }
+        if (result.error) return res.status(result.status).json({ success: false, message: result.error, retryAfter: result.retryAfter });
         res.status(201).json({ success: true, data: result.message });
     } catch (error) {
         console.error('Create channel message error:', error);
@@ -476,7 +700,7 @@ async function channelForMember(req, res) {
         return null;
     }
     const member = await membership(channel.server_id, req.user.id);
-    if (!member) {
+    if (!member || !channelAccess(member, await permissionsOf(member), channel).viewChannel) {
         res.status(403).json({ success: false, message: 'Bu kanala erişiminiz yok' });
         return null;
     }
@@ -516,6 +740,7 @@ exports.setPinned = async (req, res) => {
         message.is_pinned = pinned;
         message.pinned_at = pinned ? new Date() : null;
         await message.save();
+        await withDetails([message]);
         const data = publicMessage(message, access.channel);
         emitToChannel(access.channel.id, 'server:message-pinned', data);
         res.json({ success: true, data });
@@ -548,7 +773,9 @@ exports.searchMessages = async (req, res) => {
 
         const channelWhere = { server_id: req.params.id, type: 'text' };
         if (req.query.channelId) channelWhere.id = Number(req.query.channelId) || 0;
-        const channels = await ServerChannel.findAll({ where: channelWhere });
+        const perms = await permissionsOf(member);
+        const channels = (await ServerChannel.findAll({ where: channelWhere }))
+            .filter((channel) => channelAccess(member, perms, channel).viewChannel);
         if (!channels.length) return res.json({ success: true, data: [] });
         const byId = new Map(channels.map((channel) => [channel.id, channel]));
         const where = { channel_id: [...byId.keys()] };
@@ -601,6 +828,39 @@ async function requirePerm(req, res, perm) {
     return member;
 }
 
+// Loads the target and checks the actor outranks them.
+async function moderationTarget(req, res, perm, userId, { allowMissing = false } = {}) {
+    const actor = await requirePerm(req, res, perm);
+    if (!actor) return null;
+    if (Number(userId) === Number(req.user.id)) {
+        res.status(400).json({ success: false, message: 'Bu işlemi kendinize uygulayamazsınız' });
+        return null;
+    }
+    if (bot.isBotUser(userId)) {
+        res.status(400).json({ success: false, message: 'Botu kaldırmak için sunucu ayarlarındaki Bot bölümünü kullanın' });
+        return null;
+    }
+    const target = await membership(req.params.id, userId);
+    if (!target) {
+        if (allowMissing) return { actor, target: null };
+        res.status(404).json({ success: false, message: 'Üye bulunamadı' });
+        return null;
+    }
+    const targetPerms = await permissionsOf(target);
+    if (target.role === 'owner' || (targetPerms.administrator && actor.role !== 'owner')) {
+        res.status(403).json({ success: false, message: 'Bu üyeye işlem yapma yetkiniz yok' });
+        return null;
+    }
+    return { actor, target };
+}
+
+// True when the bot's channel or role guard stopped the action (already answered).
+async function guarded(req, res, kind, action, deleted) {
+    const message = await guard.checkAction(Number(req.params.id), req.user.id, kind, action, deleted);
+    if (message) res.status(403).json({ success: false, message });
+    return !!message;
+}
+
 async function requireOwner(req, res) {
     const member = await membership(req.params.id, req.user.id);
     if (!member) {
@@ -628,18 +888,35 @@ exports.updateServer = async (req, res) => {
     }
 };
 
+async function destroyReactions(channelIds) {
+    const messages = await ServerMessage.findAll({ where: { channel_id: channelIds }, attributes: ['id'] });
+    if (messages.length) await ServerMessageReaction.destroy({ where: { message_id: messages.map((message) => message.id) } });
+}
+
+async function destroyServer(serverId) {
+    const channels = await ServerChannel.findAll({ where: { server_id: serverId }, attributes: ['id'] });
+    const channelIds = channels.map((channel) => channel.id);
+    if (channelIds.length) {
+        await destroyReactions(channelIds);
+        await ServerMessage.destroy({ where: { channel_id: channelIds } });
+        await ServerChannelRead.destroy({ where: { channel_id: channelIds } });
+    }
+    await ServerChannel.destroy({ where: { server_id: serverId } });
+    await Promise.all([ServerCategory, ServerRole, ServerEmoji, ServerAuditLog, ServerInvite, ServerBan, ServerBot]
+        .map((Model) => Model.destroy({ where: { server_id: serverId } })));
+    const members = await ServerMember.findAll({ where: { server_id: serverId }, attributes: ['user_id'] });
+    await ServerMember.destroy({ where: { server_id: serverId } });
+    await CommunityServer.destroy({ where: { id: serverId } });
+    try {
+        const io = require('../socket').getIO();
+        members.forEach((member) => io.to(`user:${member.user_id}`).emit('server:removed', { serverId: Number(serverId) }));
+    } catch (_error) { /* sockets unavailable */ }
+}
+
 exports.deleteServer = async (req, res) => {
     try {
         if (!(await requireOwner(req, res))) return;
-        const serverId = req.params.id;
-        const channels = await ServerChannel.findAll({ where: { server_id: serverId }, attributes: ['id'] });
-        const channelIds = channels.map((channel) => channel.id);
-        if (channelIds.length) await ServerMessage.destroy({ where: { channel_id: channelIds } });
-        await ServerChannel.destroy({ where: { server_id: serverId } });
-        await Promise.all([ServerCategory, ServerRole, ServerEmoji, ServerAuditLog, ServerInvite]
-            .map((Model) => Model.destroy({ where: { server_id: serverId } })));
-        await ServerMember.destroy({ where: { server_id: serverId } });
-        await CommunityServer.destroy({ where: { id: serverId } });
+        await destroyServer(req.params.id);
         res.json({ success: true });
     } catch (error) {
         console.error('Delete server error:', error);
@@ -654,7 +931,8 @@ exports.leaveServer = async (req, res) => {
         if (member.role === 'owner') {
             return res.status(400).json({ success: false, message: 'Sunucu sahibi ayrılamaz; sunucuyu silebilirsiniz' });
         }
-        await member.destroy();
+        await removeMember(req.params.id, member, { notify: false });
+        await bot.onMemberLeave(req.params.id, req.user.id);
         res.json({ success: true });
     } catch (error) {
         console.error('Leave server error:', error);
@@ -665,7 +943,8 @@ exports.leaveServer = async (req, res) => {
 async function ownedChannel(req, res) {
     if (!(await requirePerm(req, res, 'manageChannels'))) return null;
     const channel = await ServerChannel.findByPk(req.params.channelId);
-    if (!channel || String(channel.server_id) !== String(req.params.id)) {
+    const member = channel && String(channel.server_id) === String(req.params.id) ? await membership(channel.server_id, req.user.id) : null;
+    if (!member || !channelAccess(member, await permissionsOf(member), channel).viewChannel) {
         res.status(404).json({ success: false, message: 'Kanal bulunamadı' });
         return null;
     }
@@ -687,22 +966,45 @@ exports.updateChannel = async (req, res) => {
             const category = categoryId ? await ServerCategory.findOne({ where: { id: categoryId, server_id: channel.server_id } }) : null;
             channel.category_id = category ? category.id : null;
         }
+        if (req.body?.slowmodeSeconds !== undefined && channel.type === 'text') {
+            channel.slowmode_seconds = Math.max(0, Math.min(21600, Math.round(Number(req.body.slowmodeSeconds)) || 0));
+        }
+        if (req.body?.userLimit !== undefined && channel.type === 'voice') {
+            channel.user_limit = Math.max(0, Math.min(99, Math.round(Number(req.body.userLimit)) || 0));
+        }
+        const accessChanged = req.body?.permissionOverwrites !== undefined;
+        if (accessChanged) {
+            const roles = await ServerRole.findAll({ where: { server_id: channel.server_id }, attributes: ['id'] });
+            channel.permission_overwrites = cleanOverwrites(req.body.permissionOverwrites, new Set(roles.map((role) => Number(role.id))));
+        }
+        if (await guarded(req, res, 'channel', 'update')) return;
         await channel.save();
-        await audit(channel.server_id, req.user.id, 'channel_update', 'channel', channel.id, { name: channel.name });
-        res.json({ success: true, data: { id: channel.id, name: channel.name, type: channel.type, position: channel.position, categoryId: channel.category_id || null } });
+        await audit(channel.server_id, req.user.id, accessChanged ? 'channel_permissions' : 'channel_update', 'channel', channel.id, { name: channel.name });
+        if (accessChanged) await revalidateRooms(channel.server_id);
+        await emitToServer(channel.server_id, 'server:updated', { serverId: Number(channel.server_id) });
+        const member = await membership(channel.server_id, req.user.id);
+        res.json({ success: true, data: publicChannel(channel, member, await permissionsOf(member)) });
     } catch (error) {
         console.error('Update channel error:', error);
         res.status(500).json({ success: false, message: 'Kanal güncellenemedi' });
     }
 };
 
+async function destroyChannel(channel) {
+    await destroyReactions([channel.id]);
+    await ServerMessage.destroy({ where: { channel_id: channel.id } });
+    await ServerChannelRead.destroy({ where: { channel_id: channel.id } });
+    await channel.destroy();
+}
+
 exports.deleteChannel = async (req, res) => {
     try {
         const channel = await ownedChannel(req, res);
         if (!channel) return;
-        await ServerMessage.destroy({ where: { channel_id: channel.id } });
-        await channel.destroy();
+        if (await guarded(req, res, 'channel', 'delete', { kind: 'channel', item: channel })) return;
+        await destroyChannel(channel);
         await audit(channel.server_id, req.user.id, 'channel_delete', 'channel', channel.id, { name: channel.name });
+        await emitToServer(channel.server_id, 'server:updated', { serverId: Number(channel.server_id) });
         res.json({ success: true, data: { id: channel.id } });
     } catch (error) {
         console.error('Delete channel error:', error);
@@ -734,14 +1036,17 @@ exports.editMessage = async (req, res) => {
         if (message.user_id !== req.user.id) {
             return res.status(403).json({ success: false, message: 'Yalnızca kendi mesajınızı düzenleyebilirsiniz' });
         }
+        if (timeoutOf(found.member)) return res.status(403).json({ success: false, message: 'Zaman aşımındayken mesaj düzenleyemezsiniz' });
         const content = cleanMessage(req.body?.content);
         if (!content && (message.message_type || 'text') === 'text') {
             return res.status(400).json({ success: false, message: 'Mesaj boş olamaz' });
         }
+        const blocked = await guard.checkMessage(channel, found.member, await permissionsOf(found.member), content, { edited: true });
+        if (blocked) return res.status(403).json({ success: false, message: blocked });
         message.content = content;
         message.edited_at = new Date();
         await message.save();
-        await withReplies([message]);
+        await withDetails([message]);
         const data = publicMessage(message, channel);
         emitToChannel(channel.id, 'server:message-updated', data);
         res.json({ success: true, data });
@@ -760,6 +1065,7 @@ exports.deleteMessage = async (req, res) => {
         if (!own && !(await permissionsOf(member)).manageMessages) {
             return res.status(403).json({ success: false, message: 'Bu mesajı silme yetkiniz yok' });
         }
+        await ServerMessageReaction.destroy({ where: { message_id: message.id } });
         await message.destroy();
         if (!own) {
             await audit(channel.server_id, req.user.id, 'message_delete', 'user', message.user_id, {
@@ -838,6 +1144,7 @@ exports.createCategory = async (req, res) => {
         if (!(await requirePerm(req, res, 'manageChannels'))) return;
         const name = cleanName(req.body?.name).toLocaleUpperCase('tr');
         if (!name) return res.status(400).json({ success: false, message: 'Kategori adı gerekli' });
+        if (await guarded(req, res, 'channel', 'create')) return;
         const last = await ServerCategory.max('position', { where: { server_id: req.params.id } });
         const category = await ServerCategory.create({
             server_id: req.params.id,
@@ -865,6 +1172,7 @@ exports.updateCategory = async (req, res) => {
         if (!category) return;
         const name = cleanName(req.body?.name).toLocaleUpperCase('tr');
         if (!name) return res.status(400).json({ success: false, message: 'Kategori adı gerekli' });
+        if (await guarded(req, res, 'channel', 'update')) return;
         category.name = name;
         await category.save();
         await audit(req.params.id, req.user.id, 'category_update', 'category', category.id, { name });
@@ -879,6 +1187,7 @@ exports.deleteCategory = async (req, res) => {
     try {
         const category = await categoryOf(req, res);
         if (!category) return;
+        if (await guarded(req, res, 'channel', 'delete', { kind: 'category', item: category })) return;
         await ServerChannel.update({ category_id: null }, { where: { category_id: category.id } });
         await category.destroy();
         await audit(req.params.id, req.user.id, 'category_delete', 'category', category.id, { name: category.name });
@@ -891,10 +1200,17 @@ exports.deleteCategory = async (req, res) => {
 
 // ---- Roles and members -----------------------------------------------------
 
+const ESCALATION = 'Sizde olmayan bir yetkiyi içeren rolü yönetemezsiniz';
+
 exports.createRole = async (req, res) => {
     try {
-        if (!(await requirePerm(req, res, 'manageRoles'))) return;
+        const actor = await requirePerm(req, res, 'manageRoles');
+        if (!actor) return;
+        if (!canManageRole(await permissionsOf(actor), req.body?.permissions)) return res.status(403).json({ success: false, message: ESCALATION });
         const name = cleanName(req.body?.name, 'yeni rol').slice(0, 60);
+        const { maxRoles } = await serverRules(req.params.id);
+        if (maxRoles && await ServerRole.count({ where: { server_id: req.params.id } }) >= maxRoles) return res.status(400).json({ success: false, message: `Bu sunucuda en fazla ${maxRoles} rol olabilir` });
+        if (await guarded(req, res, 'role', 'create')) return;
         const last = await ServerRole.max('position', { where: { server_id: req.params.id } });
         const role = await ServerRole.create({
             server_id: req.params.id,
@@ -913,9 +1229,14 @@ exports.createRole = async (req, res) => {
 
 exports.updateRole = async (req, res) => {
     try {
-        if (!(await requirePerm(req, res, 'manageRoles'))) return;
+        const actor = await requirePerm(req, res, 'manageRoles');
+        if (!actor) return;
         const role = await ServerRole.findOne({ where: { id: req.params.roleId, server_id: req.params.id } });
         if (!role) return res.status(404).json({ success: false, message: 'Rol bulunamadı' });
+        const actorPerms = await permissionsOf(actor);
+        if (!canManageRole(actorPerms, role.permissions) || !canManageRole(actorPerms, req.body?.permissions)) {
+            return res.status(403).json({ success: false, message: ESCALATION });
+        }
         if (req.body?.name !== undefined) {
             const name = cleanName(req.body.name).slice(0, 60);
             if (!name) return res.status(400).json({ success: false, message: 'Rol adı gerekli' });
@@ -923,9 +1244,11 @@ exports.updateRole = async (req, res) => {
         }
         if (req.body?.color !== undefined) role.color = cleanColor(req.body.color) || role.color;
         if (req.body?.permissions !== undefined) role.permissions = cleanPermissions(req.body.permissions);
+        if (await guarded(req, res, 'role', 'update')) return;
         await role.save();
         await audit(req.params.id, req.user.id, 'role_update', 'role', role.id, { name: role.name });
         const data = publicRole(role);
+        await revalidateRooms(req.params.id);
         emitToServer(req.params.id, 'server:updated', { serverId: Number(req.params.id) });
         res.json({ success: true, data });
     } catch (error) {
@@ -936,15 +1259,27 @@ exports.updateRole = async (req, res) => {
 
 exports.deleteRole = async (req, res) => {
     try {
-        if (!(await requirePerm(req, res, 'manageRoles'))) return;
+        const actor = await requirePerm(req, res, 'manageRoles');
+        if (!actor) return;
         const role = await ServerRole.findOne({ where: { id: req.params.roleId, server_id: req.params.id } });
         if (!role) return res.status(404).json({ success: false, message: 'Rol bulunamadı' });
+        const actorPerms = await permissionsOf(actor);
+        if (!canManageRole(actorPerms, role.permissions) || !canManageRole(actorPerms, req.body?.permissions)) {
+            return res.status(403).json({ success: false, message: ESCALATION });
+        }
+        if (await guarded(req, res, 'role', 'delete', { kind: 'role', item: role })) return;
         const members = await ServerMember.findAll({ where: { server_id: req.params.id } });
         await Promise.all(members
             .filter((member) => roleIdsOf(member).includes(role.id))
             .map((member) => member.update({ role_ids: roleIdsOf(member).filter((id) => id !== role.id) })));
+        const channels = await ServerChannel.findAll({ where: { server_id: req.params.id } });
+        await Promise.all(channels
+            .filter((channel) => overwritesOf(channel).some((entry) => Number(entry.roleId) === Number(role.id)))
+            .map((channel) => channel.update({ permission_overwrites: overwritesOf(channel).filter((entry) => Number(entry.roleId) !== Number(role.id)) })));
         await role.destroy();
         await audit(req.params.id, req.user.id, 'role_delete', 'role', role.id, { name: role.name });
+        await revalidateRooms(req.params.id);
+        emitToServer(req.params.id, 'server:updated', { serverId: Number(req.params.id) });
         res.json({ success: true, data: { id: role.id } });
     } catch (error) {
         console.error('Delete role error:', error);
@@ -954,15 +1289,28 @@ exports.deleteRole = async (req, res) => {
 
 exports.setMemberRoles = async (req, res) => {
     try {
-        if (!(await requirePerm(req, res, 'manageRoles'))) return;
+        const actor = await requirePerm(req, res, 'manageRoles');
+        if (!actor) return;
         const target = await membership(req.params.id, req.params.userId);
         if (!target) return res.status(404).json({ success: false, message: 'Üye bulunamadı' });
         const requested = Array.isArray(req.body?.roleIds) ? req.body.roleIds.map(Number).filter(Number.isFinite) : [];
         const roles = requested.length ? await ServerRole.findAll({ where: { id: requested, server_id: req.params.id } }) : [];
         const roleIds = roles.map((role) => role.id);
+        const before = roleIdsOf(target);
+        const changed = [...roleIds.filter((id) => !before.includes(id)), ...before.filter((id) => !roleIds.includes(id))];
+        const changedRoles = changed.length ? await ServerRole.findAll({ where: { id: changed, server_id: req.params.id } }) : [];
+        const actorPerms = await permissionsOf(actor);
+        if (!changedRoles.every((role) => canManageRole(actorPerms, role.permissions))) {
+            return res.status(403).json({ success: false, message: ESCALATION });
+        }
+        const protectedRole = await guard.protectedRoleError(Number(req.params.id), actor, changed);
+        if (protectedRole) return res.status(403).json({ success: false, message: protectedRole });
+        if (changed.length && await guarded(req, res, 'role', 'assign')) return;
         target.role_ids = roleIds;
         await target.save();
+        await revalidateRooms(req.params.id);
         await audit(req.params.id, req.user.id, 'member_roles', 'user', Number(req.params.userId), { roles: roles.map((role) => role.name) });
+        await emitToServer(req.params.id, 'server:member-roles', { serverId: Number(req.params.id), userId: Number(req.params.userId), roleIds });
         res.json({ success: true, data: { userId: Number(req.params.userId), roleIds } });
     } catch (error) {
         console.error('Set member roles error:', error);
@@ -972,14 +1320,9 @@ exports.setMemberRoles = async (req, res) => {
 
 exports.kickMember = async (req, res) => {
     try {
-        if (!(await requirePerm(req, res, 'kickMembers'))) return;
-        const target = await membership(req.params.id, req.params.userId);
-        if (!target) return res.status(404).json({ success: false, message: 'Üye bulunamadı' });
-        if (target.role === 'owner') return res.status(400).json({ success: false, message: 'Sunucu sahibi atılamaz' });
-        if (String(target.user_id) === String(req.user.id)) {
-            return res.status(400).json({ success: false, message: 'Kendinizi atamazsınız' });
-        }
-        await target.destroy();
+        const found = await moderationTarget(req, res, 'kickMembers', req.params.userId);
+        if (!found) return;
+        await removeMember(req.params.id, found.target);
         const user = await User.findByPk(req.params.userId, { attributes: ['username'] });
         await audit(req.params.id, req.user.id, 'member_kick', 'user', Number(req.params.userId), { username: user?.username });
         res.json({ success: true });
@@ -1014,9 +1357,10 @@ exports.createEmoji = async (req, res) => {
             return res.status(409).json({ success: false, message: 'Bu adla bir emoji zaten var' });
         }
         const count = await ServerEmoji.count({ where: { server_id: req.params.id } });
-        if (count >= 50) {
+        const { maxEmojis } = await serverRules(req.params.id);
+        if (maxEmojis && count >= maxEmojis) {
             discardUpload(req.file);
-            return res.status(400).json({ success: false, message: 'En fazla 50 emoji eklenebilir' });
+            return res.status(400).json({ success: false, message: `En fazla ${maxEmojis} emoji eklenebilir` });
         }
         const icon = await acceptIcon(req.file);
         if (icon.error) return res.status(400).json({ success: false, message: icon.error.replace('Sunucu resmi', 'Emoji') });
@@ -1093,6 +1437,8 @@ function publicInvite(invite) {
 exports.createInvite = async (req, res) => {
     try {
         if (!(await requirePerm(req, res, 'createInvite'))) return;
+        const inviteRules = await serverRules(req.params.id);
+        if (inviteRules.frozen || !inviteRules.invites) return res.status(403).json({ success: false, message: inviteRules.frozenText || 'Bu sunucuda davetler kapalı' });
         const hours = Number(req.body?.expiresInHours);
         const expiresAt = Number.isFinite(hours) && hours > 0 ? new Date(Date.now() + Math.min(hours, 24 * 30) * 3600000) : null;
         const maxUses = Math.max(0, Math.min(1000, Number(req.body?.maxUses) || 0));
@@ -1157,9 +1503,14 @@ exports.joinInvite = async (req, res) => {
         const { invite, server } = found;
         const existing = await membership(server.id, req.user.id);
         if (!existing) {
-            await ServerMember.create({ server_id: server.id, user_id: req.user.id, role: 'member' });
+            const joinError = await serverJoinError(server);
+            if (joinError) return res.status(403).json({ success: false, message: joinError });
+            if (await isBanned(server.id, req.user.id)) return res.status(403).json({ success: false, message: 'Bu sunucudan yasaklandınız' });
+            await ServerMember.create({ server_id: server.id, user_id: req.user.id, role: 'member', timeout_until: await carriedTimeout(server.id, req.user.id) });
             await invite.increment('uses');
             await audit(server.id, req.user.id, 'member_join', 'invite', invite.id, { code: invite.code });
+            await announceMember(server.id, req.user.id);
+            await bot.onMemberJoin(server.id, req.user.id);
         }
         const data = await loadServer(server.id, req.user.id);
         res.status(existing ? 200 : 201).json({ success: true, data });
@@ -1173,3 +1524,23 @@ exports.saveChannelMessage = saveChannelMessage;
 exports.membership = membership;
 exports.permissionsOf = permissionsOf;
 exports.publicMessage = publicMessage;
+Object.assign(exports, {
+    USER_FIELDS,
+    audit,
+    acceptIcon,
+    announceMember,
+    channelForMember,
+    cleanMessage,
+    discardUpload,
+    emitToChannel,
+    destroyChannel,
+    destroyServer,
+    emitToServer,
+    messageInChannel,
+    moderationTarget,
+    publicUser,
+    publishMessage,
+    reactionsFor,
+    removeMember,
+    requirePerm
+});

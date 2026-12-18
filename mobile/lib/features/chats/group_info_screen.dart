@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
+import '../profile/mini_profile.dart';
 import 'chat_models.dart';
 
 final groupMembersProvider = FutureProvider.family<List<GroupMember>, int>((
@@ -134,6 +135,7 @@ class _GroupInfoScreenState extends ConsumerState<GroupInfoScreen> {
                 children: [
                   for (final member in items)
                     ListTile(
+                      onTap: () => showMiniProfile(member.userId),
                       contentPadding: EdgeInsets.zero,
                       leading: TaxAvatar(
                         name: member.visibleName,

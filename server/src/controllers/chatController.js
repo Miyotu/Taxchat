@@ -1,3 +1,4 @@
+const { sendError } = require('../utils/accountState');
 const { Op } = require('sequelize');
 const { 
     Conversation, 
@@ -98,6 +99,8 @@ async function evaluateContentFilters(content) {
         flagged: matches.filter((match) => match.actionType === 'flag')
     };
 }
+
+const FILE_TYPES = new Set(['image', 'video', 'audio', 'file']);
 
 // Get all conversations
 exports.getConversations = async (req, res) => {
@@ -677,6 +680,11 @@ exports.sendMessage = async (req, res) => {
             });
         }
 
+        const blockedReason = await sendError(req.userId, id, { isFile: FILE_TYPES.has(messageType) || (!!fileUrl && messageType === 'text') });
+        if (blockedReason) {
+            return res.status(403).json({ success: false, code: 'SEND_BLOCKED', message: blockedReason });
+        }
+
         const initialContent = messageType === 'text' ? sanitizeText(content) : content;
         const normalizedShare = messageType === 'text'
             ? await normalizeStructuredShareMessage(initialContent, req.userId)
@@ -876,6 +884,12 @@ exports.uploadFile = async (req, res) => {
                 success: false,
                 message: 'Bu sohbete dosya gönderemezsiniz'
             });
+        }
+
+        const blockedReason = await sendError(req.userId, id, { isFile: true });
+        if (blockedReason) {
+            if (req.file.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            return res.status(403).json({ success: false, code: 'SEND_BLOCKED', message: blockedReason });
         }
 
         const scanResult = await scanFile(req.file.path);
@@ -1603,6 +1617,11 @@ exports.createPoll = async (req, res) => {
         });
         if (!member) {
             return res.status(403).json({ success: false, message: 'Bu sohbete erişim yetkiniz yok' });
+        }
+
+        const blockedReason = await sendError(req.userId, id);
+        if (blockedReason) {
+            return res.status(403).json({ success: false, code: 'SEND_BLOCKED', message: blockedReason });
         }
 
         const poll = await Poll.create({

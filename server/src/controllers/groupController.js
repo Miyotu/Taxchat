@@ -15,6 +15,7 @@ const { logAuditFromRequest } = require('../utils/audit');
 const { sanitizeText } = require('../utils/sanitize');
 const { getInteractionAssets, normalizeGroupCustomEmoji, safeParseJson } = require('../utils/interactionAssets');
 const { normalizePlanKey } = require('../utils/premium');
+const rules = require('../utils/moderationRules');
 const crypto = require('crypto');
 const { scanFile } = require('../utils/virusScan');
 const fs = require('fs');
@@ -93,7 +94,7 @@ async function getGroupOwnerEmojiAccess(groupId) {
             displayName: ownerMember.User.display_name
         } : null,
         tier: normalizePlanKey(plan?.slug || plan?.name || 'free') || 'free',
-        limit: getGroupCustomEmojiLimitFromPlan(plan)
+        limit: (await rules.groupRules(groupId)).maxEmojis ?? getGroupCustomEmojiLimitFromPlan(plan)
     };
 }
 
@@ -146,6 +147,9 @@ exports.createGroup = async (req, res) => {
         const { name, description, memberIds = [] } = req.body;
         const safeName = sanitizeText(name);
         const safeDescription = sanitizeText(description);
+
+        const notAllowed = await rules.creationError('groups', req.userId);
+        if (notAllowed) return res.status(403).json({ success: false, message: notAllowed });
 
         const maxMembers = await getMaxGroupMembers(req.userId);
 
@@ -767,6 +771,9 @@ exports.addMember = async (req, res) => {
             });
         }
 
+        const joinError = await rules.groupJoinError(groupId);
+        if (joinError) return res.status(403).json({ success: false, message: joinError });
+
         // Check member limit
         const group = await Conversation.findByPk(groupId);
         const memberCount = await ConversationMember.count({
@@ -778,6 +785,10 @@ exports.addMember = async (req, res) => {
                 success: false,
                 message: 'Grup üye limitine ulaştı'
             });
+        }
+
+        if (require('../utils/serverBot').isBotUser(userId)) {
+            return res.status(400).json({ success: false, message: 'Bot gruplara eklenemez' });
         }
 
         // Check if already member
@@ -1292,6 +1303,9 @@ exports.createInviteLink = async (req, res) => {
             });
         }
 
+        const joinError = await rules.groupJoinError(groupId);
+        if (joinError) return res.status(403).json({ success: false, message: joinError });
+
         const token = crypto.randomBytes(32).toString('hex');
         const expiresAt = expiresInMinutes ? new Date(Date.now() + parseInt(expiresInMinutes, 10) * 60 * 1000) : null;
 
@@ -1374,11 +1388,15 @@ exports.joinWithInvite = async (req, res) => {
             });
         }
 
-        await ConversationMember.create({
-            conversation_id: invite.conversation_id,
-            user_id: req.userId,
-            role: 'member'
+        const joinError = await rules.groupJoinError(invite.conversation_id);
+        if (joinError) return res.status(403).json({ success: false, message: joinError });
+
+        // Someone who left earlier still has a row.
+        const [membership, isNew] = await ConversationMember.findOrCreate({
+            where: { conversation_id: invite.conversation_id, user_id: req.userId },
+            defaults: { role: 'member' }
         });
+        if (!isNew) await membership.update({ left_at: null, role: 'member' });
 
         await InviteLink.update({
             uses_count: invite.uses_count + 1,
@@ -1402,6 +1420,50 @@ exports.joinWithInvite = async (req, res) => {
             success: false,
             message: 'Gruba katılırken hata oluştu'
         });
+    }
+};
+
+exports.getSharePreview = async (req, res) => {
+    try {
+        const group = await Conversation.findOne({
+            where: { id: req.params.id, type: 'group', is_active: true }
+        });
+        if (!group) {
+            return res.status(404).json({ success: false, message: 'Grup bulunamadı' });
+        }
+
+        const members = await ConversationMember.findAll({
+            where: { conversation_id: group.id, left_at: null },
+            attributes: ['user_id'],
+            include: [{ model: User, attributes: ['id', 'status'] }]
+        });
+        const isMember = members.some((member) => Number(member.user_id) === Number(req.userId));
+        if (!isMember && !group.is_shareable) {
+            return res.status(403).json({ success: false, message: 'Bu grup paylaşım üzerinden katılıma kapalı' });
+        }
+
+        const { isUserOnline } = require('../socket/statusHandler');
+        const onlineCount = members.filter((member) => (
+            ['online', 'away', 'busy'].includes(member.User?.status) && isUserOnline(member.user_id)
+        )).length;
+
+        res.json({
+            success: true,
+            data: {
+                id: group.id,
+                name: group.name,
+                description: group.description || '',
+                avatarUrl: group.avatar_url || null,
+                memberCount: members.length,
+                maxMembers: group.max_members,
+                onlineCount,
+                isShareable: !!group.is_shareable,
+                isMember
+            }
+        });
+    } catch (error) {
+        console.error('Get share preview error:', error);
+        res.status(500).json({ success: false, message: 'Grup bilgisi yüklenemedi' });
     }
 };
 
@@ -1445,6 +1507,9 @@ exports.joinSharedGroup = async (req, res) => {
                 data: { conversationId: groupId }
             });
         }
+
+        const joinError = await rules.groupJoinError(groupId);
+        if (joinError) return res.status(403).json({ success: false, message: joinError });
 
         const memberCount = await ConversationMember.count({
             where: {

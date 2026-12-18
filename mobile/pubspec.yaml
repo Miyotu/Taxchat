@@ -48,6 +48,7 @@ dependencies:
   path_provider: ^2.1.6
   just_audio: ^0.10.6
   file_selector: ^1.1.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -73,6 +74,11 @@ flutter:
 
   assets:
     - assets/images/dragon_logo.png
+    - assets/images/badge-beta.png
+    - assets/images/badge-verified-bot.png
+    - assets/images/bot-taxperia.png
+    - assets/images/share-banner-contact.png
+    - assets/images/share-banner-group.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

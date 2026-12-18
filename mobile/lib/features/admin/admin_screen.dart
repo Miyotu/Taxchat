@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_nav.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
+import 'admin_badges_screen.dart';
+import 'admin_manage_screens.dart';
 import 'admin_repository.dart';
 
 final adminMetricsProvider = FutureProvider<List<AdminMetric>>((ref) async {
@@ -92,6 +95,34 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ),
                   ),
                 ),
+            const SizedBox(height: 14),
+            TaxSection(
+              title: 'Topluluk',
+              child: Column(
+                children: [
+                  TaxActionTile(
+                    icon: Icons.dns_outlined,
+                    title: 'Sunucular',
+                    subtitle: 'Kurallar, üyeler, kanallar ve işlemler',
+                    onTap: () =>
+                        pushPage(const AdminThingsScreen(kind: 'servers')),
+                  ),
+                  TaxActionTile(
+                    icon: Icons.groups_outlined,
+                    title: 'Gruplar',
+                    subtitle: 'Kurallar, üyeler ve roller',
+                    onTap: () =>
+                        pushPage(const AdminThingsScreen(kind: 'groups')),
+                  ),
+                  TaxActionTile(
+                    icon: Icons.verified_outlined,
+                    title: 'Rozetler',
+                    subtitle: 'Rozet oluştur, düzenle ve ver',
+                    onTap: () => pushPage(const AdminBadgesScreen()),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 14),
             TaxSection(
               title: 'Moderasyon',

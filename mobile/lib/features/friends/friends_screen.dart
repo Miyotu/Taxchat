@@ -6,6 +6,8 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../chats/chat_models.dart';
 import '../chats/chat_screen.dart';
+import '../profile/full_profile_screen.dart';
+import '../profile/mini_profile.dart';
 import '../users/user_repository.dart';
 
 final contactsProvider = FutureProvider<List<ContactInfo>>((ref) async {
@@ -192,10 +194,13 @@ class _RequestSection extends ConsumerWidget {
           for (final request in requests)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: TaxAvatar(
-                name: request.visibleName,
-                avatarUrl: request.avatarUrl,
-                radius: 22,
+              leading: GestureDetector(
+                onTap: () => showMiniProfile(request.userId),
+                child: TaxAvatar(
+                  name: request.visibleName,
+                  avatarUrl: request.avatarUrl,
+                  radius: 22,
+                ),
               ),
               title: Text(request.visibleName),
               subtitle: Text(
@@ -251,10 +256,13 @@ class _ContactTile extends ConsumerWidget {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      leading: TaxAvatar(
-        name: contact.visibleName,
-        avatarUrl: contact.avatarUrl,
-        status: contact.status,
+      leading: GestureDetector(
+        onTap: () => showMiniProfile(contact.userId),
+        child: TaxAvatar(
+          name: contact.visibleName,
+          avatarUrl: contact.avatarUrl,
+          status: contact.status ?? 'offline',
+        ),
       ),
       title: Row(
         children: [
@@ -313,6 +321,14 @@ class _ContactTile extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              TaxActionTile(
+                icon: Icons.person_outline,
+                title: 'Profili görüntüle',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  openFullProfile(contact.userId);
+                },
+              ),
               TaxActionTile(
                 icon: Icons.edit_outlined,
                 title: 'Arkadaş Düzenle',

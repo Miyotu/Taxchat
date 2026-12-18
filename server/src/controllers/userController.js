@@ -10,6 +10,7 @@ const { escapeLike } = require('../utils/db');
 const { logAuditFromRequest } = require('../utils/audit');
 const { getUserAchievementSnapshot } = require('../utils/achievements');
 const { scanFile } = require('../utils/virusScan');
+const { buildSessionExpiry, isValidSessionMinutes } = require('../utils/sessionLifetime');
 const { sendEmailChangeCodeEmail } = require('../utils/mailer');
 const { isDisposableEmail } = require('../utils/registrationPolicy');
 const path = require('path');
@@ -256,12 +257,76 @@ const serializeProfileLinkEntries = (links) => {
     return normalizedLinks.entries.map((entry) => ({ ...entry }));
 };
 
+// Friends either side of the contact row count, like isFriend below.
+const friendIdsOf = async (userId) => {
+    const rows = await Contact.findAll({
+        where: { [Op.or]: [{ user_id: userId }, { contact_id: userId }] },
+        attributes: ['user_id', 'contact_id'],
+        raw: true
+    });
+    const ids = new Set();
+    rows.forEach((row) => ids.add(Number(row.user_id) === Number(userId) ? Number(row.contact_id) : Number(row.user_id)));
+    ids.delete(Number(userId));
+    return ids;
+};
+
+// What the viewer and the profile owner share: friends and community servers.
+const buildMutuals = async (viewerId, targetId) => {
+    const empty = { mutualFriends: { count: 0, users: [] }, mutualServers: { count: 0, servers: [] } };
+    if (!viewerId || !targetId || Number(viewerId) === Number(targetId)) return empty;
+    try {
+        const { ServerMember, CommunityServer } = require('../models');
+        const [mine, theirs, myServers, theirServers] = await Promise.all([
+            friendIdsOf(viewerId),
+            friendIdsOf(targetId),
+            ServerMember ? ServerMember.findAll({ where: { user_id: viewerId }, attributes: ['server_id'], raw: true }) : [],
+            ServerMember ? ServerMember.findAll({ where: { user_id: targetId }, attributes: ['server_id'], raw: true }) : []
+        ]);
+        const mutualFriendIds = [...mine].filter((id) => theirs.has(id));
+        const myServerIds = new Set(myServers.map((row) => Number(row.server_id)));
+        const mutualServerIds = [...new Set(theirServers.map((row) => Number(row.server_id)))].filter((id) => myServerIds.has(id));
+        const [friends, servers] = await Promise.all([
+            mutualFriendIds.length
+                ? User.findAll({ where: { id: mutualFriendIds.slice(0, 50) }, attributes: ['id', 'username', 'display_name', 'avatar_url', 'status'] })
+                : [],
+            mutualServerIds.length && CommunityServer
+                ? CommunityServer.findAll({ where: { id: mutualServerIds.slice(0, 50) } })
+                : []
+        ]);
+        return {
+            mutualFriends: {
+                count: mutualFriendIds.length,
+                users: friends.map((friend) => ({
+                    id: friend.id,
+                    username: friend.username,
+                    displayName: friend.display_name || friend.username,
+                    avatarUrl: friend.avatar_url || null,
+                    status: friend.status || 'offline'
+                }))
+            },
+            mutualServers: {
+                count: mutualServerIds.length,
+                servers: servers.map((server) => ({
+                    id: server.id,
+                    name: server.name,
+                    iconUrl: server.icon_url || null
+                }))
+            }
+        };
+    } catch (error) {
+        console.error('Mutuals error:', error.message);
+        return empty;
+    }
+};
+
 const buildUserProfilePayload = async (viewerId, user, { includeEmail = false } = {}) => {
     const targetUserId = Number(user?.id);
     const viewerUserId = Number(viewerId);
     const isSelf = viewerUserId > 0 && targetUserId === viewerUserId;
 
-    const [achievementSnapshot, isBlockedRow, friendshipRow] = await Promise.all([
+    const [mutuals, badges, achievementSnapshot, isBlockedRow, friendshipRow] = await Promise.all([
+        buildMutuals(viewerUserId, targetUserId),
+        require('../utils/badges').getUserBadges(targetUserId).catch(() => []),
         getUserAchievementSnapshot(targetUserId, {
             featuredIds: normalizeFeaturedAchievementIds(user.featured_achievements)
         }),
@@ -303,6 +368,7 @@ const buildUserProfilePayload = async (viewerId, user, { includeEmail = false } 
         profileLinks: normalizedLinks,
         links: serializeProfileLinkEntries(normalizedLinks),
         joinDate: user.createdAt || user.created_at || null,
+        badges,
         achievements: {
             featured: achievementSnapshot.featured,
             earned: achievementSnapshot.earned,
@@ -315,6 +381,8 @@ const buildUserProfilePayload = async (viewerId, user, { includeEmail = false } 
             voiceMinutes: achievementSnapshot.metrics.voice_minutes || 0,
             appMinutes: achievementSnapshot.metrics.app_minutes || 0
         },
+        mutualFriends: mutuals.mutualFriends,
+        mutualServers: mutuals.mutualServers,
         isBlocked: !!isBlockedRow,
         isFriend: !!friendshipRow,
         isSelf
@@ -796,6 +864,10 @@ exports.updateSettings = async (req, res) => {
             voiceAutoGain
         } = req.body;
 
+        if (sessionTimeoutMinutes !== undefined && !isValidSessionMinutes(sessionTimeoutMinutes)) {
+            return res.status(400).json({ success: false, message: 'Geçersiz oturum süresi' });
+        }
+
         let settings = await UserSettings.findOne({
             where: { user_id: req.userId }
         });
@@ -826,13 +898,13 @@ exports.updateSettings = async (req, res) => {
             voice_auto_gain: voiceAutoGain !== undefined ? voiceAutoGain : settings.voice_auto_gain
         });
 
-        if (sessionTimeoutMinutes !== undefined && req.session) {
-            const minutes = parseInt(sessionTimeoutMinutes, 10);
-            if (Number.isFinite(minutes) && minutes > 0) {
-                await req.session.update({
-                    expires_at: new Date(Date.now() + minutes * 60 * 1000)
-                });
-            }
+        if (sessionTimeoutMinutes !== undefined) {
+            // Applies to every open session, not only this device.
+            const expiresAt = buildSessionExpiry(sessionTimeoutMinutes);
+            await UserSession.update(
+                { expires_at: expiresAt, refresh_expires_at: expiresAt },
+                { where: { user_id: req.userId, is_active: true, expires_at: { [Op.gt]: new Date() } } }
+            );
         }
 
         if (settings.require_trusted_devices && req.session && !req.session.is_trusted) {
@@ -844,9 +916,9 @@ exports.updateSettings = async (req, res) => {
             }
         }
 
-        await logAuditFromRequest(req, 'user.delete', {
+        await logAuditFromRequest(req, 'user.settings_update', {
             targetType: 'user',
-            targetId: userId
+            targetId: req.userId
         });
 
         res.json({
@@ -1486,6 +1558,7 @@ exports.getUserById = async (req, res) => {
                 'bio',
                 'last_seen',
                 'is_verified',
+                'is_bot',
                 'badge_label',
                 'badge_color',
                 'badge_icon_url',
@@ -1870,6 +1943,12 @@ exports.sendFriendRequest = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: 'Kullanıcı bulunamadı'
+            });
+        }
+        if (targetUser.is_bot) {
+            return res.status(400).json({
+                success: false,
+                message: 'Botlara arkadaşlık isteği gönderilemez'
             });
         }
 
@@ -2428,7 +2507,9 @@ exports.getSessions = async (req, res) => {
         const sessions = await UserSession.findAll({
             where: {
                 user_id: req.userId,
-                ...(includeInactive ? {} : { is_active: true })
+                ...(includeInactive
+                    ? { [Op.or]: [{ is_active: true }, { history_hidden: false }] }
+                    : { is_active: true })
             },
             order: [['created_at', 'DESC']],
             limit
@@ -2462,6 +2543,45 @@ exports.getSessions = async (req, res) => {
         res.status(500).json({
             success: false,
             message: 'Oturumlar yüklenirken hata oluştu'
+        });
+    }
+};
+
+// Clear login history. Rows are hidden, not deleted: trusted devices and usage
+// stats depend on them.
+exports.clearLoginHistory = async (req, res) => {
+    try {
+        await UserSession.update(
+            { history_hidden: true },
+            {
+                where: {
+                    user_id: req.userId,
+                    is_active: false,
+                    history_hidden: false,
+                    // A device still waiting for approval must stay visible.
+                    [Op.or]: [
+                        { approval_token_hash: null },
+                        { approved_at: { [Op.ne]: null } },
+                        { approval_expires_at: { [Op.lt]: new Date() } }
+                    ]
+                }
+            }
+        );
+
+        await logAuditFromRequest(req, 'user.login_history_clear', {
+            targetType: 'user',
+            targetId: req.userId
+        });
+
+        res.json({
+            success: true,
+            message: 'Giriş geçmişi silindi'
+        });
+    } catch (error) {
+        console.error('Clear login history error:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Giriş geçmişi silinirken hata oluştu'
         });
     }
 };

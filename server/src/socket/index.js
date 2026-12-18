@@ -1,7 +1,8 @@
 const socketIO = require('socket.io');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { UserSession, UserSettings, UserIpRule } = require('../models');
+const { User, UserSession, UserSettings, UserIpRule } = require('../models');
+const { isBanActive } = require('../utils/accountState');
 const chatHandler = require('./chatHandler');
 const callHandler = require('./callHandler');
 const statusHandler = require('./statusHandler');
@@ -69,6 +70,11 @@ const initSocket = (server) => {
 
             if (!session) {
                 return next(new Error('Session invalid'));
+            }
+
+            const account = await User.findByPk(decoded.userId, { attributes: ['id', 'is_active', 'is_banned', 'banned_until'] });
+            if (!account?.is_active || isBanActive(account)) {
+                return next(new Error('Account disabled'));
             }
 
             if (session.expires_at && new Date(session.expires_at) < new Date()) {

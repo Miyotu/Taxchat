@@ -1,4 +1,7 @@
+import 'package:dio/dio.dart';
+
 import '../../core/api_client.dart';
+import '../../core/uploads.dart';
 
 class AdminMetric {
   const AdminMetric({
@@ -75,6 +78,43 @@ class AdminRepository {
   AdminRepository(this._api);
 
   final ApiClient _api;
+
+  /// Yanıtın tamamı (`message`, `data`, …).
+  Future<Map<String, dynamic>> send(
+    String method,
+    String path, {
+    Object? data,
+    Map<String, dynamic>? query,
+  }) async {
+    final response = await _api.dio.request<dynamic>(
+      path,
+      data: data,
+      queryParameters: query,
+      options: Options(method: method),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchMap(String path) async =>
+      Map<String, dynamic>.from((await send('GET', path))['data'] as Map);
+
+  Future<Map<String, dynamic>> fetchPage(
+    String path, {
+    required int page,
+    String search = '',
+  }) => send(
+    'GET',
+    path,
+    query: {'page': page, if (search.isNotEmpty) 'search': search},
+  );
+
+  /// Değişikliği gönderir, sunucunun açıklamasını döndürür.
+  Future<String> change(String method, String path, {Object? data}) async =>
+      (await send(method, path, data: data))['message']?.toString() ??
+      'Kaydedildi';
+
+  Future<FormData> imageForm(String field, String path, String name) async =>
+      FormData.fromMap({field: await uploadPart(path, name)});
 
   Future<Map<String, dynamic>> fetchDashboard() async {
     final response = await _api.dio.get('/admin/dashboard');
@@ -200,7 +240,7 @@ class AdminRepository {
   }) async {
     await _api.dio.post(
       '/admin/notifications',
-      data: {'title': title, 'message': message},
+      data: {'title': title, 'body': message, 'broadcast': true},
     );
   }
 

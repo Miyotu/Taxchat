@@ -461,19 +461,14 @@
     color: var(--color-text-primary);
 }
 
-.profile-badge.has-art {
-    padding-left: 6px;
-}
-
 .profile-badge-verified {
     border-color: rgba(69, 209, 179, 0.28);
     color: var(--color-primary);
 }
 
-.profile-badge-art {
-    width: 16px;
-    height: 16px;
-    border-radius: 5px;
+.profile-badge-image {
+    width: 24px;
+    height: 24px;
     object-fit: contain;
 }
 
@@ -1926,17 +1921,8 @@ body.monthly-billing .annual-savings {
     }
 
     .profile-banner-header,
-    .profile-achievement-header,
-    .profile-showcase-head {
+    .profile-achievement-header {
         grid-template-columns: 1fr;
-    }
-
-    .profile-showcase-head {
-        margin-top: -40px;
-    }
-
-    .profile-showcase-meta {
-        margin-top: 0;
     }
 }
 
@@ -2046,17 +2032,14 @@ body.monthly-billing .annual-savings {
 }
 
 .profile-showcase-panel,
-.profile-settings-panel,
-.profile-password-panel,
-.profile-settings-savebar {
+.profile-settings-panel {
     border: 1px solid var(--profile-panel-border);
     background: var(--profile-panel-bg);
     box-shadow: none;
 }
 
 .profile-showcase-panel,
-.profile-settings-panel,
-.profile-password-panel {
+.profile-settings-panel {
     border-radius: var(--radius-lg);
 }
 
@@ -2116,38 +2099,11 @@ body.monthly-billing .annual-savings {
     height: 100%;
 }
 
-.profile-preview-btn,
 .profile-add-link-btn,
 .profile-link-clear {
     font: inherit;
     cursor: pointer;
     transition: border-color var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
-}
-
-.profile-preview-btn {
-    display: inline-flex;
-    min-height: 38px;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 13px;
-    border: 1px solid var(--profile-panel-border);
-    border-radius: var(--radius-md);
-    background: var(--profile-panel-raised);
-    color: var(--color-text-primary);
-    font-size: var(--font-sm);
-    font-weight: 700;
-}
-
-.profile-preview-btn:hover,
-.profile-preview-btn:focus-visible {
-    border-color: var(--surface-border);
-    background: color-mix(in srgb, var(--surface-card) 80%, var(--color-text-primary) 12%);
-    color: var(--color-text-primary);
-}
-
-.profile-preview-btn svg {
-    width: 17px;
-    height: 17px;
 }
 
 #profile-section .profile-showcase {
@@ -2188,43 +2144,82 @@ body.monthly-billing .annual-savings {
     background: color-mix(in srgb, var(--color-bg-primary) 64%, transparent);
 }
 
+/* Only the avatar overlaps the banner. Name, username and badges always start
+   below it and grow downwards, whatever the profile contains. */
 #profile-section .profile-showcase-body {
     position: relative;
     z-index: 3;
-    gap: 9px;
-    margin-top: -66px;
+    display: block;
+    margin: 0;
     padding: 0 var(--space-6) var(--space-5);
     background: transparent;
 }
 
 #profile-section .profile-showcase-head {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: end;
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: start;
     gap: var(--space-4);
-    margin-top: 0;
+    margin: 0;
+}
+
+#profile-section .profile-showcase-avatar-wrap {
+    margin-top: -48px;
 }
 
 #profile-section .profile-showcase-head .avatar {
     overflow: hidden;
-    border: 3px solid var(--profile-panel-border);
+    border: 4px solid var(--color-bg-secondary);
     background: var(--color-bg-primary);
-    box-shadow: 0 12px 28px color-mix(in srgb, #000 34%, transparent);
+    box-shadow: none;
 }
 
 #profile-section .profile-showcase-meta {
-    align-content: end;
-    gap: 3px;
-    margin-top: 0;
-    padding-bottom: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 12px 0 0;
 }
 
 #profile-section .profile-showcase-meta h3 {
-    font-size: clamp(1.25rem, 2vw, 1.65rem);
+    max-width: 100%;
+    margin: 0;
+    overflow: hidden;
+    font-size: 1.35rem;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-#profile-section .profile-showcase-meta > p {
-    color: var(--color-primary);
+#profile-section .profile-showcase-username {
+    margin: 2px 0 0;
+    color: var(--color-text-secondary);
     font-size: var(--font-sm);
+}
+
+.showcase-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.showcase-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    color: var(--color-primary);
+}
+
+.showcase-badge svg,
+.showcase-badge img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
 }
 
 .profile-showcase-status {
@@ -2241,19 +2236,16 @@ body.monthly-billing .annual-savings {
     pointer-events: none;
 }
 
-#profile-section .profile-showcase-bio,
-#profile-section .profile-showcase-links {
-    margin-left: 112px;
-}
-
 #profile-section .profile-showcase-bio {
+    margin: 12px 0 0;
     color: var(--color-text-secondary);
     font-size: var(--font-sm);
     line-height: 1.55;
+    overflow-wrap: anywhere;
 }
 
 #profile-section .profile-showcase-links {
-    margin-top: 3px;
+    margin-top: 12px;
 }
 
 #profile-section .profile-link-chip,
@@ -2292,22 +2284,19 @@ body.monthly-billing .annual-savings {
     align-items: stretch;
 }
 
-.profile-settings-panel,
-.profile-password-panel {
+.profile-settings-panel {
     display: grid;
     gap: var(--space-4);
     padding: var(--space-4);
     align-content: start;
 }
 
-.profile-settings-panel .form-group,
-.profile-password-form .form-group {
+.profile-settings-panel .form-group {
     min-width: 0;
     margin: 0;
 }
 
-.profile-settings-panel label,
-.profile-password-form label {
+.profile-settings-panel label {
     display: block;
     margin-bottom: 6px;
     color: var(--color-text-secondary);
@@ -2315,15 +2304,13 @@ body.monthly-billing .annual-savings {
     font-weight: 700;
 }
 
-.profile-settings-panel .form-hint,
-.profile-password-panel .form-hint {
+.profile-settings-panel .form-hint {
     color: var(--color-text-secondary);
     opacity: 0.82;
 }
 
 .profile-settings-panel input,
 .profile-settings-panel textarea,
-.profile-password-form input,
 .profile-link-row input {
     border-color: var(--surface-border);
     background: var(--surface-card);
@@ -2331,7 +2318,6 @@ body.monthly-billing .annual-savings {
 
 .profile-settings-panel input:focus,
 .profile-settings-panel textarea:focus,
-.profile-password-form input:focus,
 .profile-link-row input:focus {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 3px var(--profile-soft-accent);
@@ -2501,54 +2487,9 @@ body.monthly-billing .annual-savings {
     background: #2a2a2a;
 }
 
-.profile-settings-savebar {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-lg);
-}
-
-.profile-settings-savebar > span {
-    margin-right: auto;
-    color: var(--color-text-tertiary);
-    font-size: var(--font-xs);
-}
-
-.profile-password-form {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-    gap: var(--space-3);
-    align-items: end;
-}
-
-.profile-password-form .btn {
-    min-height: 42px;
-    white-space: nowrap;
-}
-
-#profile-section .profile-showcase-card.is-previewing {
-    animation: profile-preview-pulse 520ms ease;
-}
-
-@keyframes profile-preview-pulse {
-    0%, 100% { box-shadow: var(--shadow-md); }
-    50% { box-shadow: 0 0 0 3px var(--profile-soft-accent), 0 14px 34px color-mix(in srgb, var(--color-primary) 18%, transparent); }
-}
-
 @media (max-width: 1120px) {
     .profile-settings-layout {
         grid-template-columns: 1fr;
-    }
-
-    .profile-password-form {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .profile-password-form .btn {
-        justify-self: start;
     }
 }
 
@@ -2565,19 +2506,6 @@ body.monthly-billing .annual-savings {
         grid-column: 3;
         grid-row: 1 / span 2;
     }
-
-    .profile-password-form {
-        grid-template-columns: 1fr;
-    }
-
-    .profile-settings-savebar {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .profile-settings-savebar .btn {
-        width: 100%;
-    }
 }
 
 @media (max-width: 560px) {
@@ -2585,8 +2513,7 @@ body.monthly-billing .annual-savings {
         padding: var(--space-3);
     }
 
-    .profile-settings-heading p,
-    .profile-settings-savebar > span {
+    .profile-settings-heading p {
         display: none;
     }
 
@@ -2594,39 +2521,13 @@ body.monthly-billing .annual-savings {
         align-items: flex-start;
     }
 
-    .profile-preview-btn span {
-        display: none;
-    }
-
     #profile-section .profile-showcase-body {
-        margin-top: -55px;
         padding: 0 var(--space-4) var(--space-4);
     }
 
-    #profile-section .profile-showcase-head .avatar {
-        width: 84px;
-        height: 84px;
-    }
-
-    #profile-section .profile-showcase-bio,
-    #profile-section .profile-showcase-links {
-        margin-left: 0;
-    }
-
-    #profile-section .profile-showcase-meta {
-        padding-bottom: 4px;
-    }
-
     .profile-showcase-panel,
-    .profile-settings-panel,
-    .profile-password-panel {
+    .profile-settings-panel {
         padding: var(--space-3);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    #profile-section .profile-showcase-card.is-previewing {
-        animation: none;
     }
 }
 
@@ -2655,24 +2556,6 @@ body.monthly-billing .annual-savings {
     margin: 0;
     color: var(--color-text-secondary);
     font-size: var(--font-sm);
-}
-
-.appearance-header-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-}
-
-.appearance-header-actions .btn {
-    min-height: 38px;
-    gap: 7px;
-}
-
-.appearance-header-actions svg {
-    width: 16px;
-    height: 16px;
 }
 
 .appearance-workspace {
@@ -3559,10 +3442,6 @@ body.monthly-billing .annual-savings {
         flex-direction: column;
     }
 
-    .appearance-header-actions {
-        justify-content: flex-start;
-    }
-
     .appearance-workspace {
         display: block;
     }
@@ -3585,11 +3464,6 @@ body.monthly-billing .annual-savings {
 }
 
 @media (max-width: 560px) {
-    .appearance-header-actions .btn {
-        flex: 1;
-        padding-inline: 9px;
-    }
-
     .appearance-subnav-item {
         min-width: 88px;
         flex-direction: column;
@@ -3677,19 +3551,6 @@ body.monthly-billing .annual-savings {
     color: var(--color-text-secondary);
     font-size: var(--font-sm);
     line-height: 1.55;
-}
-
-.settings-dashboard-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-}
-
-.settings-dashboard-actions .btn {
-    min-height: 38px;
-    padding-inline: 15px;
 }
 
 .settings-dashboard-section > .settings-divider {
@@ -3892,11 +3753,6 @@ body.monthly-billing .annual-savings {
         flex-direction: column;
     }
 
-    .settings-dashboard-actions {
-        width: 100%;
-        justify-content: flex-start;
-    }
-
     .dashboard-control-grid-3 {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -3905,16 +3761,6 @@ body.monthly-billing .annual-savings {
 @media (max-width: 560px) {
     .settings-dashboard-section.active {
         gap: 12px;
-    }
-
-    .settings-dashboard-actions {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .settings-dashboard-actions .btn {
-        min-width: 0;
-        padding-inline: 8px;
     }
 
     .settings-dashboard-section > .settings-group {
@@ -4425,8 +4271,6 @@ html.settings-embed #notifications-section > .notification-settings-card {
     padding: 0;
 }
 
-.appearance-header-actions,
-.settings-dashboard-actions,
 .appearance-subnav,
 #open-admin-panel-btn {
     display: none;
@@ -4567,9 +4411,7 @@ html.settings-embed .dnd-schedule input[type="time"] {
 }
 
 .themed-select-button,
-#check-update-btn,
-#deactivate-account-btn,
-#delete-account-btn {
+#check-update-btn {
     min-height: 36px;
     padding: 0 14px;
     border: 1px solid var(--se-control-border);
@@ -4590,11 +4432,9 @@ html.settings-embed .dnd-schedule input[type="time"] {
 }
 
 .themed-select-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 30;
-    min-width: 180px;
+    position: fixed;
+    z-index: 4000;
+    overflow-y: auto;
     padding: 6px;
     border: 1px solid var(--se-control-border);
     border-radius: 12px;
@@ -4617,20 +4457,6 @@ html.settings-embed .dnd-schedule input[type="time"] {
 .themed-select-option:hover,
 .themed-select-option.active {
     background: var(--se-active);
-}
-
-#deactivate-account-btn,
-#delete-account-btn {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    justify-content: center;
-    width: fit-content;
-    margin: 12px 16px;
-    background: var(--color-error);
-    border-color: transparent;
-    color: #fff;
-    font-weight: 650;
 }
 
 #check-update-btn {
@@ -4894,3 +4720,206 @@ html.settings-embed .settings-section:not(#profile-section) .settings-group:not(
     outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
     outline-offset: 2px;
 }
+
+/* Developer section */
+.developer-id-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+}
+.developer-id-row code {
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--color-bg-tertiary);
+    border: 1px solid var(--color-border);
+    font-family: Consolas, 'Courier New', monospace;
+    color: var(--color-text-primary);
+    user-select: all;
+}
+
+/* Beta tag */
+.beta-tag { display: inline-block; padding: 3px 7px; border-radius: 6px; background: var(--color-primary); color: #fff; font-size: 11px; font-weight: 750; line-height: 1; vertical-align: middle; }
+.settings-nav-item .beta-tag { margin-left: auto; }
+.settings-group h3 .beta-tag { margin-left: 8px; }
+
+/* ==== Sliders: the track must stay visible on every card colour =========== */
+.range-input input[type="range"],
+#appearance-section input[type="range"] {
+    --range-track: color-mix(in srgb, var(--color-text-primary) 26%, var(--color-bg-tertiary));
+    height: 6px;
+    border: 0;
+    background: linear-gradient(to right, var(--color-primary) var(--range-fill, 0%), var(--range-track) var(--range-fill, 0%));
+}
+
+/* ==== E-mail row ========================================================== */
+.profile-email-row {
+    display: flex;
+    gap: 8px;
+}
+.profile-email-row input { flex: 1; min-width: 0; }
+.profile-email-row .btn { flex: 0 0 auto; min-height: 42px; }
+
+/* ==== Password and IP rule forms ========================================== */
+#security-section #password-form,
+#security-section #ip-rule-form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 14px;
+}
+#security-section #password-form .form-group,
+#security-section #ip-rule-form .form-group {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+#security-section #password-form .form-group > label,
+#security-section #ip-rule-form .form-group > label {
+    flex: none;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+#security-section #password-form input,
+#security-section #ip-rule-form input,
+#security-section #ip-rule-form .themed-select,
+#security-section #ip-rule-form .themed-select-button {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    margin: 0;
+}
+#security-section #password-form .form-actions,
+#security-section #ip-rule-form .form-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+}
+
+/* ==== Login history and account actions =================================== */
+.login-history-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.account-link-btn {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+}
+.account-link-btn:hover { text-decoration: underline; }
+.account-link-btn.is-danger { margin-left: auto; color: var(--color-error); }
+
+#account-section .account-action-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.account-action-icon {
+    display: grid;
+    flex: 0 0 36px;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+    color: var(--color-text-secondary);
+}
+.account-action-icon svg { width: 18px; height: 18px; }
+.account-action-copy { flex: 1; min-width: 0; }
+.account-action-copy strong { display: block; color: var(--color-text-primary); font-size: 14px; font-weight: 650; }
+.account-action-copy p { margin: 2px 0 0; color: var(--color-text-tertiary); font-size: 12px; line-height: 1.4; }
+.account-action-btn {
+    flex: 0 0 auto;
+    min-width: 96px;
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.account-action-btn:hover { background: color-mix(in srgb, var(--color-text-primary) 10%, transparent); }
+.account-action-row.is-danger .account-action-icon { background: color-mix(in srgb, var(--color-error) 14%, transparent); color: var(--color-error); }
+.account-action-row.is-danger .account-action-btn { border-color: color-mix(in srgb, var(--color-error) 55%, transparent); color: var(--color-error); }
+.account-action-row.is-danger .account-action-btn:hover { border-color: var(--color-error); background: var(--danger-solid, var(--color-error)); color: #fff; }
+
+/* ==== Unsaved changes bar ================================================= */
+.settings-savebar {
+    position: fixed;
+    right: 24px;
+    bottom: 20px;
+    left: calc(232px + 24px);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 10px 10px 10px 18px;
+    border: 1px solid color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+    border-radius: 12px;
+    background: var(--color-bg-tertiary);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    visibility: hidden;
+    transform: translateY(calc(100% + 32px));
+    transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1), visibility 0s 260ms;
+}
+.settings-savebar.is-visible { visibility: visible; transform: none; transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1), visibility 0s; }
+.settings-savebar.is-nudged { animation: settings-savebar-nudge 360ms ease; border-color: var(--color-error); }
+.settings-savebar > span { flex: 1; min-width: 0; color: var(--color-text-primary); font-size: 14px; font-weight: 600; }
+.settings-savebar button {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+}
+.settings-savebar-reset { background: transparent; color: var(--color-text-primary); }
+.settings-savebar-reset:hover { text-decoration: underline; }
+.settings-savebar-save { background: var(--accent-solid, var(--color-primary)); color: #fff; }
+.settings-savebar-save:hover { background: var(--accent-solid-hover, var(--color-primary)); }
+.settings-savebar-save:disabled { opacity: 0.6; cursor: default; }
+body.has-savebar .settings-content { padding-bottom: 96px !important; }
+body.has-savebar .toast { bottom: 92px; }
+
+@keyframes settings-savebar-nudge {
+    20%, 60% { transform: translateX(-7px); }
+    40%, 80% { transform: translateX(7px); }
+}
+
+@media (max-width: 760px) {
+    .settings-savebar { left: 16px; right: 16px; }
+    #security-section #password-form,
+    #security-section #ip-rule-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .settings-savebar, .settings-savebar.is-visible { transition: none; }
+    .settings-savebar.is-nudged { animation: none; }
+}
+
+/* Stacked rows fill the card so their controls line up on the right. */
+html.settings-embed .settings-section:not(#profile-section) .settings-field-grid { align-items: stretch; }

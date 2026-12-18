@@ -153,6 +153,9 @@ router.delete('/me/sessions/:id/deny', [
     validateRequest
 ], userController.denySession);
 
+// Clear login history (before /:id)
+router.delete('/me/sessions/history', userController.clearLoginHistory);
+
 // Revoke session
 router.delete('/me/sessions/:id', [
     param('id').isInt().withMessage('Geçersiz oturum ID'),

@@ -112,6 +112,7 @@ class SocketManager {
                 this.connected = true;
                 this.reconnectAttempts = 0;
                 this.emit('connection-status', { connected: true });
+                this.restorePreferredStatus();
                 resolve(this.socket);
             });
 
@@ -508,7 +509,9 @@ class SocketManager {
                     return data.data.token;
                 }
 
-                const definitive = response.status === 401 || response.status === 403;
+                // Only our own 401 ends the session. A 403 or 429 comes from something
+                // in between (proxy, rate limit) and passes.
+                const definitive = response.status === 401 && data.success === false;
                 this.lastRefreshFailure = {
                     definitive,
                     status: response.status,
@@ -650,6 +653,18 @@ class SocketManager {
     stopTyping(conversationId) {
         if (this.socket) {
             this.socket.emit('typing:stop', conversationId);
+        }
+    }
+
+    // Re-apply the status the user picked (Rahatsız etmeyin, Uzakta, Görünmez)
+    // on every (re)connect, so restarting the app does not reset it to online.
+    async restorePreferredStatus() {
+        try {
+            const saved = await window.electronAPI?.store?.get('preferredStatus');
+            const status = ['online', 'away', 'busy', 'offline'].includes(saved) ? saved : 'online';
+            this.socket?.emit('status:update', status);
+        } catch (error) {
+            console.warn('Could not restore status:', error);
         }
     }
 

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 366 122" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7b2fb5"/><stop offset=".55" stop-color="#4a2aa0"/><stop offset="1" stop-color="#123a86"/></linearGradient>
+    <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3fa8"/><stop offset="1" stop-color="#141a4d"/></linearGradient>
+  </defs>
+  <rect width="366" height="122" fill="url(#sky)"/>
+  <g stroke="#c9a7ff" stroke-width=".5" opacity=".45" fill="none"><path d="M0 22 48 6l52 24 58-22 62 26 54-28 92 30M48 6l16 36 36-12 22 22 36-44M220 34l26 16 28-44 34 34 58-4"/></g>
+  <g fill="#f0e4ff"><circle cx="48" cy="6" r="1.4"/><circle cx="100" cy="30" r="1.6"/><circle cx="158" cy="8" r="1.4"/><circle cx="220" cy="34" r="1.6"/><circle cx="274" cy="6" r="1.4"/><circle cx="308" cy="40" r="1.4"/></g>
+  <path d="m96 104 62-38 18 8 40-40 38 34 20-10 72 46z" fill="url(#rock)"/>
+  <path d="m216 34-14 40 14 30 22-34z" fill="#6f7bea" opacity=".55"/>
+  <path d="M0 104 34 84l42 20zM300 104l36-24 30 16v8z" fill="#171a45"/>
+  <rect y="104" width="366" height="18" fill="#2b2f8f"/>
+  <path d="M0 107h366M30 112h120M210 112h130M80 117h180" stroke="#9c7cf0" stroke-width=".8" opacity=".6"/>
+</svg>

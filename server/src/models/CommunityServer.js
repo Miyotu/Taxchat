@@ -18,6 +18,11 @@ const CommunityServer = sequelize.define('CommunityServer', {
     icon_url: {
         type: DataTypes.STRING(255),
         allowNull: true
+    },
+    // Set in the admin panel only, see utils/moderationRules.js.
+    admin_settings: {
+        type: DataTypes.JSON,
+        allowNull: true
     }
 }, {
     tableName: 'community_servers',

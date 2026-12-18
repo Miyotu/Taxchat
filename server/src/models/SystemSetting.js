@@ -13,7 +13,7 @@ const SystemSetting = sequelize.define('SystemSetting', {
         unique: true
     },
     setting_value: {
-        type: DataTypes.TEXT,
+        type: DataTypes.TEXT('medium'),
         allowNull: true
     },
     value_type: {

@@ -35,6 +35,19 @@ function serverMediaUrl(url) {
     return url.startsWith('/') ? `${base}${url}` : `${base}/${url}`;
 }
 
+function botBadgeHtml(user) {
+    return user?.isBot ? '<img class="bot-badge" src="../../assets/images/badge-verified-bot.png" alt="Onaylanmış bot" title="Onaylanmış bot">' : '';
+}
+
+function verifiedServerHtml(server) {
+    return server?.verified ? '<img class="bot-badge" src="../../assets/images/badge-verified-bot.png" alt="Onaylı sunucu" title="Onaylı sunucu">' : '';
+}
+
+function renderServerTitle() {
+    const title = document.getElementById('server-channel-title');
+    if (title && activeCommunityServer) title.innerHTML = `${escapeServerText(activeCommunityServer.name)}${verifiedServerHtml(activeCommunityServer)}`;
+}
+
 function serverInitials(name) {
     const words = String(name || '?').trim().split(/\s+/).filter(Boolean);
     const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2);
@@ -74,7 +87,7 @@ async function serverAuthFetch(path, options = {}) {
         if (response.status === 404 && String(data.path || '').startsWith('/api/servers')) {
             throw new Error('Bağlı olduğun AethroWire sunucusu bu özelliği henüz desteklemiyor. Sunucu (API) güncellendiğinde çalışacak.');
         }
-        throw new Error(data.message || 'İstek başarısız');
+        throw Object.assign(new Error(data.message || 'İstek başarısız'), { retryAfter: data.retryAfter });
     }
     return data;
 }
@@ -121,8 +134,11 @@ function updateServerSidePanels() {
 function onServerTabChange(active) {
     serverTabActive = !!active;
     document.getElementById('chat-sidebar')?.classList.toggle('is-server-mode', serverTabActive);
+    applyPanelWidths();
     if (!serverTabActive) closeServerPopovers();
+    else if (findServerChannel(activeServerChannelId)?.unread) scheduleMarkRead();
     updateServerSidePanels();
+    window.renderServerDock?.();
 }
 
 function closeServerPopovers() {
@@ -140,18 +156,19 @@ async function loadCommunityServers() {
     } catch (error) {
         console.error('Sunucular yüklenemedi:', error);
     }
-    renderCommunityServers();
+    refreshUnreadUi();
 }
 
 function renderCommunityServers() {
     const list = document.getElementById('server-list');
     if (!list) return;
     list.innerHTML = communityServers.map((server) => `
-        <button class="srv-rail-btn ${Number(activeCommunityServer?.id) === Number(server.id) ? 'is-active' : ''}" type="button"
+        <button class="srv-rail-btn ${Number(activeCommunityServer?.id) === Number(server.id) ? 'is-active' : ''}${server.unread && !server.notifications?.muted ? ' has-unread' : ''}" type="button"
                 data-server-id="${server.id}" title="${escapeServerText(server.name)}" aria-label="${escapeServerText(server.name)}">
-            ${serverIconHtml(server)}
+            ${serverIconHtml(server)}${unreadBadgeHtml(server.mentions)}
         </button>
     `).join('');
+    window.renderServerDock?.();
 }
 
 async function openCommunityServer(serverId) {
@@ -165,7 +182,7 @@ async function openCommunityServer(serverId) {
     closeServerPopovers();
     document.getElementById('server-home')?.classList.add('hidden');
     document.getElementById('server-channels')?.classList.remove('hidden');
-    document.getElementById('server-channel-title').textContent = activeCommunityServer.name;
+    renderServerTitle();
     applyServerPermissions();
     setServerReply(null);
     closeServerSearch();
@@ -203,10 +220,15 @@ function channelRowHtml(channel) {
                 </div>
             `).join('')}
         </div>` : '';
+    const muted = channelMuted(channel);
+    const state = `${Number(activeServerChannelId) === Number(channel.id) ? ' is-active' : ''}${channel.unread && !muted ? ' is-unread' : ''}${muted ? ' is-muted' : ''}`;
     return `
-        <button class="srv-channel-row ${Number(activeServerChannelId) === Number(channel.id) ? 'is-active' : ''}" type="button" data-channel-id="${channel.id}">
+        <button class="srv-channel-row${state}" type="button" data-channel-id="${channel.id}">
             <span class="srv-channel-icon">${voice ? VOICE_ICON : '#'}</span>
             <span class="srv-channel-name">${escapeServerText(channel.name)}</span>
+            ${channel.isPrivate ? `<span class="srv-channel-lock" title="Özel kanal">${LOCK_ICON}</span>` : ''}
+            ${voice && channel.userLimit ? `<span class="srv-channel-limit${people.length >= channel.userLimit ? ' is-full' : ''}">${people.length}/${channel.userLimit}</span>` : ''}
+            ${unreadBadgeHtml(channel.mentions)}
         </button>${peopleHtml}
     `;
 }
@@ -222,12 +244,12 @@ function can(perm) {
 }
 
 function canOpenServerSettings() {
-    return ['manageServer', 'manageRoles', 'manageEmojis', 'viewAuditLog', 'kickMembers'].some(can);
+    return ['manageServer', 'manageRoles', 'manageEmojis', 'viewAuditLog', 'kickMembers', 'banMembers', 'moderateMembers'].some(can);
 }
 
 function applyServerPermissions() {
     const owner = activeCommunityServer?.role === 'owner';
-    document.querySelectorAll('#server-menu [data-perm]').forEach((item) => {
+    document.querySelectorAll('#server-menu [data-perm], #server-attachment-menu [data-perm]').forEach((item) => {
         const key = item.dataset.perm;
         item.classList.toggle('hidden', !(key === 'settings' ? canOpenServerSettings() : can(key)));
     });
@@ -249,6 +271,7 @@ function categoryBlockHtml(key, title, channels, { type = 'text', categoryId = n
     // A collapsed category still shows the open channel and voice rooms with people in them.
     const visible = collapsed
         ? channels.filter((channel) => Number(channel.id) === Number(activeServerChannelId)
+            || (channel.unread && !channelMuted(channel)) || channel.mentions
             || (serverVoicePresence.get(Number(channel.id)) || []).length)
         : channels;
     const addButton = can('manageChannels')
@@ -340,7 +363,7 @@ function memberRowHtml(member) {
                 ${online ? `<i class="srv-status-dot is-${escapeServerText(status)}" aria-hidden="true"></i>` : ''}
             </span>
             <div>
-                <strong${color && online ? ` style="color:${escapeServerText(color)}"` : ''}>${escapeServerText(member.user.displayName)}${member.role === 'owner' ? '<svg class="srv-owner-crown" viewBox="0 0 24 24" fill="currentColor" aria-label="Sunucu sahibi"><path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>' : ''}</strong>
+                <strong${color && online ? ` style="color:${escapeServerText(color)}"` : ''}>${escapeServerText(member.user.displayName)}${botBadgeHtml(member.user)}${member.role === 'owner' ? '<svg class="srv-owner-crown" viewBox="0 0 24 24" fill="currentColor" aria-label="Sunucu sahibi"><path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>' : ''}${memberTimedOut(member) ? '<span class="srv-timeout-mark" title="Zaman aşımında">⏱</span>' : ''}</strong>
                 <span>${escapeServerText(sub)}</span>
             </div>
         </div>
@@ -373,7 +396,7 @@ function renderServerInfo() {
     body.innerHTML = `
         <div class="srv-info-card srv-info-hero">
             <span class="srv-rail-btn">${serverIconHtml(server)}</span>
-            <h4>${escapeServerText(server.name)}</h4>
+            <h4>${escapeServerText(server.name)}${verifiedServerHtml(server)}</h4>
             <p>${escapeServerText(owner ? `Sahibi: ${owner.user.displayName}` : '')}</p>
         </div>
         <div class="srv-info-stats">
@@ -419,12 +442,15 @@ async function openServerChannel(channelId) {
     document.getElementById('server-stage-icon').textContent = '#';
     document.getElementById('server-stage-server').textContent = activeCommunityServer.name;
     const input = document.getElementById('server-message-input');
-    if (input) input.placeholder = `#${channel.name} kanalına mesaj gönder`;
+    updateServerComposer();
 
     seenServerMessageIds.clear();
+    if (stagedAttachmentChannelId !== Number(channel.id)) serverAttachments?.clear();
+    stagedAttachmentChannelId = Number(channel.id);
     lastRenderedServerMessage = null;
     serverMessageList = [];
     serverMessagesById.clear();
+    serverNewAfterId = null;
     if (serverReplyTarget && Number(serverReplyTarget.channelId) !== Number(channel.id)) setServerReply(null);
     const box = document.getElementById('server-messages');
     box.innerHTML = `
@@ -437,7 +463,20 @@ async function openServerChannel(channelId) {
     window.socketManager?.socket?.emit('server:join', { channelId: channel.id });
     const data = await serverAuthFetch(`/servers/${activeCommunityServer.id}/channels/${channel.id}/messages`);
     if (Number(activeServerChannelId) !== Number(channel.id)) return; // user switched meanwhile
-    (data.data || []).forEach(appendServerMessage);
+    serverNewAfterId = channel.unread && Number.isFinite(data.lastReadId) ? data.lastReadId : null;
+    // Messages that arrived over the socket while loading are kept in order.
+    const loaded = new Map([...(data.data || []), ...serverMessageList].map((message) => [Number(message.id), message]));
+    serverMessageList = [...loaded.values()].sort((a, b) => a.id - b.id);
+    serverMessagesById.clear();
+    serverMessageList.forEach((message) => {
+        serverMessagesById.set(Number(message.id), message);
+        seenServerMessageIds.add(message.id);
+    });
+    rerenderServerMessages();
+    const divider = box.querySelector('.srv-new-divider');
+    if (divider) divider.scrollIntoView({ block: 'center' });
+    else box.scrollTop = box.scrollHeight;
+    if (isViewingServerChannel(channel.id)) markServerChannelRead(channel.id);
     input?.focus();
 }
 
@@ -445,17 +484,29 @@ async function openServerChannel(channelId) {
 
 // Escape first, then turn bare http(s) links into anchors (opened externally by chat.js)
 // and :name: into the server's custom emoji.
-function formatServerContent(text) {
+// Links are split off first, so a mention or emoji pattern inside a URL stays untouched.
+function formatServerContent(text, mentions = null) {
     const emojis = new Map((activeCommunityServer?.emojis || []).map((emoji) => [emoji.name, emoji]));
-    return escapeServerText(text)
-        .replace(/\bhttps?:\/\/[^\s<]+[^\s<.,:;"')\]!?]/g,
-            (url) => `<a href="${url}" data-url="${url}" class="external-link" target="_blank" rel="noopener noreferrer">${url}</a>`)
-        .replace(/:([a-z0-9_]{2,32}):/g, (match, name) => {
-            const emoji = emojis.get(name);
-            return emoji
-                ? `<img class="srv-custom-emoji" src="${escapeServerText(serverMediaUrl(emoji.imageUrl))}" alt=":${name}:" title=":${name}:">`
-                : match;
-        });
+    const plain = (part) => highlightMentions(escapeServerText(part), mentions).replace(/:([a-z0-9_]{2,32}):/g, (match, name) => {
+        const emoji = emojis.get(name);
+        return emoji
+            ? `<img class="srv-custom-emoji" src="${escapeServerText(serverMediaUrl(emoji.imageUrl))}" alt=":${name}:" title=":${name}:">`
+            : match;
+    });
+    const source = String(text || '');
+    let html = '';
+    let last = 0;
+    for (const match of source.matchAll(SERVER_URL_PATTERN)) {
+        const url = escapeServerText(match[0]);
+        html += `${plain(source.slice(last, match.index))}<a href="${url}" data-url="${url}" class="external-link" target="_blank" rel="noopener noreferrer">${url}</a>`;
+        last = match.index + match[0].length;
+    }
+    return html + plain(source.slice(last));
+}
+
+// The author as shown in this server (nickname and server avatar).
+function serverAuthor(user) {
+    return findServerMember(user?.id)?.user || user || null;
 }
 
 function formatFileBytes(bytes) {
@@ -536,6 +587,7 @@ function serverMessageActionsHtml(message) {
     const button = (action, title, icon, cls = '') => `<button type="button" class="${cls}" data-msg-action="${action}" title="${title}" aria-label="${title}">${icon}</button>`;
     return `
         <div class="srv-msg-actions">
+            ${button('react', 'Tepki ekle', REACT_ICON)}
             ${button('reply', 'Yanıtla', MSG_ICONS.reply)}
             ${own && (message.messageType || 'text') === 'text' ? button('edit', 'Düzenle', MSG_ICONS.edit) : ''}
             ${can('manageMessages') ? button('pin', message.isPinned ? 'Sabitlemeyi kaldır' : 'Sabitle', PIN_ICON) : ''}
@@ -554,17 +606,17 @@ function serverReplyHtml(message) {
     return `
         <button type="button" class="srv-reply-ref" data-jump-reply="${reply.id}">
             <span class="srv-reply-spine"></span>
-            <img src="${escapeServerText(serverMediaUrl(reply.user.avatarUrl))}" alt="">
-            <strong>${escapeServerText(reply.user.displayName)}</strong>
+            <img src="${escapeServerText(serverMediaUrl(serverAuthor(reply.user).avatarUrl))}" alt="">
+            <strong>${escapeServerText(serverAuthor(reply.user).displayName)}</strong>
             <span>${escapeServerText(preview)}</span>
         </button>`;
 }
 
 function serverMessageBodyHtml(message) {
     const text = message.content && message.messageType !== 'sticker'
-        ? `<p class="srv-msg-text">${formatServerContent(message.content)}${message.editedAt ? '<span class="srv-msg-edited" title="Düzenlendi">(düzenlendi)</span>' : ''}</p>`
+        ? `<p class="srv-msg-text${isCustomEmojiOnly(message.content, new Set((activeCommunityServer?.emojis || []).map((emoji) => emoji.name))) ? ' is-emoji-only' : ''}">${formatServerContent(message.content, message.mentions)}${message.editedAt ? '<span class="srv-msg-edited" title="Düzenlendi">(düzenlendi)</span>' : ''}</p>`
         : '';
-    return `${text}${serverAttachmentHtml(message)}`;
+    return `${text}${serverAttachmentHtml(message)}${serverRolePickerHtml(message)}${linkPreviewSlotHtml(message)}${serverReactionsHtml(message)}`;
 }
 
 function serverMessageHtml(message, grouped) {
@@ -577,13 +629,14 @@ function serverMessageHtml(message, grouped) {
         `;
     }
     const member = findServerMember(message.user?.id);
+    const author = serverAuthor(message.user);
     const color = memberColor(member);
     const userId = message.user?.id || '';
     return `
         ${serverReplyHtml(message)}
-        <img class="user-profile-trigger" data-user-id="${userId}" src="${escapeServerText(serverMediaUrl(message.user?.avatarUrl))}" alt="">
+        <img class="user-profile-trigger" data-user-id="${userId}" src="${escapeServerText(serverMediaUrl(author?.avatarUrl))}" alt="">
         <div class="srv-msg-main">
-            <header><strong class="user-profile-trigger" data-user-id="${userId}"${color ? ` style="color:${escapeServerText(color)}"` : ''}>${escapeServerText(message.user?.displayName || 'Kullanıcı')}</strong><time>${escapeServerText(formatServerTime(message.createdAt, true))}</time></header>
+            <header><strong class="user-profile-trigger" data-user-id="${userId}"${color ? ` style="color:${escapeServerText(color)}"` : ''}>${escapeServerText(author?.displayName || 'Kullanıcı')}${botBadgeHtml(author)}</strong><time>${escapeServerText(formatServerTime(message.createdAt, true))}</time></header>
             ${serverMessageBodyHtml(message)}
         </div>
         ${actions}
@@ -593,6 +646,12 @@ function serverMessageHtml(message, grouped) {
 // Ordered messages of the open channel, so edits and deletions can regroup the list.
 let serverMessageList = [];
 const serverMessagesById = new Map();
+let serverNewAfterId = null; // last message read before the channel was opened
+
+function firstNewServerMessageId() {
+    if (serverNewAfterId === null) return null;
+    return serverMessageList.find((message) => message.id > serverNewAfterId && !isOwnServerMessage(message))?.id ?? null;
+}
 
 function serverMessageRow(message, previous) {
     const grouped = !!previous
@@ -600,12 +659,13 @@ function serverMessageRow(message, previous) {
         && previous.user?.id === message.user?.id
         && Math.abs(new Date(message.createdAt) - new Date(previous.createdAt)) < SERVER_GROUP_WINDOW_MS;
     const row = document.createElement('article');
-    row.className = `server-message${grouped ? ' is-grouped' : ''}${message.isPinned ? ' is-pinned' : ''}${message.replyTo ? ' has-reply' : ''}`;
+    row.className = `server-message${grouped ? ' is-grouped' : ''}${message.isPinned ? ' is-pinned' : ''}${message.replyTo ? ' has-reply' : ''}${mentionsMe(message) ? ' is-mentioned' : ''}`;
     row.dataset.messageId = message.id;
     row.innerHTML = serverMessageHtml(message, grouped);
     row.querySelectorAll('.message-audio-player').forEach((player) => {
         if (typeof bindAudioPlayer === 'function') bindAudioPlayer(player);
     });
+    observeLinkPreviews(row);
     return row;
 }
 
@@ -627,9 +687,14 @@ function rerenderServerMessages() {
     const box = document.getElementById('server-messages');
     if (!box) return;
     const scroll = box.scrollTop;
-    box.querySelectorAll('.server-message').forEach((row) => row.remove());
+    box.querySelectorAll('.server-message, .srv-new-divider').forEach((row) => row.remove());
     let previous = null;
+    const firstNewId = firstNewServerMessageId();
     serverMessageList.forEach((message) => {
+        if (message.id === firstNewId) {
+            box.insertAdjacentHTML('beforeend', '<div class="srv-new-divider" role="separator"><span>Yeni mesajlar</span></div>');
+            previous = null;
+        }
         box.appendChild(serverMessageRow(message, previous));
         previous = message;
     });
@@ -696,9 +761,9 @@ function popoverItemHtml(message, query = '') {
     }
     return `
         <button class="srv-popover-item" type="button" data-jump-message="${message.id}" data-jump-channel="${message.channelId}">
-            <img src="${escapeServerText(serverMediaUrl(message.user?.avatarUrl))}" alt="">
+            <img src="${escapeServerText(serverMediaUrl(serverAuthor(message.user)?.avatarUrl))}" alt="">
             <div>
-                <header><strong>${escapeServerText(message.user?.displayName || 'Kullanıcı')}</strong><span>${query ? `#${escapeServerText(message.channelName || '')} · ` : ''}${escapeServerText(formatServerTime(message.createdAt, true))}</span></header>
+                <header><strong>${escapeServerText(serverAuthor(message.user)?.displayName || 'Kullanıcı')}</strong><span>${query ? `#${escapeServerText(message.channelName || '')} · ` : ''}${escapeServerText(formatServerTime(message.createdAt, true))}</span></header>
                 <p>${content}</p>
             </div>
         </button>
@@ -820,9 +885,9 @@ function serverSearchResultHtml(message, query) {
     }
     return `
         <button class="message-search-result-item srv-search-result" type="button" data-jump-message="${message.id}" data-jump-channel="${message.channelId}">
-            <img src="${escapeServerText(serverMediaUrl(message.user?.avatarUrl))}" alt="">
+            <img src="${escapeServerText(serverMediaUrl(serverAuthor(message.user)?.avatarUrl))}" alt="">
             <div class="result-info">
-                <span class="result-sender">${escapeServerText(message.user?.displayName || 'Kullanıcı')} <em>#${escapeServerText(message.channelName || '')}</em></span>
+                <span class="result-sender">${escapeServerText(serverAuthor(message.user)?.displayName || 'Kullanıcı')} <em>#${escapeServerText(message.channelName || '')}</em></span>
                 <div class="result-content">${content}</div>
                 <span class="result-time">${escapeServerText(formatServerTime(message.createdAt, true))}</span>
             </div>
@@ -863,7 +928,7 @@ function setServerReply(message) {
     if (!bar) return;
     bar.classList.toggle('hidden', !message);
     if (!message) return;
-    document.getElementById('server-reply-sender').textContent = message.user?.displayName || 'Kullanıcı';
+    document.getElementById('server-reply-sender').textContent = serverAuthor(message.user)?.displayName || 'Kullanıcı';
     const preview = message.content || message.fileName || 'Ek';
     document.getElementById('server-reply-text').textContent = preview.length > 80 ? `${preview.slice(0, 80)}…` : preview;
     document.getElementById('server-message-input')?.focus();
@@ -871,8 +936,9 @@ function setServerReply(message) {
 
 async function sendServerPayload(payload) {
     if (!activeCommunityServer || !activeServerChannelId) return;
-    const body = { ...payload, channelId: activeServerChannelId };
-    if (serverReplyTarget) body.replyToId = serverReplyTarget.id;
+    const channelId = payload.channelId || activeServerChannelId;
+    const body = { ...payload, channelId };
+    if (serverReplyTarget && Number(serverReplyTarget.channelId) === Number(channelId)) body.replyToId = serverReplyTarget.id;
     setServerReply(null);
     const socket = window.socketManager?.socket;
     if (socket?.connected) {
@@ -880,26 +946,34 @@ async function sendServerPayload(payload) {
             socket.emit('server:message', body, (ack) => {
                 if (ack?.success) {
                     appendServerMessage(ack.data);
+                    noteServerSend(channelId);
                     resolve();
                 } else {
+                    if (ack?.retryAfter) noteServerSend(channelId, ack.retryAfter);
                     reject(new Error(ack?.message || 'Mesaj gönderilemedi'));
                 }
             });
         });
         return;
     }
-    const data = await serverAuthFetch(`/servers/${activeCommunityServer.id}/channels/${activeServerChannelId}/messages`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-    });
-    appendServerMessage(data.data);
+    try {
+        const data = await serverAuthFetch(`/servers/${activeCommunityServer.id}/channels/${channelId}/messages`, {
+            method: 'POST',
+            body: JSON.stringify(body)
+        });
+        appendServerMessage(data.data);
+        noteServerSend(channelId);
+    } catch (error) {
+        if (error.retryAfter) noteServerSend(channelId, error.retryAfter);
+        throw error;
+    }
 }
 
-async function sendServerMessage(content) {
-    return sendServerPayload({ content });
+async function sendServerMessage(content, extra = {}) {
+    return sendServerPayload({ content, ...extra });
 }
 
-async function uploadServerFile(file) {
+async function uploadServerFile(file, extra = {}) {
     if (!activeCommunityServer || !activeServerChannelId || !file) return;
     if (file.size > 50 * 1024 * 1024) {
         showServerToast('Dosya en fazla 50 MB olabilir');
@@ -910,7 +984,7 @@ async function uploadServerFile(file) {
     window.showToast?.('Dosya yükleniyor…', 'info');
     try {
         const data = await serverAuthFetch(`/servers/${activeCommunityServer.id}/upload`, { method: 'POST', body: form });
-        await sendServerPayload({ content: '', ...data.data });
+        await sendServerPayload({ content: '', ...data.data, ...extra });
     } catch (error) {
         showServerToast(error.message);
     }
@@ -1010,7 +1084,7 @@ function renderVoiceStage() {
         const people = serverVoicePresence.get(Number(activeVoiceChannelId)) || [];
         document.getElementById('vc-lobby-title').textContent = channel?.name || 'Ses kanalı';
         document.getElementById('vc-lobby-text').textContent = people.length
-            ? `${people.length} kişi kanalda`
+            ? `${people.length}${channel?.userLimit ? `/${channel.userLimit}` : ''} kişi kanalda`
             : 'Şu an kanalda kimse yok. İlk katılan sen ol!';
         document.getElementById('vc-lobby-people').innerHTML = people.map((person) => `
             <img src="${escapeServerText(serverMediaUrl(person.avatarUrl))}" alt="" title="${escapeServerText(person.displayName)}">
@@ -1423,9 +1497,47 @@ serverInput?.addEventListener('keydown', (event) => {
         document.getElementById('server-composer')?.requestSubmit();
     }
 });
+var stagedAttachmentChannelId = null;
+const serverAttachments = window.createComposerAttachments
+    ? window.createComposerAttachments('server-pending-attachments')
+    : { add: (files) => { [...files].forEach((file) => uploadServerFile(file)); return 0; }, take: () => [], clear() {}, count: 0 };
+
+function stageServerFiles(files) {
+    if (!activeCommunityServer || !activeServerChannelId) return;
+    const allowed = [...(files || [])].filter((file) => {
+        if (file.size <= 50 * 1024 * 1024) return true;
+        showServerToast(`${file.name || 'Dosya'} 50 MB sınırını aşıyor`);
+        return false;
+    });
+    if (allowed.length) serverAttachments.add(allowed);
+    serverInput?.focus();
+}
+
 document.getElementById('server-composer')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const content = serverInput.value.trim();
+    if (serverAttachments.count) {
+        const files = serverAttachments.take();
+        // Text and files of one submit belong together (slow mode counts them once).
+        const extra = { channelId: activeServerChannelId, batchId: crypto.randomUUID() };
+        if (content) {
+            serverInput.value = '';
+            autosizeServerInput();
+            try {
+                await sendServerMessage(content, extra);
+            } catch (error) {
+                showServerToast(error.message);
+                if (Number(activeServerChannelId) === Number(extra.channelId)) {
+                    serverInput.value = content;
+                    autosizeServerInput();
+                    serverAttachments.add(files);
+                }
+                return;
+            }
+        }
+        for (const file of files) await uploadServerFile(file, extra);
+        return;
+    }
     if (!content) return;
     serverInput.value = '';
     autosizeServerInput();
@@ -1511,6 +1623,12 @@ async function handleServerMenuAction(action) {
             break;
         case 'create-category':
             openCategoryModal();
+            break;
+        case 'notifications':
+            openServerNotifications();
+            break;
+        case 'profile':
+            openServerProfile();
             break;
         case 'info':
             serverInfoVisible = true;
@@ -1630,7 +1748,7 @@ document.getElementById('server-settings-save')?.addEventListener('click', async
         }
         const listed = communityServers.find((item) => Number(item.id) === Number(server.id));
         if (listed) Object.assign(listed, { name: server.name, iconUrl: server.iconUrl });
-        document.getElementById('server-channel-title').textContent = server.name;
+        renderServerTitle();
         renderCommunityServers();
         renderServerInfo();
         document.getElementById('server-settings-nav-title').textContent = server.name;
@@ -1664,6 +1782,7 @@ function openChannelContextMenu(event, channel) {
     menu.innerHTML = [
         voice ? item(joined ? 'leave-voice' : 'join-voice', joined ? 'Kanaldan ayrıl' : 'Kanala katıl') : item('open', 'Kanalı aç'),
         !voice ? item('mark-read', 'Okundu olarak işaretle') : '',
+        !voice ? item('notifications', 'Bildirim ayarları') : '',
         owner ? '<div class="srv-menu-sep"></div>' : '',
         owner ? item('rename', 'Kanalı düzenle') : '',
         owner ? item('create', 'Kanal oluştur') : '',
@@ -1688,8 +1807,13 @@ async function handleChannelAction(action) {
     if (!server || !channel) return;
     switch (action) {
         case 'open':
-        case 'mark-read':
             await openServerChannel(channel.id);
+            break;
+        case 'mark-read':
+            await markServerChannelRead(channel.id);
+            break;
+        case 'notifications':
+            openServerNotifications();
             break;
         case 'join-voice':
             await openServerChannel(channel.id);
@@ -1719,7 +1843,8 @@ async function handleChannelAction(action) {
                 select.value = channel.categoryId ? String(channel.categoryId) : '';
             }
             const sub = document.getElementById('channel-rename-subtitle');
-            if (sub) sub.textContent = channel.type === 'voice' ? 'Ses kanalının adını değiştir.' : 'Metin kanalının adını değiştir.';
+            if (sub) sub.textContent = channel.type === 'voice' ? 'Ad, kullanıcı limiti ve izinler.' : 'Ad, yavaş mod ve izinler.';
+            fillChannelSettings(channel);
             openServerModal('channel-rename-modal');
             break;
         }
@@ -1764,10 +1889,11 @@ async function submitChannelRename() {
     try {
         const data = await serverAuthFetch(`/servers/${server.id}/channels/${channel.id}`, {
             method: 'PATCH',
-            body: JSON.stringify({ name, categoryId: document.getElementById('channel-rename-category')?.value || null })
+            body: JSON.stringify({ name, categoryId: document.getElementById('channel-rename-category')?.value || null, ...channelSettingsPayload(channel) })
         });
-        channel.name = data.data?.name || name;
-        if (data.data && 'categoryId' in data.data) channel.categoryId = data.data.categoryId;
+        const { unread, mentions } = channel;
+        Object.assign(channel, data.data, { unread, mentions });
+        updateServerComposer();
         renderServerChannels();
         if (Number(activeServerChannelId) === Number(channel.id)) {
             document.getElementById('server-stage-title').textContent = channel.name;
@@ -1853,6 +1979,7 @@ function openServerMessageMenu(event, message) {
     const own = isOwnServerMessage(message);
     const item = (action, label, icon = '', cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-msg-action="${action}"><span>${label}</span>${icon}</button>`;
     menu.innerHTML = [
+        item('react', 'Tepki ekle', REACT_ICON),
         item('reply', 'Yanıtla', MSG_ICONS.reply),
         own && (message.messageType || 'text') === 'text' ? item('edit', 'Mesajı düzenle', MSG_ICONS.edit) : '',
         can('manageMessages') ? item('pin', message.isPinned ? 'Sabitlemeyi kaldır' : 'Mesajı sabitle', PIN_ICON) : '',
@@ -1926,6 +2053,12 @@ async function runServerMessageAction(action, message) {
     const server = activeCommunityServer;
     if (!server || !message) return;
     switch (action) {
+        case 'react': {
+            const row = document.querySelector(`.server-message[data-message-id="${Number(message.id)}"]`);
+            // After this click has closed whatever was open.
+            if (row) setTimeout(() => openReactionPicker(row.querySelector('.srv-msg-main') || row, message), 0);
+            break;
+        }
         case 'reply':
             setServerReply(message);
             break;
@@ -2054,13 +2187,17 @@ serverAttachMenu?.addEventListener('click', (event) => {
     const item = event.target.closest('[data-server-attach]');
     if (!item) return;
     serverAttachMenu.classList.add('hidden');
+    if (item.dataset.serverAttach === 'role-picker') {
+        openRolePickerModal();
+        return;
+    }
     document.getElementById(item.dataset.serverAttach === 'media' ? 'server-media-input' : 'server-file-input')?.click();
 });
 ['server-file-input', 'server-media-input'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', async (event) => {
         const files = [...(event.target.files || [])];
         event.target.value = '';
-        for (const file of files) await uploadServerFile(file);
+        stageServerFiles(files);
     });
 });
 document.addEventListener('click', (event) => {
@@ -2073,13 +2210,13 @@ document.getElementById('server-messages')?.addEventListener('drop', async (even
     const files = [...(event.dataTransfer?.files || [])];
     if (!files.length) return;
     event.preventDefault();
-    for (const file of files) await uploadServerFile(file);
+    stageServerFiles(files);
 });
 document.getElementById('server-message-input')?.addEventListener('paste', async (event) => {
-    const files = [...(event.clipboardData?.files || [])];
+    const files = window.clipboardFiles ? window.clipboardFiles(event.clipboardData) : [...(event.clipboardData?.files || [])];
     if (!files.length) return;
     event.preventDefault();
-    for (const file of files) await uploadServerFile(file);
+    stageServerFiles(files);
 });
 
 // Voice note: same bar as direct messages, its own recorder.
@@ -2425,7 +2562,7 @@ async function previewServerInvite() {
         const server = data.data;
         box.innerHTML = `
             <span class="srv-rail-btn">${serverIconHtml(server)}</span>
-            <div><strong>${escapeServerText(server.name)}</strong><small>${server.memberCount} üye${server.isMember ? ' · Zaten üyesin' : ''}</small></div>`;
+            <div><strong>${escapeServerText(server.name)}${verifiedServerHtml(server)}</strong><small>${server.memberCount} üye${server.isMember ? ' · Zaten üyesin' : ''}</small></div>`;
         box.classList.remove('hidden');
         document.getElementById('server-join-error')?.classList.add('hidden');
     } catch (error) {
@@ -2639,6 +2776,42 @@ function bindServerStatusUpdates() {
         member.isOnline = data.status !== 'offline' && data.status !== 'invisible';
         renderServerMembers();
     });
+    socket.on('server:member-joined', (data) => {
+        const server = activeCommunityServer;
+        if (!server || Number(data?.serverId) !== Number(server.id) || !data.member?.user) return;
+        const existing = findServerMember(data.member.user.id);
+        if (existing) Object.assign(existing, data.member);
+        else server.members = [...(server.members || []), data.member];
+        renderServerMembers();
+        renderSettingsMembers();
+        renderServerInfo();
+    });
+    socket.on('server:member-left', (data) => {
+        const server = activeCommunityServer;
+        if (!server || Number(data?.serverId) !== Number(server.id)) return;
+        server.members = (server.members || []).filter((member) => Number(member.user?.id) !== Number(data.userId));
+        renderServerMembers();
+        renderSettingsMembers();
+        renderServerInfo();
+    });
+    socket.on('server:member-roles', (data) => {
+        if (Number(data?.serverId) !== Number(activeCommunityServer?.id)) return;
+        const member = findServerMember(data.userId);
+        if (!member) return;
+        member.roleIds = data.roleIds || [];
+        renderServerMembers();
+        refreshMiniProfileRoles(data.userId);
+    });
+    socket.on('server:removed', (data) => {
+        if (!data?.serverId) return;
+        if (Number(activeCommunityServer?.id) === Number(data.serverId)) {
+            afterServerRemoved(data.serverId);
+            showServerToast('Bu sunucudan çıkarıldın');
+        } else {
+            communityServers = communityServers.filter((item) => Number(item.id) !== Number(data.serverId));
+            renderCommunityServers();
+        }
+    });
     socket.on('server:message-updated', applyServerMessageUpdate);
     socket.on('server:message-deleted', applyServerMessageDelete);
 }
@@ -2674,18 +2847,22 @@ function openMemberContextMenu(event, member) {
     }
     memberMenuUserId = member.user.id;
     const self = Number(member.user.id) === Number(window.currentUser?.id);
+    const bot = !!member.user.isBot;
     const item = (action, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" data-member-action="${action}"><span>${label}</span></button>`;
     const roles = activeCommunityServer?.roles || [];
     menu.innerHTML = [
         item('profile', 'Profil'),
-        !self ? item('message', 'Mesaj gönder') : '',
+        !self && !bot ? item('message', 'Mesaj gönder') : '',
         item('copy-id', 'Kullanıcı kimliğini kopyala'),
         can('manageRoles') && roles.length && member.role !== 'owner' ? `<div class="srv-menu-sep"></div><div class="srv-menu-label">Roller</div>${roles.map((role) => `
             <button class="srv-menu-item srv-menu-check${member.roleIds?.includes(role.id) ? ' is-checked' : ''}" type="button" data-member-role="${role.id}">
                 <span><i class="srv-role-dot" style="background:${escapeServerText(role.color || '#99aab5')}"></i>${escapeServerText(role.name)}</span>
                 <b aria-hidden="true">✓</b>
             </button>`).join('')}` : '',
-        can('kickMembers') && !self && member.role !== 'owner' ? `<div class="srv-menu-sep"></div>${item('kick', `${member.user.displayName} adlı üyeyi at`, 'is-danger')}` : ''
+        !self && !bot && member.role !== 'owner' && ['kickMembers', 'banMembers', 'moderateMembers'].some(can) ? '<div class="srv-menu-sep"></div>' : '',
+        can('moderateMembers') && !self && !bot && member.role !== 'owner' ? (memberTimedOut(member) ? item('timeout-remove', 'Zaman aşımını kaldır') : item('timeout', 'Zaman aşımı uygula', 'is-danger')) : '',
+        can('kickMembers') && !self && !bot && member.role !== 'owner' ? item('kick', 'Sunucudan at', 'is-danger') : '',
+        can('banMembers') && !self && !bot && member.role !== 'owner' ? item('ban', 'Yasakla', 'is-danger') : ''
     ].join('');
     menu.classList.remove('hidden');
     const rect = menu.getBoundingClientRect();
@@ -2740,6 +2917,11 @@ function runMemberAction(action, member) {
         case 'copy-id':
             copyServerText(member.user.id, 'Kullanıcı kimliği');
             break;
+        case 'timeout':
+        case 'timeout-remove':
+        case 'ban':
+            runModerationAction(action, member);
+            break;
         case 'kick':
             kickServerMember(member);
             break;
@@ -2769,19 +2951,24 @@ const PERMISSION_LABELS = [
     ['manageRoles', 'Rolleri yönet', 'Rol oluşturur ve üyelere rol verir.'],
     ['manageMessages', 'Mesajları yönet', 'Başkalarının mesajlarını siler ve mesaj sabitler.'],
     ['kickMembers', 'Üyeleri at', 'Üyeleri sunucudan çıkarabilir.'],
+    ['banMembers', 'Üyeleri yasakla', 'Üyeleri kalıcı olarak yasaklar ve yasakları kaldırır.'],
+    ['moderateMembers', 'Zaman aşımı uygula', 'Üyeleri belirli bir süre susturur.'],
+    ['mentionEveryone', '@everyone kullan', 'Kanaldaki herkese bildirim gönderebilir.'],
     ['manageEmojis', 'Emojileri yönet', 'Sunucu emojisi ekler ve siler.'],
     ['viewAuditLog', 'Denetim kaydını gör', 'Sunucuda yapılan yönetim işlemlerini görür.'],
     ['createInvite', 'Davet oluştur', 'Davet bağlantısı oluşturur ve üye ekler.']
 ];
 const ROLE_COLORS = ['#99aab5', '#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#607d8b'];
-const SETTINGS_TITLES = { general: 'Genel bakış', roles: 'Roller', members: 'Üyeler', emojis: 'Emojiler', audit: 'Denetim kaydı' };
+const SETTINGS_TITLES = { general: 'Genel bakış', roles: 'Roller', members: 'Üyeler', bans: 'Yasaklar', emojis: 'Emojiler', bot: 'Bot', audit: 'Denetim kaydı' };
 let editingRoleId = null;
 
 function settingsTabAllowed(tab) {
     if (tab === 'general') return can('manageServer');
     if (tab === 'roles') return can('manageRoles');
-    if (tab === 'members') return can('manageRoles') || can('kickMembers');
+    if (tab === 'members') return ['manageRoles', 'kickMembers', 'banMembers', 'moderateMembers'].some(can);
+    if (tab === 'bans') return can('banMembers');
     if (tab === 'emojis') return can('manageEmojis');
+    if (tab === 'bot') return can('manageServer');
     if (tab === 'audit') return can('viewAuditLog');
     return false;
 }
@@ -2797,7 +2984,9 @@ function showSettingsTab(tab) {
     document.getElementById('server-settings-heading').textContent = SETTINGS_TITLES[tab] || '';
     if (tab === 'roles') renderSettingsRoles();
     if (tab === 'members') renderSettingsMembers();
+    if (tab === 'bans') loadServerBans();
     if (tab === 'emojis') renderSettingsEmojis();
+    if (tab === 'bot') loadServerBot();
     if (tab === 'audit') loadAuditLog();
 }
 
@@ -2811,7 +3000,7 @@ function openServerSettings(tab) {
     if (preview) preview.innerHTML = serverIconHtml(server);
     document.getElementById('server-settings-nav-title').textContent = server.name;
     editingRoleId = null;
-    const first = tab && settingsTabAllowed(tab) ? tab : ['general', 'roles', 'members', 'emojis', 'audit'].find(settingsTabAllowed);
+    const first = tab && settingsTabAllowed(tab) ? tab : ['general', 'roles', 'members', 'bans', 'emojis', 'bot', 'audit'].find(settingsTabAllowed);
     openServerModal('server-settings-modal');
     showSettingsTab(first || 'general');
 }
@@ -2949,7 +3138,7 @@ function renderSettingsMembers() {
             <div class="srv-settings-member" data-user-id="${member.user.id}">
                 <img src="${escapeServerText(serverMediaUrl(member.user.avatarUrl))}" alt="">
                 <div class="srv-settings-member-name">
-                    <strong>${escapeServerText(member.user.displayName)}${owner ? ' <em>Sahip</em>' : ''}</strong>
+                    <strong>${escapeServerText(member.user.displayName)}${botBadgeHtml(member.user)}${owner ? ' <em>Sahip</em>' : ''}</strong>
                     <small>@${escapeServerText(member.user.username || '')}${member.joinedAt ? ` · ${new Date(member.joinedAt).toLocaleDateString('tr-TR')} tarihinde katıldı` : ''}</small>
                     <div class="srv-role-chips">
                         ${memberRoles(member).map((role) => `<span class="srv-role-chip"><i class="srv-role-dot" style="background:${escapeServerText(role.color || '#99aab5')}"></i>${escapeServerText(role.name)}</span>`).join('')}
@@ -2957,7 +3146,7 @@ function renderSettingsMembers() {
                 </div>
                 <div class="srv-settings-member-actions">
                     ${can('manageRoles') && roles.length && !owner ? '<button type="button" class="btn btn-ghost btn-sm" data-settings-member="roles">Roller</button>' : ''}
-                    ${can('kickMembers') && !owner && !self ? '<button type="button" class="btn btn-ghost btn-sm srv-danger-text" data-settings-member="kick">At</button>' : ''}
+                    ${can('kickMembers') && !owner && !self && !member.user.isBot ? '<button type="button" class="btn btn-ghost btn-sm srv-danger-text" data-settings-member="kick">At</button>' : ''}
                 </div>
             </div>`;
     }).join('') || '<p class="srv-settings-empty">Üye bulunamadı.</p>';
@@ -2980,6 +3169,8 @@ function renderSettingsEmojis() {
     const grid = document.getElementById('server-emoji-list');
     if (!grid || !activeCommunityServer) return;
     const emojis = activeCommunityServer.emojis || [];
+    const limit = activeCommunityServer.maxEmojis;
+    document.getElementById('server-emoji-limit').textContent = limit ? ` · en çok ${limit} emoji` : '';
     grid.innerHTML = emojis.length ? emojis.map((emoji) => `
         <div class="srv-emoji-card">
             <img src="${escapeServerText(serverMediaUrl(emoji.imageUrl))}" alt="">
@@ -3032,9 +3223,19 @@ const AUDIT_TEXT = {
     role_delete: (m) => `<b>${m.name}</b> rolünü sildi`,
     member_roles: (m, target) => `<b>${target}</b> üyesinin rollerini güncelledi${(m.roles || []).length ? `: ${m.roles.join(', ')}` : ''}`,
     member_kick: (m) => `<b>@${m.username || 'üye'}</b> üyesini sunucudan attı`,
+    member_ban: (m) => `<b>@${m.username || 'üye'}</b> üyesini yasakladı${m.reason ? `: ${m.reason}` : ''}`,
+    member_unban: (m) => `<b>@${m.username || 'üye'}</b> kullanıcısının yasağını kaldırdı`,
+    member_timeout: (m) => `<b>@${m.username || 'üye'}</b> üyesine ${formatDuration(Number(m.minutes) * 60)} zaman aşımı uyguladı`,
+    member_timeout_remove: (m) => `<b>@${m.username || 'üye'}</b> üyesinin zaman aşımını kaldırdı`,
+    channel_permissions: (m) => `<b>${m.name}</b> kanalının izinlerini değiştirdi`,
+    role_picker_create: (m) => `<b>#${m.channel || ''}</b> kanalına rol seçme mesajı ekledi`,
     member_add: (m) => `<b>@${m.username || 'üye'}</b> üyesini sunucuya ekledi`,
     member_join: () => 'davet bağlantısıyla sunucuya katıldı',
     message_delete: (m) => `<b>#${m.channel || ''}</b> kanalındaki bir mesajı sildi`,
+    bot_add: () => 'botu sunucuya ekledi',
+    bot_remove: () => 'botu sunucudan kaldırdı',
+    bot_update: () => 'bot ayarlarını değiştirdi',
+    bot_profile: (m) => `botun profilini değiştirdi: <b>${m.name || ''}</b>`,
     emoji_create: (m) => `<b>:${m.name}:</b> emojisini ekledi`,
     emoji_delete: (m) => `<b>:${m.name}:</b> emojisini sildi`,
     invite_create: (m) => `<b>${m.code}</b> davet bağlantısını oluşturdu`

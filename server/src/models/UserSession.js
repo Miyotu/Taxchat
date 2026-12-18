@@ -64,6 +64,10 @@ const UserSession = sequelize.define('UserSession', {
         type: DataTypes.STRING(64),
         allowNull: true
     },
+    previous_refresh_token_hash: {
+        type: DataTypes.STRING(64),
+        allowNull: true
+    },
     refresh_expires_at: {
         type: DataTypes.DATE,
         allowNull: true
@@ -75,6 +79,13 @@ const UserSession = sequelize.define('UserSession', {
     reauthenticated_at: {
         type: DataTypes.DATE,
         allowNull: true
+    },
+    // The user cleared it from their login history; the row itself stays for
+    // device trust, usage stats and the admin panel.
+    history_hidden: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
     },
     last_activity: {
         type: DataTypes.DATE,

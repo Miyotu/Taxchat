@@ -164,6 +164,19 @@ async function sendPasswordResetEmail(user, rawToken) {
     });
 }
 
+// Free-text mail written by an admin.
+async function sendAdminEmail(user, subject, message) {
+    return sendMail({
+        to: user.email,
+        subject: String(subject).replace(/[\r\n]+/g, ' ').slice(0, 200),
+        html: baseEmailTemplate({
+            title: escapeHtml(subject),
+            bodyHtml: `Merhaba <strong>${escapeHtml(user.display_name || user.username || '')}</strong>,<br><br>${escapeHtml(message).replace(/\n/g, '<br>')}`
+        }),
+        text: message
+    });
+}
+
 function escapeHtml(value) {
     return String(value ?? '')
         .replace(/&/g, '&amp;')
@@ -179,5 +192,6 @@ module.exports = {
     sendVerificationEmail,
     sendRegistrationCodeEmail,
     sendEmailChangeCodeEmail,
-    sendPasswordResetEmail
+    sendPasswordResetEmail,
+    sendAdminEmail
 };

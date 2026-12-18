@@ -55,6 +55,18 @@ const ServerRole = require('./ServerRole');
 const ServerEmoji = require('./ServerEmoji');
 const ServerAuditLog = require('./ServerAuditLog');
 const ServerInvite = require('./ServerInvite');
+const ServerBan = require('./ServerBan');
+const ServerBot = require('./ServerBot');
+const ServerChannelRead = require('./ServerChannelRead');
+const ServerMessageReaction = require('./ServerMessageReaction');
+const AdminNote = require('./AdminNote');
+const BannedIp = require('./BannedIp');
+const Badge = require('./Badge');
+const UserBadge = require('./UserBadge');
+
+Badge.hasMany(UserBadge, { foreignKey: 'badge_id', as: 'holders' });
+UserBadge.belongsTo(Badge, { foreignKey: 'badge_id', as: 'badge' });
+UserBadge.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 
 // Define associations
 // User associations
@@ -313,5 +325,13 @@ module.exports = {
     ServerRole,
     ServerEmoji,
     ServerAuditLog,
-    ServerInvite
+    ServerInvite,
+    ServerBan,
+    ServerBot,
+    ServerChannelRead,
+    ServerMessageReaction,
+    AdminNote,
+    BannedIp,
+    Badge,
+    UserBadge
 };
