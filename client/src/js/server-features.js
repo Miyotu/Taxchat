@@ -35,6 +35,7 @@ function syncActiveServerTotals() {
 }
 
 function refreshUnreadUi() {
+    window.updateUnreadBadge?.();
     syncActiveServerTotals();
     renderCommunityServers();
     renderServerChannels();
@@ -94,13 +95,13 @@ function notifyServerActivity(data) {
     const prefs = getNotificationPrefs();
     if (prefs.globalMute || isDndActive(prefs) || (data.mentioned && !prefs.notifyMentions)) return;
     const title = `${data.authorName} (#${data.channelName}, ${data.serverName})`;
-    const body = prefs.messagePreview ? (data.preview || ACTIVITY_LABELS[data.messageType] || 'Yeni mesaj') : 'Yeni mesaj';
+    const body = prefs.messagePreview ? (window.MessageFormat.toPlain(data.preview) || ACTIVITY_LABELS[data.messageType] || 'Yeni mesaj') : 'Yeni mesaj';
     if (prefs.inAppNotifications) {
         showInAppNotification(title, body, data.authorAvatar, null);
         document.querySelector('.in-app-notification')?.addEventListener('click', () => openServerLocation(data));
     }
     if (prefs.desktopNotifications) {
-        window.electronAPI?.notify?.({ title, body, data: { serverId: data.serverId, channelId: data.channelId } });
+        window.electronAPI?.notify?.({ title, body, silent: true, data: { serverId: data.serverId, channelId: data.channelId } });
     }
     if (prefs.sounds) playNotificationSound(prefs.notificationSoundType);
 }
@@ -220,6 +221,26 @@ function bindServerFeatureEvents() {
         if (String(voiceManager()?.currentChannel || '') === String(data?.channelId)) leaveServerVoice();
         showServerToast(data?.message || 'Ses kanalından çıkarıldın');
     });
+    socket.on('voice:moved', (data) => {
+        if (joinedVoiceChannelId() !== Number(data?.fromChannelId)) return;
+        const wasWatching = Number(activeVoiceChannelId) === Number(data.fromChannelId);
+        const server = communityServers.find((item) => Number(item.id) === Number(data.serverId));
+        joinServerVoice(data.channelId, {
+            channelId: Number(data.channelId),
+            channel: data.channelName,
+            serverId: Number(data.serverId),
+            server: server?.name || ''
+        }).then(() => {
+            if (wasWatching && Number(activeCommunityServer?.id) === Number(data.serverId)) openServerChannel(data.channelId);
+        });
+        showServerToast(`Bir yetkili seni ${data.channelName} kanalına taşıdı`);
+    });
+    socket.on('server:typing', (data) => {
+        if (Number(data?.channelId) === Number(activeServerChannelId)) serverTyping.add(data.userId);
+    });
+    socket.on('server:message', (message) => {
+        if (Number(message?.channelId) === Number(activeServerChannelId)) serverTyping.remove(message.user?.id);
+    });
     // A reconnect gets a new server-side socket, which is in no channel room yet.
     socket.on('connect', () => {
         if (activeServerChannelId && !activeVoiceChannelId) socket.emit('server:join', { channelId: activeServerChannelId });
@@ -229,6 +250,90 @@ function bindServerFeatureEvents() {
     loadCommunityServers();
 }
 bindServerFeatureEvents();
+
+// ---- "… yazıyor" ------------------------------------------------------------------
+
+const TYPING_REPEAT_MS = 3000;
+const TYPING_SHOWN_MS = 6500; // longer than the repeat, so the line does not flicker
+
+const serverTyping = {
+    people: new Map(), // userId -> timer
+    sentAt: 0,
+
+    add(userId) {
+        const id = Number(userId);
+        if (!id || id === Number(window.currentUser?.id)) return;
+        clearTimeout(this.people.get(id));
+        this.people.set(id, setTimeout(() => this.remove(id), TYPING_SHOWN_MS));
+        this.render();
+    },
+
+    remove(userId) {
+        const id = Number(userId);
+        if (!this.people.has(id)) return;
+        clearTimeout(this.people.get(id));
+        this.people.delete(id);
+        this.render();
+    },
+
+    clear() {
+        this.people.forEach((timer) => clearTimeout(timer));
+        this.people.clear();
+        this.sentAt = 0;
+        this.render();
+    },
+
+    render() {
+        const line = document.getElementById('server-typing');
+        if (!line) return;
+        const names = [...this.people.keys()].map((id) => findServerMember(id)?.user?.displayName || 'Biri');
+        line.classList.toggle('hidden', !names.length);
+        line.querySelector('.typing-name').textContent = names.length > 3 ? 'Birkaç kişi yazıyor'
+            : names.length ? `${names.join(', ').replace(/, ([^,]*)$/, ' ve $1')} yazıyor` : '';
+    },
+
+    async tell(input) {
+        if (!input.value.trim() || !activeServerChannelId || Date.now() - this.sentAt < TYPING_REPEAT_MS) return;
+        this.sentAt = Date.now();
+        const channelId = activeServerChannelId;
+        const socket = window.socketManager;
+        if (await socket?.mayShowTyping()) socket.socket?.emit('server:typing', { channelId });
+    }
+};
+document.getElementById('server-message-input')?.addEventListener('input', (event) => serverTyping.tell(event.target));
+
+// ---- Voice moderation ----------------------------------------------------------------
+
+/** action: mute, unmute, move (with a channel) or disconnect. */
+async function moderateServerVoice(userId, action, channelId = null) {
+    try {
+        await serverJson('PUT', `/servers/${activeCommunityServer.id}/members/${userId}/voice`, { action, channelId });
+        const done = { mute: 'Üye herkes için susturuldu', unmute: 'Susturma kaldırıldı', move: 'Üye taşındı', disconnect: 'Üye sesten çıkarıldı' };
+        window.showToast?.(done[action], 'success');
+    } catch (error) {
+        showServerToast(error.message);
+    }
+}
+
+/** What the open server lets us do with somebody who is in one of its voice channels. */
+function serverVoiceModeration(userId) {
+    const member = findServerMember(userId);
+    if (!member || member.role === 'owner' || Number(userId) === Number(window.currentUser?.id)) return null;
+    const channel = (activeCommunityServer.channels || []).find((item) => (serverVoicePresence.get(Number(item.id)) || [])
+        .some((person) => Number(person.id) === Number(userId)));
+    if (!channel) return null;
+    const mute = can('muteMembers');
+    const move = can('moveMembers');
+    if (!mute && !move) return null;
+    return {
+        mute,
+        muted: !!member.voiceMuted,
+        disconnect: move,
+        channels: move ? activeCommunityServer.channels.filter((item) => item.type === 'voice' && item.id !== channel.id && item.canConnect !== false) : [],
+        run: (action, channelId) => moderateServerVoice(userId, action, channelId)
+    };
+}
+window.serverVoiceModeration = serverVoiceModeration;
 
 function applyMemberUpdate(member) {
     if (!member?.user) return;
@@ -494,12 +599,11 @@ document.getElementById('server-messages')?.addEventListener('scroll', closeReac
 
 // ---- Link previews ------------------------------------------------------------------
 
-const SERVER_URL_PATTERN = /\bhttps?:\/\/[^\s<]+[^\s<.,:;"')\]!?]/g;
 const linkPreviewCache = new Map();
 
 function linkPreviewSlotHtml(message) {
     if ((message.messageType || 'text') !== 'text') return '';
-    const url = String(message.content || '').match(SERVER_URL_PATTERN)?.find((item) => !/aethrowire\.com\/invite\//i.test(item));
+    const url = window.MessageFormat.previewUrl(message.content);
     return url ? `<div class="srv-link-slot" data-preview-url="${escapeServerText(url)}"></div>` : '';
 }
 
@@ -516,7 +620,7 @@ function loadLinkPreview(url) {
 async function fillLinkPreview(slot) {
     const preview = await loadLinkPreview(slot.dataset.previewUrl);
     if (!preview || !slot.isConnected) return;
-    const box = document.getElementById('server-messages');
+    const box = slot.closest('#server-messages, #chat-messages');
     const nearBottom = box && box.scrollHeight - box.scrollTop - box.clientHeight < 60;
     const url = escapeServerText(slot.dataset.previewUrl);
     const image = /^data:image\/(png|jpeg|gif|webp);base64,/.test(preview.image || '') ? preview.image : '';
@@ -542,6 +646,16 @@ const linkPreviewObserver = new IntersectionObserver((entries) => {
 
 function observeLinkPreviews(row) {
     row.querySelectorAll('[data-preview-url]').forEach((slot) => linkPreviewObserver.observe(slot));
+}
+
+// Direct and group messages are added in many places; all of them end up in this list.
+const directMessages = document.getElementById('chat-messages');
+if (directMessages) {
+    new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach((node) => {
+        if (node.nodeType !== 1) return;
+        if (node.matches('[data-preview-url]')) linkPreviewObserver.observe(node);
+        else observeLinkPreviews(node);
+    }))).observe(directMessages, { childList: true, subtree: true });
 }
 
 // ---- Role picker messages --------------------------------------------------------------

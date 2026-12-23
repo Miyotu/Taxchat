@@ -109,6 +109,50 @@ exports.setTimeout = handler('Set timeout', 'Zaman aşımı uygulanamadı', asyn
     res.json({ success: true, data });
 });
 
+// Body: { action: 'mute' | 'unmute' | 'move' | 'disconnect', channelId? }
+exports.moderateVoice = handler('Moderate voice', 'İşlem yapılamadı', async (req, res) => {
+    const voice = require('../socket/serverVoiceHandler');
+    const { action } = req.body || {};
+    if (!['mute', 'unmute', 'move', 'disconnect'].includes(action)) return fail(res, 400, 'Geçersiz işlem');
+    const muting = action === 'mute' || action === 'unmute';
+    const found = await core.moderationTarget(req, res, muting ? 'muteMembers' : 'moveMembers', req.params.userId);
+    if (!found) return;
+    const { actor, target } = found;
+    const io = require('../socket').getIO();
+    const serverId = Number(req.params.id);
+    const userId = Number(target.user_id);
+    const user = await User.findByPk(userId, { attributes: ['username'] });
+    const details = { username: user?.username };
+
+    if (muting) {
+        target.voice_muted = action === 'mute';
+        await target.save();
+        voice.setServerMute(io, serverId, userId, target.voice_muted);
+        await core.audit(serverId, req.user.id, action === 'mute' ? 'voice_mute' : 'voice_unmute', 'user', userId, details);
+        const data = await core.announceMember(serverId, userId, 'server:member-updated');
+        return res.json({ success: true, data });
+    }
+
+    const from = voice.voiceChannelOf(serverId, userId);
+    if (!from) return fail(res, 409, 'Bu üye şu an bir ses kanalında değil');
+    if (action === 'disconnect') {
+        voice.disconnectMember(io, serverId, userId, 'Bir yetkili seni ses kanalından çıkardı');
+        await core.audit(serverId, req.user.id, 'voice_disconnect', 'user', userId, details);
+        return res.json({ success: true });
+    }
+
+    const channel = await ServerChannel.findOne({ where: { id: Number(req.body.channelId) || 0, server_id: serverId, type: 'voice' } });
+    const actorPerms = await access.permissionsOf(actor);
+    if (!channel || !access.channelAccess(actor, actorPerms, channel).connect) return fail(res, 404, 'Ses kanalı bulunamadı');
+    if (channel.id === from) return fail(res, 400, 'Üye zaten bu kanalda');
+    const targetPerms = await access.permissionsOf(target);
+    if (!access.channelAccess(target, targetPerms, channel).connect) return fail(res, 403, 'Bu üyenin o kanala girme izni yok');
+    if (channel.user_limit && !targetPerms.manageChannels && voice.occupantsOf(channel.id) >= channel.user_limit) return fail(res, 409, 'Ses kanalı dolu');
+    voice.moveMember(io, serverId, userId, channel);
+    await core.audit(serverId, req.user.id, 'voice_move', 'user', userId, { ...details, channel: channel.name });
+    res.json({ success: true });
+});
+
 exports.listBans = handler('List bans', 'Yasaklar yüklenemedi', async (req, res) => {
     if (!(await core.requirePerm(req, res, 'banMembers'))) return;
     const bans = await ServerBan.findAll({ where: { server_id: req.params.id }, order: [['created_at', 'DESC']], limit: 500 });

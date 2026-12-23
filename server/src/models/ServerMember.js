@@ -29,7 +29,9 @@ const ServerMember = sequelize.define('ServerMember', {
     timeout_until: { type: DataTypes.DATE, allowNull: true },
     notify_level: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'mentions' },
     is_muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    channel_notify: { type: DataTypes.JSON, allowNull: true }
+    channel_notify: { type: DataTypes.JSON, allowNull: true },
+    // Muted for everyone in this server's voice channels by a moderator
+    voice_muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
 }, {
     tableName: 'server_members',
     timestamps: true,

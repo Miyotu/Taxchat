@@ -32,16 +32,16 @@
         return true;
     };
 
-    const notify = ({ title = 'AethroWire', body = '' } = {}) => {
+    const notify = ({ title = 'AethroWire', body = '', silent = false } = {}) => {
         if (!('Notification' in window)) return;
         if (Notification.permission === 'granted') {
-            new Notification(title, { body, icon: '/assets/icons/icon-256.png' });
+            new Notification(title, { body, silent, icon: '/assets/icons/icon-256.png' });
             return;
         }
         if (Notification.permission !== 'denied') {
             Notification.requestPermission().then((permission) => {
                 if (permission === 'granted') {
-                    new Notification(title, { body, icon: '/assets/icons/icon-256.png' });
+                    new Notification(title, { body, silent, icon: '/assets/icons/icon-256.png' });
                 }
             });
         }

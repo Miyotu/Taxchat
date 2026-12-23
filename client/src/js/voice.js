@@ -108,6 +108,7 @@ class VoiceChannelManager {
         this.screenVideo = null;
         this.screenTitle = null;
         this.isMuted = false;
+        this.serverMuted = false; // by a moderator, for everyone in this server
         this.isDeafened = false;
         this.isVideoOn = false;
         this.isStreaming = false;
@@ -183,6 +184,7 @@ class VoiceChannelManager {
         if (this.mesh) return this.mesh;
         this.remoteAudio = new window.RemoteAudio((userId) => this.mesh?.audioLevel(userId));
         this.remoteAudio.set({ sinkId: this.voiceSettings.speakerId, muted: this.isDeafened });
+        this.participants.forEach((person, id) => this.remoteAudio.setSilenced(id, !!person.serverMuted));
         this.mesh = new window.PeerMesh({
             selfId: () => this.getCurrentUserId(),
             canSignal: () => !!window.socketManager?.connected && !!this.currentChannel && !this.pendingJoin,
@@ -204,7 +206,7 @@ class VoiceChannelManager {
 
     mediaState() {
         return {
-            muted: this.isMuted,
+            muted: this.isMuted || this.serverMuted,
             deafened: this.isDeafened,
             camera: !!this.cameraTrack,
             screen: !!this.screenStream,
@@ -354,6 +356,7 @@ class VoiceChannelManager {
         this.pendingJoin = false;
         this.socketDropped = false;
         this.isMuted = false;
+        this.serverMuted = false;
         this.isDeafened = false;
         this.mutedByDeafen = false;
         this.isVideoOn = false;
@@ -368,6 +371,10 @@ class VoiceChannelManager {
     }
 
     toggleMute() {
+        if (this.serverMuted) {
+            window.showToast?.('Bir yetkili seni bu sunucuda susturdu', 'warning');
+            return;
+        }
         this.isMuted = !this.isMuted;
         this.mutedByDeafen = false;
         // Talking without hearing anyone is never what the button press meant.
@@ -383,6 +390,17 @@ class VoiceChannelManager {
         this.updateVoiceControls();
         
         console.log('🎤 Mute toggled:', this.isMuted);
+    }
+
+    /** A moderator closed or opened our microphone. */
+    setServerMuted(muted) {
+        if (this.serverMuted === !!muted) return;
+        this.serverMuted = !!muted;
+        this.applyLocalMuteState();
+        this.updateVoiceControls();
+        window.VoiceSounds?.play(muted ? 'mute' : 'unmute');
+        window.showToast?.(muted ? 'Bir yetkili seni bu sunucuda susturdu' : 'Yeniden konuşabilirsin', muted ? 'warning' : 'success');
+        this.notifyState();
     }
 
     get noiseSuppression() {
@@ -443,7 +461,7 @@ class VoiceChannelManager {
     }
 
     get isTransmitting() {
-        return !this.isMuted && this.vadActive && (!this.voiceSettings.pushToTalk || this.pttActive);
+        return !this.isMuted && !this.serverMuted && this.vadActive && (!this.voiceSettings.pushToTalk || this.pttActive);
     }
 
     // Closes the microphone while nobody talks into it. When the level cannot be
@@ -487,7 +505,7 @@ class VoiceChannelManager {
         const track = this.microphone?.track;
         if (!track) return;
         track.enabled = this.isTransmitting;
-        if (this.isMuted) {
+        if (this.isMuted || this.serverMuted) {
             this.setSpeakingState(this.getCurrentUserId(), false);
         }
         this.mesh?.setState(this.mediaState());
@@ -590,11 +608,21 @@ class VoiceChannelManager {
             displayName: user.displayName || user.display_name,
             avatar: getAvatarUrl(user.avatarUrl || user.avatar_url),
             isMuted: user.isMuted,
+            serverMuted: !!user.serverMuted,
             isDeafened: user.isDeafened,
             isVideoOn: user.isVideoOn,
             isStreaming: user.isStreaming
         });
+        this.applyServerMute(id, !!user.serverMuted);
         return id;
+    }
+
+    applyServerMute(id, muted) {
+        if (id === Number(this.getCurrentUserId())) {
+            this.setServerMuted(muted);
+            return;
+        }
+        this.remoteAudio?.setSilenced(id, muted); // a later player gets it in ensureMesh()
     }
 
     handleUserJoined(data) {
@@ -628,6 +656,10 @@ class VoiceChannelManager {
         const participant = this.participants.get(userId);
         if (participant) {
             if (isMuted !== undefined) participant.isMuted = isMuted;
+            if (data.serverMuted !== undefined) {
+                participant.serverMuted = data.serverMuted;
+                this.applyServerMute(userId, data.serverMuted);
+            }
             if (isDeafened !== undefined) participant.isDeafened = isDeafened;
             if (isVideoOn !== undefined) participant.isVideoOn = isVideoOn;
             if (isStreaming && !participant.isStreaming && userId !== Number(this.getCurrentUserId())) this.playForOthers('share');

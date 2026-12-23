@@ -33,7 +33,9 @@ function publicState(state) {
         username: state.username,
         displayName: state.displayName,
         avatarUrl: state.avatarUrl,
-        isMuted: !!state.isMuted,
+        // Apps that do not know serverMuted still show a closed microphone.
+        isMuted: !!(state.isMuted || state.serverMuted),
+        serverMuted: !!state.serverMuted,
         isDeafened: !!state.isDeafened,
         isVideoOn: !!state.isVideoOn,
         isStreaming: !!state.isStreaming
@@ -89,7 +91,7 @@ function updateState(io, socket, patch, event, payloadKey) {
     const state = rooms.get(channelId)?.get(socket.userId);
     if (!state || state.socketId !== socket.id) return;
     Object.assign(state, patch);
-    io.to(`srvvoice:${channelId}`).emit(event, { userId: socket.userId, [payloadKey]: patch[payloadKey] });
+    io.to(`srvvoice:${channelId}`).emit(event, { userId: socket.userId, [payloadKey]: publicState(state)[payloadKey] });
     broadcastPresence(io, channelId);
 }
 
@@ -154,6 +156,7 @@ module.exports = (io, socket) => {
                 displayName: member.nickname || user.display_name || user.username,
                 avatarUrl: member.avatar_url || user.avatar_url || '',
                 isMuted: false,
+                serverMuted: !!member.voice_muted,
                 isDeafened: false,
                 isVideoOn: false,
                 isStreaming: false,
@@ -243,6 +246,49 @@ module.exports.evictWithoutAccess = (io, channelId, mayStay) => {
         if (!socket) return;
         leaveCurrent(io, socket);
         socket.emit('voice:removed', { channelId: `${PREFIX}${channelId}`, message: 'Ses kanalından çıkarıldınız' });
+    });
+};
+
+// ---- Moderation (serverFeaturesController.moderateVoice) ----------------------------
+// The sound goes directly between the members, so their apps carry a mute out: the muted
+// one stops sending and everybody else stops playing.
+
+function occupant(serverId, userId) {
+    const channelId = userRoom.get(Number(userId));
+    if (!channelId || Number(channelServer.get(channelId)) !== Number(serverId)) return null;
+    const state = rooms.get(channelId)?.get(Number(userId));
+    return state ? { channelId, state } : null;
+}
+
+module.exports.voiceChannelOf = (serverId, userId) => occupant(serverId, userId)?.channelId || null;
+module.exports.occupantsOf = (channelId) => rooms.get(Number(channelId))?.size || 0;
+
+module.exports.setServerMute = (io, serverId, userId, muted) => {
+    const found = occupant(serverId, userId);
+    if (!found) return;
+    found.state.serverMuted = !!muted;
+    const { isMuted, serverMuted } = publicState(found.state);
+    io.to(`srvvoice:${found.channelId}`).emit('voice:user-mute-changed', { userId: Number(userId), isMuted, serverMuted });
+    broadcastPresence(io, found.channelId);
+};
+
+module.exports.disconnectMember = (io, serverId, userId, message) => {
+    const found = occupant(serverId, userId);
+    if (!found) return;
+    const socket = io.sockets.sockets.get(found.state.socketId);
+    leaveCurrent(io, socket || { id: found.state.socketId, userId: Number(userId), leave: () => {} });
+    socket?.emit('voice:removed', { channelId: `${PREFIX}${found.channelId}`, message });
+};
+
+// The member's own app changes the channel; joining checks access and space again.
+module.exports.moveMember = (io, serverId, userId, channel) => {
+    const found = occupant(serverId, userId);
+    if (!found) return;
+    io.to(found.state.socketId).emit('voice:moved', {
+        serverId: Number(serverId),
+        fromChannelId: found.channelId,
+        channelId: channel.id,
+        channelName: channel.name
     });
 };
 

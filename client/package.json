@@ -41,6 +41,8 @@
     "files": [
       "main.js",
       "main-voice.js",
+      "main-desktop.js",
+      "main-games.js",
       "src/**/*",
       "assets/**/*",
       "package.json"

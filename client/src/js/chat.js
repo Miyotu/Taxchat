@@ -1599,6 +1599,7 @@ function renderProfileModal(user, { note = '' } = {}) {
                 <p class="pf-username">@${escapeHtml(user?.username || '')}</p>
                 ${smallBadges.length ? `<div class="pf-small-badges">${smallBadges.join('')}</div>` : ''}
                 ${customStatus ? `<p class="pf-custom-status">${PF_ICONS.laptop}${escapeHtml(customStatus)}</p>` : ''}
+                <p class="game-line" ${window.gameLineAttrs(user?.id)}>${escapeHtml(window.gameLineText(user?.id))}</p>
             </div>
             <div class="pf-actions">${actions}</div>
         </div>
@@ -1914,6 +1915,7 @@ function renderMiniProfile(user) {
                 <h4>${escapeHtml(displayName)}${isBot ? BOT_BADGE_HTML : ''}${verified ? '<span class="mp-verified" title="Doğrulanmış"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m12 1 2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 13 2.1 9.8l3-1.7.9-3.3 3.4.4z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/></svg></span>' : ''}</h4>
                 <p class="mp-username">@${escapeHtml(user?.username || '')}</p>
                 ${customStatus ? `<p class="mp-status">${escapeHtml(customStatus)}</p>` : ''}
+                <p class="game-line" ${window.gameLineAttrs(user?.id)}>${escapeHtml(window.gameLineText(user?.id))}</p>
             </div>
             ${icons.length ? `
                 <div class="mp-badges">
@@ -2175,7 +2177,7 @@ function getMessagePreviewText(message, options = {}) {
         return getMessageTypeText(messageType);
     }
 
-    const content = typeof message.content === 'string' ? message.content.trim() : '';
+    const content = typeof message.content === 'string' ? window.MessageFormat.toPlain(message.content).trim() : '';
     return content || emptyFallback;
 }
 
@@ -2620,6 +2622,7 @@ function joinAllConversations() {
 
 // Render conversations list
 function renderConversations() {
+    window.updateUnreadBadge?.();
     console.log('renderConversations called, conversations count:', conversations.length);
     const emptyChats = document.getElementById('empty-chats');
     const emptyGroups = document.getElementById('empty-groups');
@@ -2923,9 +2926,9 @@ function updateChatHeader() {
         if (chatAvatar) chatAvatar.src = getAvatarUrl(otherUser.avatarUrl || otherUser.avatar_url);
         if (chatName) chatName.textContent = otherUser.displayName || otherUser.display_name || otherUser.username || 'Kullanıcı';
         if (chatStatus) {
-            chatStatus.textContent = otherUser.status === 'online' 
-                ? 'Çevrimiçi' 
-                : `Son görülme: ${formatTime(otherUser.lastSeen || otherUser.last_seen)}`;
+            chatStatus.textContent = window.gameLineText?.(otherUser.id) || (otherUser.status === 'online'
+                ? 'Çevrimiçi'
+                : `Son görülme: ${formatTime(otherUser.lastSeen || otherUser.last_seen)}`);
         }
         if (statusIndicator) {
             statusIndicator.className = `status-indicator ${otherUser.status || 'offline'}`;
@@ -3353,6 +3356,7 @@ function createMessageBubble(message) {
     const structuredShare = getStructuredSharePayload(message);
     const derivedMessageType = getDerivedMessageType(message);
     const previewText = getMessagePreviewText(message);
+    rememberMessageSource(message);
     const isShareCardMessage = ['contact_share', 'group_share', 'event_share', 'date_share', 'location_share', 'reminder_share'].includes(derivedMessageType);
     const isProfileShare = ['contact_share', 'group_share'].includes(derivedMessageType);
 
@@ -3640,70 +3644,25 @@ function getMessageStatus(message) {
     return 'Gönderildi';
 }
 
-// Render link preview for URLs in message content
-function renderLinkPreview(content) {
-    if (!content) return null;
-    
-    // URL regex pattern
-    const urlRegex = /(https?:\/\/[^\s<>"{}|\\^`[\]]+)/gi;
-    const urls = content.match(urlRegex);
-    
-    if (!urls || urls.length === 0) return null;
-    
-    // Only show preview for the first URL
-    const url = urls[0];
-    
-    try {
-        const urlObj = new URL(url);
-        const domain = urlObj.hostname.replace('www.', '');
-        
-        // Create a simple link preview
-        return `
-            <div class="link-preview" onclick="window.electronAPI.openExternal('${escapeHtml(url)}')">
-                <div class="link-preview-content">
-                    <div class="link-preview-domain">${escapeHtml(domain)}</div>
-                    <div class="link-preview-url">${escapeHtml(url.length > 50 ? url.substring(0, 50) + '...' : url)}</div>
-                </div>
-                <div class="link-preview-icon">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                        <polyline points="15 3 21 3 21 9"/>
-                        <line x1="10" y1="14" x2="21" y2="3"/>
-                    </svg>
-                </div>
-            </div>
-        `;
-    } catch (e) {
-        return null;
-    }
+// Message text as it was written. The bubble no longer has the markers (**, ||), so
+// editing, copying and forwarding must not read it from there.
+const messageSources = new Map();
+
+function rememberMessageSource(message) {
+    if (message?.id == null || typeof message.content !== 'string') return;
+    messageSources.delete(String(message.id));
+    messageSources.set(String(message.id), window.MessageFormat.decode(message.content));
+    if (messageSources.size > 5000) messageSources.delete(messageSources.keys().next().value);
 }
 
-// Format message content (links, emojis)
+function messageSource(messageId, fallback = '') {
+    return messageSources.get(String(messageId)) ?? fallback;
+}
+
+// Format message content (formatting, links, emojis)
 function formatMessageContent(content) {
     if (!content) return '';
-
-    const segments = [];
-    const regex = /```(\w+)?\n([\s\S]*?)```/g;
-    let lastIndex = 0;
-    let match;
-
-    while ((match = regex.exec(content)) !== null) {
-        const before = content.slice(lastIndex, match.index);
-        if (before) segments.push({ type: 'text', value: before });
-        segments.push({ type: 'code', lang: (match[1] || '').toLowerCase(), value: match[2] });
-        lastIndex = match.index + match[0].length;
-    }
-
-    const remaining = content.slice(lastIndex);
-    if (remaining) segments.push({ type: 'text', value: remaining });
-    if (segments.length === 0) segments.push({ type: 'text', value: content });
-
-    const html = segments.map(segment => {
-        if (segment.type === 'code') {
-            return renderCodeBlock(segment.value, segment.lang);
-        }
-        return formatTextSegment(segment.value);
-    }).join('');
+    const html = window.MessageFormat.format(content, { plain: renderTextWithCustomEmojis, codeBlock: renderCodeBlock });
     return isCustomEmojiOnly(content, customEmojiLookup) ? `<span class="is-emoji-only">${html}</span>` : html;
 }
 
@@ -3748,23 +3707,6 @@ function renderPollContent(message) {
     `;
 }
 
-function formatTextSegment(text) {
-    const inlineRegex = /`([^`]+)`/g;
-    let lastIndex = 0;
-    let result = '';
-    let match;
-
-    while ((match = inlineRegex.exec(text)) !== null) {
-        const before = text.slice(lastIndex, match.index);
-        result += renderPlainText(before);
-        result += `<code class="inline-code">${escapeHtml(match[1])}</code>`;
-        lastIndex = match.index + match[0].length;
-    }
-
-    result += renderPlainText(text.slice(lastIndex));
-    return result;
-}
-
 function renderTextWithCustomEmojis(text) {
     if (!text) return '';
 
@@ -3793,52 +3735,31 @@ function renderTextWithCustomEmojis(text) {
     return html;
 }
 
-function renderPlainText(text) {
-    if (!text) return '';
-
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    let result = '';
-    let lastIndex = 0;
-    let match;
-
-    while ((match = urlRegex.exec(text)) !== null) {
-        result += renderTextWithCustomEmojis(text.slice(lastIndex, match.index));
-        const safeUrl = escapeHtml(match[0]);
-        result += `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="external-link" data-url="${safeUrl}">${safeUrl}</a>`;
-        lastIndex = match.index + match[0].length;
-    }
-
-    result += renderTextWithCustomEmojis(text.slice(lastIndex));
-    return result.replace(/\n/g, '<br>');
-}
-
 function canUndoMessage(message, deletedAt) {
     if (!message || !deletedAt) return false;
     const ageMs = Date.now() - new Date(deletedAt).getTime();
     return ageMs >= 0 && ageMs <= MESSAGE_UNDO_MINUTES * 60 * 1000;
 }
 
+// A small card at once; server-features.js puts title, description and picture into it.
 function renderLinkPreview(content) {
-    if (!content) return '';
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const match = content.match(urlRegex);
-    if (!match || !match[0]) return '';
-    let url = match[0];
-    let domain = '';
+    const link = window.MessageFormat.previewUrl(content);
+    if (!link) return '';
+    let domain = link;
     let path = '';
     try {
-        const parsed = new URL(url);
+        const parsed = new URL(link);
         domain = parsed.hostname;
         path = parsed.pathname.length > 1 ? parsed.pathname.slice(0, 60) : '';
-        url = parsed.toString();
-    } catch {
-        domain = url;
-    }
+    } catch { /* shown as it is */ }
+    const url = escapeHtml(link);
     return `
-        <a class="link-preview external-link" data-url="${url}" href="${url}" target="_blank" rel="noopener noreferrer">
-            <div class="link-preview-domain">${escapeHtml(domain)}</div>
-            <div class="link-preview-title">${escapeHtml(path || url)}</div>
-        </a>
+        <div class="srv-link-slot" data-preview-url="${url}">
+            <a class="link-preview external-link" data-url="${url}" href="${url}" target="_blank" rel="noopener noreferrer">
+                <div class="link-preview-domain">${escapeHtml(domain)}</div>
+                <div class="link-preview-title">${escapeHtml(path || link)}</div>
+            </a>
+        </div>
     `;
 }
 
@@ -3846,14 +3767,10 @@ function renderCodeBlock(code, lang) {
     const safeLang = (lang || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
     const label = safeLang || 'code';
     const safeCode = escapeHtml(code || '');
-    return `
-        <div class="code-block-wrapper">
-            <div class="code-block-header">
-                <span class="code-lang">${escapeHtml(label)}</span>
-            </div>
-            <pre class="code-block" data-lang="${label}"><code>${safeCode}</code></pre>
-        </div>
-    `;
+    // In one line: server messages keep line breaks, also those of this template.
+    return '<div class="code-block-wrapper">'
+        + `<div class="code-block-header"><span class="code-lang">${escapeHtml(label)}</span></div>`
+        + `<pre class="code-block" data-lang="${label}"><code>${safeCode.replace(/\n$/, '')}</code></pre></div>`;
 }
 
 // Send message
@@ -4490,7 +4407,10 @@ function setupSocketListeners() {
 
         if (idsMatch(conversationId, currentConversation?.id)) {
             appendMessage(message);
-            if (!isOwnMessage) markMessagesAsRead();
+            if (!isOwnMessage) {
+                if (!document.hasFocus() && !(currentConversation.isMuted ?? currentConversation.is_muted)) window.addMissedMessage?.();
+                markMessagesAsRead();
+            }
             // Aktif sohbetin önizlemesini de güncelle (badge olmadan)
             updateConversationPreview(conversationId, message, false);
             if (derivedMessageType === 'date_share' || derivedMessageType === 'reminder_share') {
@@ -5128,6 +5048,7 @@ function clearUnreadBadge(conversationId) {
             unread_count: 0
         };
     });
+    window.updateUnreadBadge?.();
 
     if (currentConversation && String(currentConversation.id) === conversationKey) {
         currentConversation.unreadCount = 0;
@@ -5249,51 +5170,6 @@ function shouldNotifyMessage(message, conversation, prefs) {
     return prefs.notifyDM;
 }
 
-let notificationAudioContext = null;
-function getNotificationAudioContext() {
-    if (!notificationAudioContext) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return null;
-        notificationAudioContext = new AudioCtx();
-    }
-    return notificationAudioContext;
-}
-
-function playBeep(freq, duration, volume = 0.2) {
-    const ctx = getNotificationAudioContext();
-    if (!ctx) return;
-    const oscillator = ctx.createOscillator();
-    const gain = ctx.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = freq;
-    gain.gain.value = volume;
-    oscillator.connect(gain);
-    gain.connect(ctx.destination);
-    oscillator.start();
-    oscillator.stop(ctx.currentTime + duration);
-}
-
-function playNotificationSound(type) {
-    try {
-        if (type === 'soft') {
-            playBeep(320, 0.12, 0.15);
-            return;
-        }
-        if (type === 'sharp') {
-            playBeep(880, 0.08, 0.2);
-            return;
-        }
-        if (type === 'ping') {
-            playBeep(660, 0.08, 0.18);
-            setTimeout(() => playBeep(880, 0.08, 0.18), 120);
-            return;
-        }
-        playBeep(440, 0.12, 0.18);
-    } catch (error) {
-        console.warn('Notification sound error:', error);
-    }
-}
-
 function showNotification(message) {
     console.log('showNotification called with:', message);
 
@@ -5383,6 +5259,7 @@ function showNotification(message) {
         window.electronAPI.notify({
             title: title,
             body: body,
+            silent: true, // the app plays its own sound
             data: { conversationId: message.conversationId }
         });
     }
@@ -7670,9 +7547,12 @@ function updateVoiceNoteUI(recording) {
 function updateMessageInUI(message) {
     const msgElement = chatMessages?.querySelector(`[data-message-id="${message.id}"]`);
     if (msgElement) {
+        rememberMessageSource(message);
         const content = msgElement.querySelector('.message-content');
         if (content) {
             content.innerHTML = formatMessageContent(message.content);
+            content.parentElement.querySelector('.srv-link-slot')?.remove();
+            content.insertAdjacentHTML('afterend', renderLinkPreview(message.content));
         }
         const edited = msgElement.querySelector('.message-edited');
         if (!edited) {
@@ -7944,6 +7824,8 @@ function updateConversationPreview(conversationId, message, incrementUnread = tr
         };
     });
     
+    window.updateUnreadBadge?.();
+
     // conversationId string veya number olabilir, her ikisini de dene
     let convElement = document.querySelector(`[data-conversation-id="${conversationId}"]`);
     if (!convElement) {
@@ -9250,17 +9132,17 @@ async function editMessage(messageId) {
     const contentElement = msgElement.querySelector('.message-content');
     if (!contentElement) return;
     
-    const currentContent = contentElement.textContent;
+    if (contentElement.querySelector('.message-edit-container')) return;
+    const currentContent = messageSource(messageId, contentElement.textContent);
     
     // Create inline edit input
     editingMessageId = messageId;
-    const originalHtml = contentElement.innerHTML;
     
     contentElement.innerHTML = `
         <div class="message-edit-container">
             <textarea class="message-edit-input" id="edit-input-${messageId}">${escapeHtml(currentContent)}</textarea>
             <div class="message-edit-actions">
-                <button class="btn btn-sm btn-secondary" onclick="cancelEditMessage('${messageId}', \`${escapeHtml(originalHtml)}\`)">İptal</button>
+                <button class="btn btn-sm btn-secondary" onclick="cancelEditMessage('${messageId}')">İptal</button>
                 <button class="btn btn-sm btn-primary" onclick="saveEditMessage('${messageId}')">Kaydet</button>
             </div>
         </div>
@@ -9274,11 +9156,11 @@ async function editMessage(messageId) {
     }
 }
 
-function cancelEditMessage(messageId, originalHtml) {
+function cancelEditMessage(messageId) {
     const msgElement = chatMessages?.querySelector(`[data-message-id="${messageId}"]`);
     const contentElement = msgElement?.querySelector('.message-content');
     if (contentElement) {
-        contentElement.innerHTML = originalHtml;
+        contentElement.innerHTML = formatMessageContent(messageSource(messageId));
     }
     editingMessageId = null;
 }
@@ -9310,7 +9192,8 @@ async function saveEditMessage(messageId) {
             const msgElement = chatMessages?.querySelector(`[data-message-id="${messageId}"]`);
             const contentElement = msgElement?.querySelector('.message-content');
             if (contentElement) {
-                contentElement.innerHTML = escapeHtml(newContent);
+                rememberMessageSource({ id: messageId, content: newContent });
+                contentElement.innerHTML = formatMessageContent(newContent);
                 
                 // Add edited indicator if not present
                 if (!msgElement.querySelector('.message-edited')) {
@@ -9430,7 +9313,7 @@ async function toggleStarMessage(messageId, shouldStar) {
 function copyMessage(messageId) {
     const msgElement = chatMessages?.querySelector(`[data-message-id="${messageId}"]`);
     const contentElement = msgElement?.querySelector('.message-content');
-    const textToCopy = contentElement?.textContent || msgElement?.dataset.previewText || '';
+    const textToCopy = (contentElement && messageSource(messageId, contentElement.textContent)) || msgElement?.dataset.previewText || '';
     if (!textToCopy) return;
     window.copyText(textToCopy)
         .then(() => showToast('Kopyalandı', 'success'))
@@ -9442,7 +9325,7 @@ function replyToMessage(messageId) {
     if (!msgElement) return;
     
     const senderName = msgElement.dataset.senderName || 'Kullanıcı';
-    const content = (msgElement.querySelector('.message-content')?.textContent || msgElement.dataset.previewText || '').substring(0, 50);
+    const content = (msgElement.dataset.previewText || msgElement.querySelector('.message-content')?.textContent || '').substring(0, 50);
     
     // Show reply preview above input
     showReplyPreview(messageId, senderName, content);
@@ -9806,7 +9689,7 @@ function searchMessagesWithFilters(parsed) {
     const container = document.getElementById('chat-messages');
     searchResults = [];
     container?.querySelectorAll('.message[data-message-id]').forEach((el) => {
-        const content = el.querySelector('.message-content')?.textContent || el.dataset.previewText || '';
+        const content = window.MessageFormat.toPlain(messageSource(el.dataset.messageId, el.dataset.previewText || ''));
         const sender = (el.dataset.senderName || '').toLocaleLowerCase('tr');
         const isMine = el.classList.contains('sent');
         if (parsed.text && !content.toLocaleLowerCase('tr').includes(parsed.text)) return;
@@ -10126,8 +10009,8 @@ function forwardMessage(messageId) {
         content = stickerEl.textContent;
         previewHtml = `<div class="forward-preview-sticker">${content}</div>`;
     } else if (contentEl) {
-        content = contentEl.textContent;
-        previewHtml = `<div class="forward-preview-text">${escapeHtml(content.substring(0, 150))}${content.length > 150 ? '...' : ''}</div>`;
+        content = messageSource(messageId, contentEl.textContent);
+        previewHtml = `<div class="forward-preview-text">${escapeHtml(window.MessageFormat.toPlain(content).substring(0, 150))}${content.length > 150 ? '...' : ''}</div>`;
     }
     
     forwardingMessage = {
@@ -10559,7 +10442,7 @@ async function loadFriends() {
                         </div>
                         <div class="friend-item-info">
                             <div class="friend-item-name">${escapeHtml(friend.displayName || friend.username)}${friend.isFavorite ? ' ★' : ''}</div>
-                            <div class="friend-item-status">${statusText}</div>
+                            <div class="friend-item-status" ${window.gameLineAttrs(friend.id, statusText)}>${escapeHtml(window.gameLineText(friend.id, statusText))}</div>
                             ${tagsHtml}
                         </div>
                     </div>

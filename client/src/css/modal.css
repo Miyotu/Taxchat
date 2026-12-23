@@ -443,6 +443,43 @@
     font-size: 12px;
 }
 
+.voice-user-mod {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border);
+}
+
+.voice-user-mod.hidden,
+.voice-user-mod .hidden {
+    display: none;
+}
+
+.voice-user-mod h5 {
+    margin: 0 0 2px;
+    padding: 0 8px;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.voice-user-move {
+    display: flex;
+    flex-direction: column;
+    max-height: 176px;
+    overflow-y: auto;
+}
+
+.voice-user-move button {
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+}
+
+.voice-user-menu .voice-user-kick {
+    color: var(--color-error);
+}
+
 .is-muted-for-me .tile-name::after,
 .is-muted-for-me .vc-tile-name span::after,
 .is-muted-for-me .participant-name::after,

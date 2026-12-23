@@ -9,7 +9,7 @@ const {
     ServerChannelRead
 } = require('../models');
 
-const PERMISSIONS = ['administrator', 'manageServer', 'manageChannels', 'manageRoles', 'manageMessages', 'kickMembers', 'banMembers', 'moderateMembers', 'mentionEveryone', 'manageEmojis', 'viewAuditLog', 'createInvite'];
+const PERMISSIONS = ['administrator', 'manageServer', 'manageChannels', 'manageRoles', 'manageMessages', 'kickMembers', 'banMembers', 'moderateMembers', 'muteMembers', 'moveMembers', 'mentionEveryone', 'manageEmojis', 'viewAuditLog', 'createInvite'];
 const CHANNEL_PERMISSIONS = ['viewChannel', 'sendMessages', 'connect'];
 const NOTIFY_LEVELS = ['all', 'mentions', 'none'];
 
@@ -24,6 +24,11 @@ function cleanPermissions(raw) {
     const out = {};
     PERMISSIONS.forEach((key) => { out[key] = !!raw?.[key]; });
     return out;
+}
+
+// Apps from before a permission existed do not send it: what the role had stays.
+function updatedPermissions(current, raw) {
+    return cleanPermissions({ ...parseJson(current, {}), ...(raw || {}) });
 }
 
 function roleIdsOf(member) {
@@ -246,6 +251,7 @@ module.exports = {
     NOTIFY_LEVELS,
     parseJson,
     cleanPermissions,
+    updatedPermissions,
     roleIdsOf,
     mergePermissions,
     permissionsOf,

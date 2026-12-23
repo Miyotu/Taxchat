@@ -22,6 +22,7 @@ const {
 const {
     parseJson,
     cleanPermissions,
+    updatedPermissions,
     roleIdsOf,
     permissionsOf,
     canManageRole,
@@ -101,6 +102,7 @@ function publicMember(entry) {
         serverAvatarUrl: entry.avatar_url || null,
         globalName: account.displayName,
         timeoutUntil: timeoutOf(entry),
+        voiceMuted: !!entry.voice_muted,
         user: { ...account, displayName: entry.nickname || account.displayName, avatarUrl: entry.avatar_url || account.avatarUrl }
     };
 }
@@ -1243,7 +1245,7 @@ exports.updateRole = async (req, res) => {
             role.name = name;
         }
         if (req.body?.color !== undefined) role.color = cleanColor(req.body.color) || role.color;
-        if (req.body?.permissions !== undefined) role.permissions = cleanPermissions(req.body.permissions);
+        if (req.body?.permissions !== undefined) role.permissions = updatedPermissions(role.permissions, req.body.permissions);
         if (await guarded(req, res, 'role', 'update')) return;
         await role.save();
         await audit(req.params.id, req.user.id, 'role_update', 'role', role.id, { name: role.name });

@@ -8,6 +8,7 @@ const NORMAL = 100;
 const LIMIT = 200;
 let menu = null;
 let openFor = null;
+let moderation = null;
 
 function playback() {
     // The call page keeps its own player; in the main page it belongs to the voice channel.
@@ -38,6 +39,12 @@ function build() {
         <button type="button" role="switch" class="voice-user-mute"><span>Benim için sustur</span><i aria-hidden="true"></i></button>
         <button type="button" class="voice-user-reset">Sesi sıfırla (%100)</button>
         <small>Yalnızca sen etkilenirsin.</small>
+        <div class="voice-user-mod hidden">
+            <h5>Yetkili</h5>
+            <button type="button" role="switch" class="voice-user-mute" data-mod="mute"><span>Herkes için sustur</span><i aria-hidden="true"></i></button>
+            <div class="voice-user-move"></div>
+            <button type="button" class="voice-user-kick" data-mod="disconnect">Sesten çıkar</button>
+        </div>
     `;
     menu.querySelector('input').addEventListener('input', (event) => {
         const value = Number(event.target.value);
@@ -53,6 +60,15 @@ function build() {
         change({ muted: !window.CallAudio.getUserVolume(openFor).muted });
     });
     menu.querySelector('.voice-user-reset').addEventListener('click', () => change({ volume: 1 }));
+    menu.querySelector('.voice-user-mod').addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button || !moderation) return;
+        const { run, muted } = moderation;
+        if (button.dataset.mod === 'mute') run(muted ? 'unmute' : 'mute');
+        else if (button.dataset.mod === 'disconnect') run('disconnect');
+        else run('move', Number(button.dataset.moveTo));
+        close();
+    });
     // Clicks in here must not reach the tile below or close the menu.
     menu.addEventListener('click', (event) => event.stopPropagation());
 }
@@ -72,6 +88,27 @@ function draw() {
     share.querySelector('input').value = String(sharePercent);
 }
 
+// Only in a server's voice channel and only with the permission (server-features.js).
+function drawModeration() {
+    moderation = window.serverVoiceModeration?.(openFor) || null;
+    const box = menu.querySelector('.voice-user-mod');
+    box.classList.toggle('hidden', !moderation);
+    if (!moderation) return;
+    const mute = box.querySelector('[data-mod="mute"]');
+    mute.classList.toggle('hidden', !moderation.mute);
+    mute.setAttribute('aria-checked', String(moderation.muted));
+    box.querySelector('[data-mod="disconnect"]').classList.toggle('hidden', !moderation.disconnect);
+    const list = box.querySelector('.voice-user-move');
+    list.classList.toggle('hidden', !moderation.channels.length);
+    list.replaceChildren(...moderation.channels.map((channel) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.moveTo = channel.id;
+        button.textContent = `${channel.name} kanalına taşı`;
+        return button;
+    }));
+}
+
 function close() {
     menu?.classList.add('hidden');
     openFor = null;
@@ -84,6 +121,7 @@ function open(target, x, y) {
     // Only the fullscreen element is visible while one is active.
     (document.fullscreenElement || document.body).appendChild(menu);
     draw();
+    drawModeration();
     menu.classList.remove('hidden');
     const { width, height } = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;

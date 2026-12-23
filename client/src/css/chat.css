@@ -1091,7 +1091,8 @@ body.bubble-style-flat .message-meta {
     opacity: 0.85;
 }
 
-.message-content .code-block-wrapper {
+.message-content .code-block-wrapper,
+.srv-msg-text .code-block-wrapper {
     margin: var(--space-2) 0;
     border: 1px solid var(--code-border);
     border-left: 3px solid var(--code-accent, var(--color-primary));
@@ -1100,7 +1101,8 @@ body.bubble-style-flat .message-meta {
     overflow: hidden;
 }
 
-.message-content .code-block-header {
+.message-content .code-block-header,
+.srv-msg-text .code-block-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1111,14 +1113,16 @@ body.bubble-style-flat .message-meta {
     color: var(--code-header-text);
 }
 
-.message-content .code-lang {
+.message-content .code-lang,
+.srv-msg-text .code-lang {
     font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--code-accent, var(--color-primary));
     text-transform: uppercase;
 }
 
-.message-content .code-block {
+.message-content .code-block,
+.srv-msg-text .code-block {
     margin: 0;
     padding: 0.7rem 0.9rem;
     font-family: var(--code-font-family);
@@ -1129,7 +1133,8 @@ body.bubble-style-flat .message-meta {
     overflow-x: auto;
 }
 
-.message-content .inline-code {
+.message-content .inline-code,
+.srv-msg-text .inline-code {
     font-family: var(--code-font-family);
     background: var(--code-inline-bg);
     border: 1px solid var(--code-border);
@@ -1151,38 +1156,50 @@ body.bubble-style-flat .message-meta {
 .server-message .is-emoji-only .srv-msg-edited { font-size: 11px; }
 
 .message-content .code-block[data-lang="js"],
-.message-content .code-block[data-lang="javascript"] {
+.srv-msg-text .code-block[data-lang="js"],
+.message-content .code-block[data-lang="javascript"],
+.srv-msg-text .code-block[data-lang="javascript"] {
     --code-accent: #f1e05a;
 }
 
 .message-content .code-block[data-lang="ts"],
-.message-content .code-block[data-lang="typescript"] {
+.srv-msg-text .code-block[data-lang="ts"],
+.message-content .code-block[data-lang="typescript"],
+.srv-msg-text .code-block[data-lang="typescript"] {
     --code-accent: #2b7489;
 }
 
 .message-content .code-block[data-lang="py"],
-.message-content .code-block[data-lang="python"] {
+.srv-msg-text .code-block[data-lang="py"],
+.message-content .code-block[data-lang="python"],
+.srv-msg-text .code-block[data-lang="python"] {
     --code-accent: #3572A5;
 }
 
-.message-content .code-block[data-lang="html"] {
+.message-content .code-block[data-lang="html"],
+.srv-msg-text .code-block[data-lang="html"] {
     --code-accent: #e34c26;
 }
 
-.message-content .code-block[data-lang="css"] {
+.message-content .code-block[data-lang="css"],
+.srv-msg-text .code-block[data-lang="css"] {
     --code-accent: #563d7c;
 }
 
-.message-content .code-block[data-lang="json"] {
+.message-content .code-block[data-lang="json"],
+.srv-msg-text .code-block[data-lang="json"] {
     --code-accent: #6cc644;
 }
 
-.message-content .code-block[data-lang="sql"] {
+.message-content .code-block[data-lang="sql"],
+.srv-msg-text .code-block[data-lang="sql"] {
     --code-accent: #336791;
 }
 
 .message-content .code-block[data-lang="bash"],
-.message-content .code-block[data-lang="sh"] {
+.srv-msg-text .code-block[data-lang="bash"],
+.message-content .code-block[data-lang="sh"],
+.srv-msg-text .code-block[data-lang="sh"] {
     --code-accent: #89e051;
 }
 
@@ -5013,7 +5030,8 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     font-size: 11px;
 }
 
-.server-message p {
+.server-message p,
+.server-message .srv-msg-text {
     margin: 2px 0 0;
     color: var(--color-text-primary);
     font-size: 15px;
@@ -6114,7 +6132,7 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
 }
 
 
-.server-message p a {
+.server-message .srv-msg-text a {
     color: var(--color-primary);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -9492,4 +9510,124 @@ div.srv-msg-media { cursor: default; }
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+}
+
+/* "… yazıyor" in server channels: its line is always there, so messages do not jump. */
+.srv-typing {
+    min-height: 18px;
+    padding: 0 4px 4px;
+    font-size: 12px;
+}
+
+.srv-typing.hidden {
+    display: flex !important;
+    visibility: hidden;
+}
+
+/* Running game (activity.js) */
+.game-line {
+    margin: 4px 0 0;
+    overflow: hidden;
+    color: #3ba55d;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-line[hidden] {
+    display: none;
+}
+
+.srv-server-muted,
+.vc-tile.is-server-muted .vc-tile-muted {
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-error) 45%, transparent);
+}
+
+/* ---------- Message formatting (message-format.js) ---------- */
+
+.msg-quote {
+    margin: 2px 0;
+    padding: 2px 0 2px 10px;
+    border-left: 3px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.srv-msg-text .code-block-wrapper {
+    max-width: 720px;
+}
+
+.msg-spoiler {
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+.msg-spoiler:not(.is-open) {
+    background: color-mix(in srgb, currentColor 78%, transparent);
+    cursor: pointer;
+    user-select: none;
+}
+
+.msg-spoiler:not(.is-open) > span {
+    opacity: 0;
+}
+
+.msg-spoiler:not(.is-open):hover {
+    background: color-mix(in srgb, currentColor 66%, transparent);
+}
+
+.msg-spoiler:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.format-bar {
+    position: fixed;
+    z-index: 5000;
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-bg-secondary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.format-bar.hidden {
+    display: none;
+}
+
+.format-bar button {
+    min-width: 32px;
+    height: 30px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.format-bar button:hover {
+    background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+    color: var(--color-text-primary);
+}
+
+/* Link cards inside direct message bubbles */
+#chat-messages .srv-link-card {
+    max-width: 400px;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    background: var(--color-bg-tertiary);
+}
+
+#chat-messages .srv-link-card img {
+    width: 80px;
+    height: 80px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    object-fit: cover;
 }

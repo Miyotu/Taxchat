@@ -5,10 +5,27 @@ const callHandler = require('./callHandler');
 // Track online users and their manual status preferences
 const onlineUsers = new Map();
 const manualStatusUsers = new Map(); // Users who manually set their status
+const games = new Map(); // userId -> { name, socketId }; the app that found the game
+const GAME_EVERY_MS = 2000;
+
+// Somebody invisible plays nothing, as far as others can tell.
+function visibleGame(userId) {
+    return ['invisible', 'offline'].includes(manualStatusUsers.get(userId)) ? null : games.get(userId)?.name || null;
+}
+
+async function broadcastGame(io, userId) {
+    try {
+        const audience = await relatedUserIds(userId);
+        const payload = { userId, game: visibleGame(userId) };
+        [userId, ...audience].forEach((id) => io.to(`user:${id}`).emit('activity:changed', payload));
+    } catch (error) {
+        console.error('Error broadcasting activity:', error);
+    }
+}
 
 module.exports = (io, socket) => {
     // Set user online (only if not manually set to busy/away)
-    setUserOnline(io, socket.userId);
+    const statusKnown = setUserOnline(io, socket.userId).catch((error) => console.error('Error setting user online:', error));
 
     // Update status
     socket.on('status:update', async (status) => {
@@ -36,9 +53,54 @@ module.exports = (io, socket) => {
             // "invisible" seçildiğinde diğer kullanıcılar çevrimdışı görür.
             const broadcastStatus = status === 'invisible' ? 'offline' : status;
             broadcastStatusChange(io, socket.userId, broadcastStatus);
+            if (games.has(socket.userId)) broadcastGame(io, socket.userId);
         } catch (error) {
             console.error('Error updating status:', error);
         }
+    });
+
+    // Game somebody plays: { game: name | null }
+    let gameTimer = null;
+    let nextGame = null;
+    const applyGame = async () => {
+        await statusKnown; // so a game never shows somebody who is invisible
+        gameTimer = null;
+        if (!socket.connected) return;
+        const current = games.get(socket.userId);
+        if ((current?.name || null) === nextGame) return;
+        if (nextGame) games.set(socket.userId, { name: nextGame, socketId: socket.id });
+        else games.delete(socket.userId);
+        broadcastGame(io, socket.userId);
+    };
+    let lastGameAt = 0;
+    socket.on('activity:set', ({ game } = {}) => {
+        // eslint-disable-next-line no-control-regex
+        nextGame = typeof game === 'string' ? game.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) || null : null;
+        if (gameTimer) return;
+        gameTimer = setTimeout(() => {
+            lastGameAt = Date.now();
+            applyGame();
+        }, Math.max(0, lastGameAt + GAME_EVERY_MS - Date.now()));
+    });
+    socket.on('activity:list', async () => {
+        try {
+            const list = {};
+            if (games.size) {
+                [socket.userId, ...await relatedUserIds(socket.userId)].forEach((id) => {
+                    const name = visibleGame(id);
+                    if (name) list[id] = name;
+                });
+            }
+            socket.emit('activity:list', list);
+        } catch (error) {
+            console.error('Error listing activities:', error);
+        }
+    });
+    socket.on('disconnect', () => {
+        clearTimeout(gameTimer);
+        if (games.get(socket.userId)?.socketId !== socket.id) return;
+        games.delete(socket.userId);
+        broadcastGame(io, socket.userId);
     });
 
     // Custom status message
@@ -166,45 +228,51 @@ module.exports.handleDisconnect = async (io, socket) => {
     }
 };
 
+// Everyone who shares a conversation or a community server with this user.
+async function relatedUserIds(userId) {
+    // Find all conversations this user is part of
+    const memberships = await ConversationMember.findAll({
+        where: { user_id: userId, left_at: null },
+        include: [{
+            model: Conversation,
+            include: [{
+                model: ConversationMember,
+                where: { 
+                    user_id: { [Op.ne]: userId },
+                    left_at: null 
+                },
+                required: false
+            }]
+        }]
+    });
+
+    // Get unique user IDs from all conversations
+    const notifyUserIds = new Set();
+    memberships.forEach(membership => {
+        if (membership.Conversation?.ConversationMembers) {
+            membership.Conversation.ConversationMembers.forEach(member => {
+                notifyUserIds.add(member.user_id);
+            });
+        }
+    });
+
+    // Members of the community servers this user is in see the change too.
+    const serverRows = await ServerMember.findAll({ where: { user_id: userId }, attributes: ['server_id'] });
+    if (serverRows.length) {
+        const coMembers = await ServerMember.findAll({
+            where: { server_id: serverRows.map((row) => row.server_id), user_id: { [Op.ne]: userId } },
+            attributes: ['user_id']
+        });
+        coMembers.forEach((row) => notifyUserIds.add(row.user_id));
+    }
+
+    return notifyUserIds;
+}
+
 // Broadcast status change to relevant users
 async function broadcastStatusChange(io, userId, status, customStatus = null) {
     try {
-        // Find all conversations this user is part of
-        const memberships = await ConversationMember.findAll({
-            where: { user_id: userId, left_at: null },
-            include: [{
-                model: Conversation,
-                include: [{
-                    model: ConversationMember,
-                    where: { 
-                        user_id: { [Op.ne]: userId },
-                        left_at: null 
-                    },
-                    required: false
-                }]
-            }]
-        });
-
-        // Get unique user IDs from all conversations
-        const notifyUserIds = new Set();
-        memberships.forEach(membership => {
-            if (membership.Conversation?.ConversationMembers) {
-                membership.Conversation.ConversationMembers.forEach(member => {
-                    notifyUserIds.add(member.user_id);
-                });
-            }
-        });
-
-        // Members of the community servers this user is in see the change too.
-        const serverRows = await ServerMember.findAll({ where: { user_id: userId }, attributes: ['server_id'] });
-        if (serverRows.length) {
-            const coMembers = await ServerMember.findAll({
-                where: { server_id: serverRows.map((row) => row.server_id), user_id: { [Op.ne]: userId } },
-                attributes: ['user_id']
-            });
-            coMembers.forEach((row) => notifyUserIds.add(row.user_id));
-        }
-
+        const notifyUserIds = await relatedUserIds(userId);
         // Broadcast to each user
         notifyUserIds.forEach(notifyUserId => {
             io.to(`user:${notifyUserId}`).emit('status:changed', {

@@ -450,6 +450,7 @@ class RemoteAudio {
         this.levelOf = levelOf;
         this.voices = new Map();
         this.shares = new Set(); // people whose share has sound right now
+        this.silenced = new Set(); // muted for everyone by a moderator
         this.context = null;
         this.volume = 1;
         this.muted = false;
@@ -555,7 +556,7 @@ class RemoteAudio {
 
     apply(voice) {
         const own = getUserVolume(voice.id);
-        const gain = own.muted ? 0 : own.volume;
+        const gain = own.muted || this.silenced.has(voice.id) ? 0 : own.volume;
         voice.out.muted = this.muted;
         if (voice.nodes) voice.nodes.personal.gain.value = gain;
         // Without Web Audio an element cannot go above 100%.
@@ -573,6 +574,15 @@ class RemoteAudio {
         if (muted !== undefined) this.muted = !!muted;
         if (sinkId !== undefined) this.sinkId = sinkId || '';
         this.voices.forEach((voice) => this.apply(voice));
+    }
+
+    /** Muted for everyone: not played either, whatever their app sends. */
+    setSilenced(userId, silenced) {
+        const id = normalizeId(userId);
+        if (this.silenced.has(id) === !!silenced) return;
+        if (silenced) this.silenced.add(id);
+        else this.silenced.delete(id);
+        this.refresh(id);
     }
 
     /** After setUserVolume(). */

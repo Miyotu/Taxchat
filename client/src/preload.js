@@ -81,6 +81,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
         onKey: (callback) => { ipcRenderer.on('voice-key', (event, name, down) => callback(name, down)); }
     },
 
+    // Unread messages on the taskbar icon; image is a data URL of the number
+    setUnread: (count, image) => ipcRenderer.send('unread-count', count, image),
+
+    // Name of the running game, or null
+    games: {
+        watch: () => ipcRenderer.invoke('game-watch'),
+        onChange: (callback) => { ipcRenderer.on('game-changed', (event, name) => callback(name)); }
+    },
+
     // Medya izinleri
     checkMediaPermissions: () => ipcRenderer.invoke('check-media-permissions'),
     requestMediaAccess: (mediaType) => ipcRenderer.invoke('request-media-access', mediaType)

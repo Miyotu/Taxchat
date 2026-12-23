@@ -24,6 +24,7 @@ if (process.platform === 'win32') {
 
 const store = new Store();
 let mainWindow;
+const desktop = require('./main-desktop')(store, () => mainWindow);
 let tray;
 let isQuitting = false;
 let isInstallingUpdate = false;
@@ -38,6 +39,7 @@ if (!gotTheLock) {
     app.on('second-instance', (event, commandLine, workingDirectory) => {
         if (mainWindow) {
             if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show(); // it may be hidden in the tray
             mainWindow.focus();
         }
     });
@@ -116,9 +118,14 @@ function createWindow() {
 
     // Pencere hazır olduğunda göster
     mainWindow.once('ready-to-show', () => {
+        if (desktop.startsHidden()) {
+            mainWindow.once('show', () => mainWindow.maximize()); // maximize() alone would show it
+            return;
+        }
         mainWindow.maximize();
         mainWindow.show();
     });
+    desktop.attach(mainWindow);
 
     // Pencere kapatma işlemi - system tray'e küçült
     mainWindow.on('close', (event) => {
@@ -256,6 +263,7 @@ ipcMain.on('navigate-to', (event, page) => {
 
 // Bildirim göster
 ipcMain.on('show-notification', (event, options) => {
+    desktop.flash();
     if (Notification.isSupported()) {
         // PNG ikon kullan (Windows SVG desteklemez)
         const iconPath = path.join(__dirname, 'assets/icons/tray-icon.png');

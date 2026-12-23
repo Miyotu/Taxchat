@@ -221,7 +221,7 @@ function channelRowHtml(channel) {
                     <span>${escapeServerText(person.displayName || person.username)}</span>
                     ${person.isStreaming ? '<em class="srv-live">CANLI</em>' : ''}
                     ${person.isVideoOn ? '<i title="Kamera açık">📹</i>' : ''}
-                    ${person.isMuted ? '<i title="Mikrofon kapalı">🔇</i>' : ''}
+                    ${person.serverMuted ? '<i class="srv-server-muted" title="Bir yetkili tarafından susturuldu">🔇</i>' : person.isMuted ? '<i title="Mikrofon kapalı">🔇</i>' : ''}
                 </div>
             `).join('')}
         </div>` : '';
@@ -381,7 +381,7 @@ function memberRowHtml(member) {
             </span>
             <div>
                 <strong${color && online ? ` style="color:${escapeServerText(color)}"` : ''}>${escapeServerText(member.user.displayName)}${botBadgeHtml(member.user)}${member.role === 'owner' ? '<svg class="srv-owner-crown" viewBox="0 0 24 24" fill="currentColor" aria-label="Sunucu sahibi"><path d="m3 7 4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>' : ''}${memberTimedOut(member) ? '<span class="srv-timeout-mark" title="Zaman aşımında">⏱</span>' : ''}</strong>
-                <span>${escapeServerText(sub)}</span>
+                <span ${online ? window.gameLineAttrs(member.user.id, sub) : ''}>${escapeServerText(online ? window.gameLineText(member.user.id, sub) : sub)}</span>
             </div>
         </div>
     `;
@@ -437,6 +437,7 @@ async function openServerChannel(channelId) {
     if (!channel) return;
     openServerRequest += 1;
     activeServerChannelId = channel.id;
+    serverTyping.clear();
     closeServerPopovers();
     renderServerChannels();
     document.getElementById('server-stage-empty')?.classList.add('hidden');
@@ -511,15 +512,7 @@ function formatServerContent(text, mentions = null) {
             ? `<img class="srv-custom-emoji" src="${escapeServerText(serverMediaUrl(emoji.imageUrl))}" alt=":${name}:" title=":${name}:">`
             : match;
     });
-    const source = String(text || '');
-    let html = '';
-    let last = 0;
-    for (const match of source.matchAll(SERVER_URL_PATTERN)) {
-        const url = escapeServerText(match[0]);
-        html += `${plain(source.slice(last, match.index))}<a href="${url}" data-url="${url}" class="external-link" target="_blank" rel="noopener noreferrer">${url}</a>`;
-        last = match.index + match[0].length;
-    }
-    return html + plain(source.slice(last));
+    return window.MessageFormat.format(text, { plain, codeBlock: renderCodeBlock });
 }
 
 // The author as shown in this server (nickname and server avatar).
@@ -620,7 +613,7 @@ function serverReplyHtml(message) {
     if (reply.deleted || !reply.user) {
         return '<div class="srv-reply-ref is-deleted"><span class="srv-reply-spine"></span><em>Orijinal mesaj silindi</em></div>';
     }
-    const preview = reply.content || ({ image: 'Resim', gif: 'GIF', video: 'Video', audio: 'Sesli mesaj', file: 'Dosya', sticker: 'Çıkartma' }[reply.messageType] || '');
+    const preview = window.MessageFormat.toPlain(reply.content) || ({ image: 'Resim', gif: 'GIF', video: 'Video', audio: 'Sesli mesaj', file: 'Dosya', sticker: 'Çıkartma' }[reply.messageType] || '');
     return `
         <button type="button" class="srv-reply-ref" data-jump-reply="${reply.id}">
             <span class="srv-reply-spine"></span>
@@ -632,7 +625,7 @@ function serverReplyHtml(message) {
 
 function serverMessageBodyHtml(message) {
     const text = message.content && message.messageType !== 'sticker'
-        ? `<p class="srv-msg-text${isCustomEmojiOnly(message.content, new Set((activeCommunityServer?.emojis || []).map((emoji) => emoji.name))) ? ' is-emoji-only' : ''}">${formatServerContent(message.content, message.mentions)}${message.editedAt ? '<span class="srv-msg-edited" title="Düzenlendi">(düzenlendi)</span>' : ''}</p>`
+        ? `<div class="srv-msg-text${isCustomEmojiOnly(message.content, new Set((activeCommunityServer?.emojis || []).map((emoji) => emoji.name))) ? ' is-emoji-only' : ''}">${formatServerContent(message.content, message.mentions)}${message.editedAt ? '<span class="srv-msg-edited" title="Düzenlendi">(düzenlendi)</span>' : ''}</div>`
         : '';
     return `${text}${serverAttachmentHtml(message)}${serverRolePickerHtml(message)}${linkPreviewSlotHtml(message)}${serverReactionsHtml(message)}`;
 }
@@ -772,7 +765,7 @@ function jumpToServerMessage(messageId) {
 }
 
 function popoverItemHtml(message, query = '') {
-    let content = escapeServerText(message.content);
+    let content = escapeServerText(window.MessageFormat.toPlain(message.content));
     if (query) {
         const safe = escapeServerText(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         content = content.replace(new RegExp(`(${safe})`, 'gi'), '<mark>$1</mark>');
@@ -896,7 +889,7 @@ function parseServerSearch(raw) {
 }
 
 function serverSearchResultHtml(message, query) {
-    let content = escapeServerText(message.content || message.fileName || ({ image: 'Resim', gif: 'GIF', video: 'Video', audio: 'Sesli mesaj', sticker: 'Çıkartma' }[message.messageType] || ''));
+    let content = escapeServerText(window.MessageFormat.toPlain(message.content) || message.fileName || ({ image: 'Resim', gif: 'GIF', video: 'Video', audio: 'Sesli mesaj', sticker: 'Çıkartma' }[message.messageType] || ''));
     if (query) {
         const safe = escapeServerText(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         content = content.replace(new RegExp(`(${safe})`, 'gi'), '<mark>$1</mark>');
@@ -947,7 +940,7 @@ function setServerReply(message) {
     bar.classList.toggle('hidden', !message);
     if (!message) return;
     document.getElementById('server-reply-sender').textContent = serverAuthor(message.user)?.displayName || 'Kullanıcı';
-    const preview = message.content || message.fileName || 'Ek';
+    const preview = window.MessageFormat.toPlain(message.content) || message.fileName || 'Ek';
     document.getElementById('server-reply-text').textContent = preview.length > 80 ? `${preview.slice(0, 80)}…` : preview;
     document.getElementById('server-message-input')?.focus();
 }
@@ -1028,7 +1021,8 @@ function findServerChannel(channelId) {
 // Where we are talking; other servers can be open meanwhile.
 let joinedVoiceInfo = null; // { channelId, channel, serverId, server }
 
-async function joinServerVoice(channelId) {
+// info: when the channel is not in the server that is open (moved by a moderator).
+async function joinServerVoice(channelId, info = null) {
     const manager = voiceManager();
     if (!manager) {
         showServerToast('Ses sistemi yüklenemedi');
@@ -1036,7 +1030,7 @@ async function joinServerVoice(channelId) {
     }
     if (joinedVoiceChannelId() === Number(channelId)) return;
     if (window.callDock?.isBusy()) window.callDock.leave(); // one microphone, one conversation
-    joinedVoiceInfo = {
+    joinedVoiceInfo = info || {
         channelId: Number(channelId),
         channel: findServerChannel(channelId)?.name || '',
         serverId: Number(activeCommunityServer?.id),
@@ -1201,7 +1195,8 @@ function renderVoiceStage() {
         tile.classList.toggle('is-local', mine && !screen);
         tile.classList.toggle('is-presenting', screen || sharers.includes(Number(person.id)));
         tile.classList.toggle('is-speaking', !screen && manager.speakingUsers.has(String(person.id)));
-        tile.classList.toggle('is-muted', !screen && (mine ? manager.isMuted : !!person.isMuted));
+        tile.classList.toggle('is-muted', !screen && (mine ? manager.isMuted || manager.serverMuted : !!person.isMuted));
+        tile.classList.toggle('is-server-muted', !screen && (mine ? manager.serverMuted : !!person.serverMuted));
         const img = tile.querySelector('.vc-tile-avatar img');
         const avatar = person.avatar || serverMediaUrl(person.avatarUrl);
         if (img && img.getAttribute('src') !== avatar) img.src = avatar || serverMediaUrl('');
@@ -1232,7 +1227,7 @@ function renderVoiceStage() {
     document.getElementById('vc-stop-share-btn')?.classList.toggle('hidden', !(focus?.kind === 'screen' && isMe(focus.person.id)));
     grid.dataset.count = String(keep.size);
 
-    document.getElementById('vc-mic-btn')?.classList.toggle('is-off', !!manager.isMuted);
+    document.getElementById('vc-mic-btn')?.classList.toggle('is-off', !!(manager.isMuted || manager.serverMuted));
     document.getElementById('vc-deafen-btn')?.classList.toggle('is-off', !!manager.isDeafened);
     document.getElementById('vc-cam-btn')?.classList.toggle('is-on', !!manager.isVideoOn);
     document.getElementById('vc-screen-btn')?.classList.toggle('is-on', !!manager.isStreaming);
@@ -1255,7 +1250,7 @@ function renderVoiceBar() {
     const joinedId = joinedVoiceChannelId();
     bar.classList.toggle('hidden', !joinedId);
     const manager = voiceManager();
-    document.getElementById('srv-voice-bar-mic')?.classList.toggle('is-off', !!manager?.isMuted);
+    document.getElementById('srv-voice-bar-mic')?.classList.toggle('is-off', !!(manager?.isMuted || manager?.serverMuted));
     document.getElementById('srv-voice-bar-deafen')?.classList.toggle('is-off', !!manager?.isDeafened);
     const label = document.getElementById('srv-voice-bar-channel');
     if (label) label.textContent = joinedVoiceInfo?.channel ? `${joinedVoiceInfo.channel} / ${joinedVoiceInfo.server}` : 'Ses kanalı';
@@ -2102,7 +2097,7 @@ function startServerMessageEdit(message) {
         <textarea maxlength="2000" rows="1"></textarea>
         <small>Kaydetmek için <b>Enter</b> · iptal için <b>Esc</b></small>`;
     const area = editor.querySelector('textarea');
-    area.value = message.content || '';
+    area.value = window.MessageFormat.decode(message.content);
     if (textNode) textNode.replaceWith(editor);
     else main.appendChild(editor);
     const size = () => { area.style.height = 'auto'; area.style.height = `${Math.min(area.scrollHeight, 240)}px`; };
@@ -2124,7 +2119,7 @@ function startServerMessageEdit(message) {
                 runServerMessageAction('delete', message);
                 return;
             }
-            if (content === message.content) {
+            if (content === window.MessageFormat.decode(message.content)) {
                 cancel();
                 return;
             }
@@ -2171,7 +2166,7 @@ async function runServerMessageAction(action, message) {
             }
             break;
         case 'copy-text':
-            copyServerText(message.content || '', 'Metin');
+            copyServerText(window.MessageFormat.decode(message.content), 'Metin');
             break;
         case 'copy-id':
             copyServerText(message.id, 'Mesaj kimliği');
@@ -2179,7 +2174,7 @@ async function runServerMessageAction(action, message) {
         case 'report': {
             reportTargetMessage = message;
             const quote = document.getElementById('server-report-quote');
-            if (quote) quote.textContent = `${message.user?.displayName || 'Kullanıcı'}: ${message.content || message.fileName || 'Ek'}`;
+            if (quote) quote.textContent = `${message.user?.displayName || 'Kullanıcı'}: ${window.MessageFormat.toPlain(message.content) || message.fileName || 'Ek'}`;
             const details = document.getElementById('server-report-details');
             if (details) details.value = '';
             openServerModal('server-report-modal');
@@ -2953,7 +2948,8 @@ function openMemberContextMenu(event, member) {
                 <span><i class="srv-role-dot" style="background:${escapeServerText(role.color || '#99aab5')}"></i>${escapeServerText(role.name)}</span>
                 <b aria-hidden="true">✓</b>
             </button>`).join('')}` : '',
-        !self && !bot && member.role !== 'owner' && ['kickMembers', 'banMembers', 'moderateMembers'].some(can) ? '<div class="srv-menu-sep"></div>' : '',
+        !self && !bot && member.role !== 'owner' && ['kickMembers', 'banMembers', 'moderateMembers', 'muteMembers'].some(can) ? '<div class="srv-menu-sep"></div>' : '',
+        can('muteMembers') && !self && !bot && member.role !== 'owner' ? (member.voiceMuted ? item('voice-unmute', 'Seste susturmayı kaldır') : item('voice-mute', 'Seste herkes için sustur', 'is-danger')) : '',
         can('moderateMembers') && !self && !bot && member.role !== 'owner' ? (memberTimedOut(member) ? item('timeout-remove', 'Zaman aşımını kaldır') : item('timeout', 'Zaman aşımı uygula', 'is-danger')) : '',
         can('kickMembers') && !self && !bot && member.role !== 'owner' ? item('kick', 'Sunucudan at', 'is-danger') : '',
         can('banMembers') && !self && !bot && member.role !== 'owner' ? item('ban', 'Yasakla', 'is-danger') : ''
@@ -3011,6 +3007,10 @@ function runMemberAction(action, member) {
         case 'copy-id':
             copyServerText(member.user.id, 'Kullanıcı kimliği');
             break;
+        case 'voice-mute':
+        case 'voice-unmute':
+            moderateServerVoice(member.user.id, action.slice('voice-'.length));
+            break;
         case 'timeout':
         case 'timeout-remove':
         case 'ban':
@@ -3047,6 +3047,8 @@ const PERMISSION_LABELS = [
     ['kickMembers', 'Üyeleri at', 'Üyeleri sunucudan çıkarabilir.'],
     ['banMembers', 'Üyeleri yasakla', 'Üyeleri kalıcı olarak yasaklar ve yasakları kaldırır.'],
     ['moderateMembers', 'Zaman aşımı uygula', 'Üyeleri belirli bir süre susturur.'],
+    ['muteMembers', 'Üyeleri seste sustur', 'Ses kanallarında birini herkes için susturur.'],
+    ['moveMembers', 'Üyeleri taşı', 'Üyeleri başka ses kanalına taşır ve sesten çıkarır.'],
     ['mentionEveryone', '@everyone kullan', 'Kanaldaki herkese bildirim gönderebilir.'],
     ['manageEmojis', 'Emojileri yönet', 'Sunucu emojisi ekler ve siler.'],
     ['viewAuditLog', 'Denetim kaydını gör', 'Sunucuda yapılan yönetim işlemlerini görür.'],
@@ -3321,6 +3323,10 @@ const AUDIT_TEXT = {
     member_unban: (m) => `<b>@${m.username || 'üye'}</b> kullanıcısının yasağını kaldırdı`,
     member_timeout: (m) => `<b>@${m.username || 'üye'}</b> üyesine ${formatDuration(Number(m.minutes) * 60)} zaman aşımı uyguladı`,
     member_timeout_remove: (m) => `<b>@${m.username || 'üye'}</b> üyesinin zaman aşımını kaldırdı`,
+    voice_mute: (m) => `<b>@${m.username || 'üye'}</b> üyesini seste susturdu`,
+    voice_unmute: (m) => `<b>@${m.username || 'üye'}</b> üyesinin seste susturmasını kaldırdı`,
+    voice_move: (m) => `<b>@${m.username || 'üye'}</b> üyesini <b>${m.channel || ''}</b> ses kanalına taşıdı`,
+    voice_disconnect: (m) => `<b>@${m.username || 'üye'}</b> üyesini sesten çıkardı`,
     channel_permissions: (m) => `<b>${m.name}</b> kanalının izinlerini değiştirdi`,
     role_picker_create: (m) => `<b>#${m.channel || ''}</b> kanalına rol seçme mesajı ekledi`,
     member_add: (m) => `<b>@${m.username || 'üye'}</b> üyesini sunucuya ekledi`,

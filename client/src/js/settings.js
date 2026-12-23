@@ -667,6 +667,11 @@ async function loadSettings() {
             dndMode: await window.electronAPI.store.get('dndMode') || false,
             dndStart: await window.electronAPI.store.get('dndStart') || '22:00',
             dndEnd: await window.electronAPI.store.get('dndEnd') || '08:00',
+            taskbarBadge: await window.electronAPI.store.get('taskbarBadge') !== false,
+            taskbarFlash: await window.electronAPI.store.get('taskbarFlash') !== false,
+            startWithComputer: await window.electronAPI.store.get('startWithComputer') || false,
+            startInTray: await window.electronAPI.store.get('startInTray') !== false,
+            showGameActivity: await window.electronAPI.store.get('showGameActivity') !== false,
             language: await window.electronAPI.store.get('language') || 'tr',
             showOnlineStatus: await window.electronAPI.store.get('showOnlineStatus') !== false,
             showLastSeen: await window.electronAPI.store.get('showLastSeen') !== false,
@@ -884,6 +889,11 @@ function applySettingsToUI() {
 
     const vibrationNotif = document.getElementById('vibration-notifications');
     if (vibrationNotif) vibrationNotif.checked = currentSettings.vibrationNotifications;
+
+    DESKTOP_SETTINGS.forEach(([id, key]) => {
+        const control = document.getElementById(id);
+        if (control) control.checked = currentSettings[key];
+    });
 
     // Privacy toggles
     const showOnline = document.getElementById('show-online-status');
@@ -2672,6 +2682,7 @@ function setupEventListeners() {
 
     document.getElementById('notification-sound-type')?.addEventListener('change', (e) => {
         saveSetting('notificationSoundType', e.target.value || 'default');
+        window.playNotificationSound?.(e.target.value);
     });
 
     document.getElementById('vibration-notifications')?.addEventListener('change', (e) => {
@@ -2712,6 +2723,14 @@ function setupEventListeners() {
 
     document.getElementById('dnd-end')?.addEventListener('change', (e) => {
         saveSetting('dndEnd', e.target.value || '08:00');
+    });
+
+    // Only the desktop app has a taskbar icon, a startup entry and sees running games.
+    DESKTOP_SETTINGS.forEach(([id, key]) => {
+        document.getElementById(id)?.addEventListener('change', (e) => saveSetting(key, e.target.checked));
+    });
+    document.querySelectorAll('[data-desktop-only]').forEach((element) => {
+        element.classList.toggle('hidden', !window.electronAPI.setUnread);
     });
 
     // ===== PRIVACY SECTION =====
@@ -3575,6 +3594,15 @@ const LOCAL_SETTING_KEYS = new Set([
     'dndStart',
     'dndEnd'
 ]);
+
+// [element id, setting]; main-desktop.js acts on them as soon as they are saved.
+const DESKTOP_SETTINGS = [
+    ['taskbar-badge', 'taskbarBadge'],
+    ['taskbar-flash', 'taskbarFlash'],
+    ['start-with-computer', 'startWithComputer'],
+    ['start-in-tray', 'startInTray'],
+    ['show-game-activity', 'showGameActivity']
+];
 
 const BACKEND_SETTING_KEYS = Object.freeze({
     notifications: 'notificationsEnabled',

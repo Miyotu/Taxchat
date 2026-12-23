@@ -174,7 +174,8 @@ async function startServer() {
                 timeout_until: { type: Sequelize.DATE, allowNull: true },
                 notify_level: { type: Sequelize.STRING(10), allowNull: false, defaultValue: 'mentions' },
                 is_muted: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
-                channel_notify: { type: Sequelize.JSON, allowNull: true }
+                channel_notify: { type: Sequelize.JSON, allowNull: true },
+                voice_muted: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false }
             });
             if (!communityServerColumns.icon_url) {
                 await queryInterface.addColumn('community_servers', 'icon_url', {

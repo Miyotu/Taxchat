@@ -21,10 +21,10 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.18" id="theme-style">
     <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
-    <link rel="stylesheet" href="../css/chat.css?v=20261223.2">
+    <link rel="stylesheet" href="../css/chat.css?v=20261224.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.18">
     <link rel="stylesheet" href="../css/picker.css?v=20261206.18">
-    <link rel="stylesheet" href="../css/modal.css?v=20261223.2">
+    <link rel="stylesheet" href="../css/modal.css?v=20261224.2">
 </head>
 <body>
     <div class="app-boot" id="app-boot" role="status" aria-live="polite" aria-label="AethroWire yükleniyor">
@@ -834,6 +834,10 @@
                                 </button>
                             </div>
                             <div class="srv-mention-box hidden" id="server-mention-box"></div>
+                            <div class="typing-indicator srv-typing hidden" id="server-typing" aria-live="polite">
+                                <span class="typing-name"></span>
+                                <span class="typing-dots"><span></span><span></span><span></span></span>
+                            </div>
                             <div class="srv-composer-note hidden" id="server-composer-note" aria-live="polite"></div>
                             <div class="composer-attachments hidden" id="server-pending-attachments"></div>
                             <form class="chat-input-shell srv-composer" id="server-composer">
@@ -2308,22 +2312,26 @@
     </div>
 
     <!-- Scripts -->
-    <script src="../js/web-bridge.js?v=20260725.3"></script>
+    <script src="../js/web-bridge.js?v=20261224.1"></script>
     <script src="../js/copy-text.js?v=20261218.1"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261018.9"></script>
-    <script src="../js/socket.js?v=20261223.1"></script>
+    <script src="../js/socket.js?v=20261224.2"></script>
     <script src="../js/components/emoji-picker.js?v=20261205.1"></script>
     <script src="../js/components/gif-picker.js?v=20261205.1"></script>
     <script src="../js/components/sticker-picker.js?v=20261205.1"></script>
-    <script src="../js/peer-mesh.js?v=20261223.3"></script>
+    <script src="../js/peer-mesh.js?v=20261224.2"></script>
     <script src="../js/share-audio.js?v=20261223.1"></script>
     <script src="../js/voice-sounds.js?v=20261223.1"></script>
-    <script src="../js/voice.js?v=20261223.2"></script>
-    <script src="../js/voice-user-menu.js?v=20261223.2"></script>
-    <script src="../js/chat.js?v=20261223.2"></script>
-    <script src="../js/servers.js?v=20261223.3"></script>
-    <script src="../js/server-features.js?v=20261218.1"></script>
+    <script src="../js/voice.js?v=20261224.2"></script>
+    <script src="../js/voice-user-menu.js?v=20261224.2"></script>
+    <script src="../js/notification-sound.js?v=20261224.1"></script>
+    <script src="../js/message-format.js?v=20261224.2"></script>
+    <script src="../js/unread-badge.js?v=20261224.2"></script>
+    <script src="../js/chat.js?v=20261224.2"></script>
+    <script src="../js/servers.js?v=20261224.2"></script>
+    <script src="../js/server-features.js?v=20261224.2"></script>
+    <script src="../js/activity.js?v=20261224.2"></script>
     <script src="../js/server-bot.js?v=20261218.2"></script>
     <script src="../js/server-dock.js?v=20261218.2"></script>
     <script src="../js/call-dock.js?v=20261223.2"></script>

@@ -76,6 +76,7 @@ router.post('/:id/channels/:channelId/messages/:messageId/reactions', features.t
 router.put('/:id/notifications', features.updateNotifications);
 router.patch('/:id/profile', optionalFile('serverAvatar'), features.updateServerProfile);
 router.put('/:id/members/:userId/timeout', features.setTimeout);
+router.put('/:id/members/:userId/voice', features.moderateVoice);
 router.get('/:id/bans', features.listBans);
 router.post('/:id/bans', features.banMember);
 router.delete('/:id/bans/:userId', features.unbanMember);

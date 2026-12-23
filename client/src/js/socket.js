@@ -372,7 +372,7 @@ class SocketManager {
         });
 
         this.socket.on('voice:user-mute-changed', (data) => {
-            this.emit('voice-user-updated', { userId: data.userId, isMuted: data.isMuted });
+            this.emit('voice-user-updated', { userId: data.userId, isMuted: data.isMuted, serverMuted: data.serverMuted });
         });
 
         this.socket.on('voice:user-deafen-changed', (data) => {
@@ -649,8 +649,13 @@ class SocketManager {
         }
     }
 
-    startTyping(conversationId) {
-        if (this.socket) {
+    // "Yazıyor bilgisini göster" in the privacy settings.
+    async mayShowTyping() {
+        return await window.electronAPI.store.get('showTyping') !== false;
+    }
+
+    async startTyping(conversationId) {
+        if (this.socket && await this.mayShowTyping()) {
             this.socket.emit('typing:start', conversationId);
         }
     }
