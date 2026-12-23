@@ -17,8 +17,8 @@
         })();
     </script>
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
-    <link rel="stylesheet" href="../css/call.css?v=20261219.1">
-    <link rel="stylesheet" href="../css/modal.css?v=20261206.5">
+    <link rel="stylesheet" href="../css/call.css?v=20261223.2">
+    <link rel="stylesheet" href="../css/modal.css?v=20261223.2">
 </head>
 <body>
     <!-- Custom Title Bar -->
@@ -48,6 +48,11 @@
 
     <!-- Call Container -->
     <div class="call-container">
+        <!-- Only inside the main page: the call goes on in a small bar -->
+        <button class="minimize-call-btn" id="minimize-call-btn" type="button" title="Küçült ve uygulamaya dön">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            <span>Küçült</span>
+        </button>
         <!-- Loading indicator -->
         <div id="call-loading" class="call-loading">
             <div class="loading-spinner"></div>
@@ -210,6 +215,11 @@
                         </div>
                     </div>
 
+                    <!-- Deafen -->
+                    <button class="control-btn" id="toggle-deafen-btn" type="button" title="Sağırlaştır" aria-label="Sağırlaştır" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>
+                    </button>
+
                     <!-- Camera -->
                     <div class="control-wrapper">
                         <button class="control-btn has-dropdown muted" id="toggle-camera-btn" title="Kamerayı Aç/Kapat">
@@ -277,6 +287,12 @@
                         </button>
                         <!-- Screen Share Dropdown -->
                         <div class="control-dropdown hidden" id="screen-dropdown">
+                            <button class="dropdown-item" id="share-audio-toggle" type="button" role="switch" aria-checked="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+                                <span>Yayın sesi</span>
+                                <div class="toggle-switch active" id="share-audio-switch"></div>
+                            </button>
+                            <div class="dropdown-divider"></div>
                             <p class="dropdown-hint">Yüksek kalite daha fazla internet hızı ister. Görüşmede çok kişi varsa 1080p 30 FPS önerilir.</p>
                             <div class="dropdown-section">
                                 <label for="stream-quality-select">Yayın Çözünürlüğü</label>
@@ -385,8 +401,12 @@
 
     <script src="../js/web-bridge.js?v=20260725.2"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script src="../js/socket.js?v=20261219.1"></script>
-    <script src="../js/peer-mesh.js?v=20261219.1"></script>
-    <script src="../js/call.js?v=20261219.1"></script>
+    <script src="../js/socket.js?v=20261223.1"></script>
+    <script src="../js/peer-mesh.js?v=20261223.3"></script>
+    <script src="../js/share-audio.js?v=20261223.1"></script>
+    <script src="../js/voice-sounds.js?v=20261223.1"></script>
+    <script src="../js/voice-keys.js?v=20261223.1"></script>
+    <script src="../js/voice-user-menu.js?v=20261223.2"></script>
+    <script src="../js/call.js?v=20261223.3"></script>
 </body>
 </html>

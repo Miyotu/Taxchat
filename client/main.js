@@ -3,6 +3,7 @@ const path = require('path');
 const Store = require('electron-store');
 const { autoUpdater } = require('electron-updater');
 const log = require('electron-log');
+const stopVoiceHelpers = require('./main-voice')(() => mainWindow);
 
 // Disable GPU cache to prevent error messages
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
@@ -108,6 +109,10 @@ function createWindow() {
     } else {
         mainWindow.loadFile(path.join(__dirname, 'src/pages/login.html'));
     }
+
+    // A page that is replaced leaves no recording and no key watching behind.
+    mainWindow.webContents.on('did-navigate', stopVoiceHelpers);
+    mainWindow.webContents.on('render-process-gone', stopVoiceHelpers);
 
     // Pencere hazır olduğunda göster
     mainWindow.once('ready-to-show', () => {

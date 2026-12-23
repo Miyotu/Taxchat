@@ -135,6 +135,10 @@ module.exports.handleDisconnect = async (io, socket) => {
             await callHandler.handleCallDisconnect(io, socket);
         }
 
+        // Another window or device of this user is still connected (a call that just
+        // closed has a connection of its own): the user has not gone offline.
+        if (io.sockets.adapter.rooms.get(`user:${socket.userId}`)?.size) return;
+
         // Check if user had manual status (busy/away)
         const manualStatus = manualStatusUsers.get(socket.userId);
         

@@ -21,10 +21,10 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.18" id="theme-style">
     <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
-    <link rel="stylesheet" href="../css/chat.css?v=20261219.1">
+    <link rel="stylesheet" href="../css/chat.css?v=20261223.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.18">
     <link rel="stylesheet" href="../css/picker.css?v=20261206.18">
-    <link rel="stylesheet" href="../css/modal.css?v=20261206.18">
+    <link rel="stylesheet" href="../css/modal.css?v=20261223.2">
 </head>
 <body>
     <div class="app-boot" id="app-boot" role="status" aria-live="polite" aria-label="AethroWire yükleniyor">
@@ -341,10 +341,10 @@
                             </div>
                             <div class="srv-channel-scroll" id="server-channel-scroll"></div>
                             <div class="srv-voice-bar hidden" id="srv-voice-bar">
-                                <div class="srv-voice-bar-info">
+                                <button class="srv-voice-bar-info" id="srv-voice-bar-return" type="button" title="Ses kanalına dön">
                                     <strong>Ses bağlandı</strong>
                                     <span id="srv-voice-bar-channel"></span>
-                                </div>
+                                </button>
                                 <button class="srv-voice-bar-btn" id="srv-voice-bar-mic" type="button" title="Mikrofon" aria-label="Mikrofonu aç/kapat">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>
                                 </button>
@@ -425,6 +425,16 @@
                         </button>
                     </div>
                 </header>
+
+                <!-- Group call that is going on (group-calls.js) -->
+                <div class="group-call-strip hidden" id="group-call-strip" role="status">
+                    <span class="group-call-faces"></span>
+                    <span class="group-call-text">
+                        <strong class="group-call-title"></strong>
+                        <small class="group-call-people"></small>
+                    </span>
+                    <button class="btn btn-primary" type="button">Katıl</button>
+                </div>
 
                 <!-- Message Search Panel -->
                 <div class="message-search-panel hidden" id="message-search-panel">
@@ -877,6 +887,8 @@
                         <button class="vc-ctrl" id="vc-deafen-btn" type="button" title="Sağırlaştır"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg></button>
                         <button class="vc-ctrl" id="vc-cam-btn" type="button" title="Kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m23 7-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
                         <button class="vc-ctrl" id="vc-screen-btn" type="button" title="Ekran paylaş"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+                        <button class="vc-ctrl hidden" id="vc-share-audio-btn" type="button" title="Yayın sesi" aria-label="Yayın sesi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+                        <button class="vc-ctrl" id="vc-noise-btn" type="button" title="Gürültü engelleme" aria-label="Gürültü engelleme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4M7 7v10M11 4v16M15 8v8"/><path d="m18.5 14.5 1.6 1.6 3-3.4"/></svg></button>
                         <button class="vc-ctrl vc-leave" id="vc-leave-btn" type="button" title="Bağlantıyı kes"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a.996.996 0 0 1 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.68-1.36-2.66-1.85a.994.994 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>
                     </div>
                 </div>
@@ -2257,6 +2269,25 @@
         </div>
     </div>
 
+    <!-- Running call: the call page itself, and the bar while it is minimised (call-dock.js) -->
+    <div class="call-window" id="call-window"></div>
+    <div class="call-bar hidden" id="call-bar" role="region" aria-label="Süren konuşma">
+        <button class="call-bar-info" id="call-bar-info" type="button" title="Konuşmaya dön">
+            <i class="call-bar-dot" aria-hidden="true"></i>
+            <strong id="call-bar-name"></strong>
+            <span id="call-bar-status"></span>
+        </button>
+        <button class="call-bar-btn" id="call-bar-mic" type="button" aria-label="Mikrofonu kapat">
+            <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>
+            <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 2 20 20"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5.1 2.1M19 10v1a7 7 0 0 1-.9 3.4M5 10v1a7 7 0 0 0 11.3 5.5M12 18v4"/></svg>
+        </button>
+        <button class="call-bar-btn" id="call-bar-noise" type="button" aria-label="Gürültü engelleme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4M7 7v10M11 4v16M15 8v8"/><path d="m18.5 14.5 1.6 1.6 3-3.4"/></svg>
+        </button>
+        <button class="call-bar-btn call-bar-return" id="call-bar-return" type="button">Konuşmaya dön</button>
+        <button class="call-bar-btn call-bar-leave" id="call-bar-leave" type="button">Ayrıl</button>
+    </div>
+
     <!-- Context Menu -->
     <div class="context-menu hidden" id="context-menu">
         <ul class="context-menu-list">
@@ -2272,7 +2303,7 @@
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
             </button>
-            <iframe id="settings-frame" title="Ayarlar"></iframe>
+            <iframe id="settings-frame" title="Ayarlar" allow="microphone *; autoplay *"></iframe>
         </div>
     </div>
 
@@ -2281,16 +2312,22 @@
     <script src="../js/copy-text.js?v=20261218.1"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261018.9"></script>
-    <script src="../js/socket.js?v=20261219.1"></script>
+    <script src="../js/socket.js?v=20261223.1"></script>
     <script src="../js/components/emoji-picker.js?v=20261205.1"></script>
     <script src="../js/components/gif-picker.js?v=20261205.1"></script>
     <script src="../js/components/sticker-picker.js?v=20261205.1"></script>
-    <script src="../js/peer-mesh.js?v=20261219.1"></script>
-    <script src="../js/voice.js?v=20261219.1"></script>
-    <script src="../js/chat.js?v=20261218.8"></script>
-    <script src="../js/servers.js?v=20261219.1"></script>
+    <script src="../js/peer-mesh.js?v=20261223.3"></script>
+    <script src="../js/share-audio.js?v=20261223.1"></script>
+    <script src="../js/voice-sounds.js?v=20261223.1"></script>
+    <script src="../js/voice.js?v=20261223.2"></script>
+    <script src="../js/voice-user-menu.js?v=20261223.2"></script>
+    <script src="../js/chat.js?v=20261223.2"></script>
+    <script src="../js/servers.js?v=20261223.3"></script>
     <script src="../js/server-features.js?v=20261218.1"></script>
     <script src="../js/server-bot.js?v=20261218.2"></script>
     <script src="../js/server-dock.js?v=20261218.2"></script>
+    <script src="../js/call-dock.js?v=20261223.2"></script>
+    <script src="../js/voice-keys.js?v=20261223.1"></script>
+    <script src="../js/group-calls.js?v=20261223.1"></script>
 </body>
 </html>

@@ -2754,9 +2754,13 @@ function setupEventListeners() {
     });
 
     setupVoiceDevices();
+    setupVoiceKeys();
 
     document.getElementById('voice-push-to-talk')?.addEventListener('change', (e) => {
-        saveSetting('voicePushToTalk', e.target.checked);
+        currentSettings.voicePushToTalk = e.target.checked;
+        stageSetting('voicePushToTalk', e.target.checked, (value) => {
+            notifySettingsParent({ type: 'aethro-voice-setting', key: 'voicePushToTalk', value });
+        });
     });
 
     const voiceActivation = document.getElementById('voice-activation-threshold');
@@ -2780,7 +2784,11 @@ function setupEventListeners() {
     });
 
     document.getElementById('voice-noise-suppression')?.addEventListener('change', (e) => {
-        saveSetting('voiceNoiseSuppression', e.target.checked);
+        currentSettings.voiceNoiseSuppression = e.target.checked;
+        // Once saved it also applies to the conversation that is going on.
+        stageSetting('voiceNoiseSuppression', e.target.checked, (value) => {
+            notifySettingsParent({ type: 'aethro-voice-setting', key: 'voiceNoiseSuppression', value });
+        });
     });
 
     document.getElementById('voice-auto-gain')?.addEventListener('change', (e) => {
@@ -4998,6 +5006,106 @@ function rebaseSection(control) {
     if (section) settingsDashboardBaselines.set(section.id, readSettingsDashboardState(section));
 }
 
+// ---- Voice keys and sounds: kept on this device, saved at once ----------------
+async function setupVoiceKeys() {
+    const list = document.getElementById('voice-keys');
+    const hint = document.getElementById('voice-keys-hint');
+    const sounds = document.getElementById('voice-sounds');
+    if (!list || !window.VoiceKeys) return;
+    const usual = window.electronAPI.voiceKeys && window.platform === 'win32'
+        ? 'Oyun gibi başka bir uygulama açıkken de çalışır.'
+        : 'Tarayıcıda yalnızca bu sayfa öndeyken çalışır.';
+    let bindings = await window.VoiceKeys.load();
+    let choosing = null; // name of the row that waits for a key
+    let lone = null; // Ctrl, Shift or Alt alone counts when it is let go
+
+    const draw = () => {
+        list.querySelectorAll('[data-voice-key]').forEach((row) => {
+            const name = row.dataset.voiceKey;
+            const button = row.querySelector('.voice-key-choose');
+            button.textContent = choosing === name ? 'Bir tuşa bas…' : window.VoiceKeys.describe(bindings[name]);
+            button.classList.toggle('is-choosing', choosing === name);
+            row.querySelector('.voice-key-clear').classList.toggle('hidden', !bindings[name]);
+        });
+        hint.textContent = choosing ? 'Vazgeçmek için Esc. Farenin yan tuşlarını da seçebilirsin.' : usual;
+    };
+    const choose = (name) => {
+        choosing = name;
+        lone = null;
+        // The current key would switch the microphone while it is being replaced.
+        notifySettingsParent({ type: 'aethro-voice-keys-choosing', value: !!name });
+        draw();
+    };
+    const set = async (name, binding) => {
+        choose(null);
+        const same = binding && Object.keys(bindings).find((other) => other !== name && bindings[other]
+            && window.VoiceKeys.describe(bindings[other]) === window.VoiceKeys.describe(binding));
+        if (same) {
+            hint.textContent = 'Bu tuş başka bir kısayolda kullanılıyor.';
+            return;
+        }
+        bindings = { ...bindings, [name]: binding };
+        draw();
+        await window.VoiceKeys.save(name, binding);
+        notifySettingsParent({ type: 'aethro-voice-keys-changed' });
+    };
+
+    list.querySelectorAll('[data-voice-key]').forEach((row) => {
+        const label = row.querySelector('span').textContent;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary voice-key-choose';
+        button.setAttribute('aria-label', `${label}: tuşu değiştir`);
+        button.addEventListener('click', () => choose(choosing === row.dataset.voiceKey ? null : row.dataset.voiceKey));
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'voice-key-clear';
+        clear.textContent = '×';
+        clear.title = 'Kısayolu kaldır';
+        clear.setAttribute('aria-label', `${label}: kısayolu kaldır`);
+        clear.addEventListener('click', () => set(row.dataset.voiceKey, null));
+        row.append(button, clear);
+    });
+
+    const take = (event) => {
+        if (!choosing) return;
+        const mouse = event.type === 'mousedown';
+        if (mouse && [0, 2].includes(event.button)) {
+            if (!event.target.closest('.voice-key-choose')) choose(null);
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+            choose(null);
+            return;
+        }
+        const binding = window.VoiceKeys.fromEvent(event);
+        if (!binding) return;
+        if (event.type === 'keydown' && ['Control', 'Shift', 'Alt', 'AltGraph'].includes(event.key)) {
+            lone = binding; // maybe the start of a combination
+            return;
+        }
+        set(choosing, binding);
+    };
+    window.addEventListener('keydown', take, true);
+    window.addEventListener('mousedown', take, true);
+    window.addEventListener('keyup', (event) => {
+        if (!choosing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (lone && lone.code === event.code) set(choosing, lone);
+    }, true);
+    window.addEventListener('blur', () => { if (choosing) choose(null); });
+
+    sounds.checked = (await window.electronAPI.store.get('voiceSounds')) !== false;
+    sounds.addEventListener('change', async () => {
+        await window.electronAPI.store.set('voiceSounds', sounds.checked);
+        window.VoiceSounds.play('join');
+    });
+    draw();
+}
+
 // ---- Microphone / speaker choice and test -----------------------------------
 async function setupVoiceDevices() {
     const input = document.getElementById('voice-input-device');
@@ -5005,6 +5113,7 @@ async function setupVoiceDevices() {
     const button = document.getElementById('voice-mic-test');
     const status = document.getElementById('voice-mic-test-status');
     const bar = document.querySelector('#voice-mic-meter span');
+    const noise = document.getElementById('voice-noise-suppression');
     if (!input || !output || !button || !navigator.mediaDevices) return;
     const store = window.electronAPI.store;
     let microphone = null;
@@ -5030,6 +5139,8 @@ async function setupVoiceDevices() {
     };
     const start = async () => {
         const preferences = await window.CallAudio.loadAudioPreferences();
+        // The switch may be changed but not saved yet; test what it shows.
+        if (noise) preferences.microphone.noiseSuppression = noise.checked;
         const opening = microphone = new window.Microphone({
             onProblem: (kind, label) => { status.textContent = window.CallAudio.microphoneProblemText(kind, label); }
         });
@@ -5052,9 +5163,10 @@ async function setupVoiceDevices() {
                 status.textContent = '';
                 return;
             }
-            const level = microphone?.level() || 0;
+            // What the others would hear: with noise suppression the bar rests during noise.
+            const level = microphone?.voiceLevel() || 0;
             bar.style.width = `${Math.min(100, Math.sqrt(level) * 180)}%`;
-            if (level >= window.CallAudio.SPEAKING_LEVEL) status.textContent = `Sesin geliyor: ${microphone.track.label || 'mikrofon'}`;
+            if (level >= window.CallAudio.SPEAKING_LEVEL) status.textContent = `Sesin geliyor: ${microphone.label || 'mikrofon'}`;
         }, 80);
     };
 
@@ -5064,6 +5176,19 @@ async function setupVoiceDevices() {
         if (microphone) { stop(); start(); }
     });
     output.addEventListener('change', () => store.set('voiceOutputDeviceId', output.value));
+    noise?.addEventListener('change', () => microphone?.change({ noiseSuppression: noise.checked }).catch(() => {}));
+    // Switched from a conversation, where it was saved at once.
+    window.addEventListener('message', (event) => {
+        if (event.source !== window.parent || event.data?.type !== 'aethro-voice-setting') return;
+        const control = { voiceNoiseSuppression: noise, voiceEchoCancellation: document.getElementById('voice-echo-cancellation') }[event.data.key];
+        if (!control) return;
+        currentSettings[event.data.key] = control.checked = !!event.data.value;
+        stagedSettings.delete(event.data.key);
+        const baseline = settingsDashboardBaselines.get(control.closest('[data-settings-dashboard]')?.id);
+        const entry = baseline?.find((item) => item.id === control.id);
+        if (entry) entry.value = control.checked;
+        queueSaveBarRefresh();
+    });
     navigator.mediaDevices.addEventListener?.('devicechange', fill);
     window.addEventListener('pagehide', stop);
     fill();

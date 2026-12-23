@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' https://cdn.socket.io https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:*;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.aethrowire.com wss://api.aethrowire.com http://localhost:* ws://localhost:* https://cloudflareinsights.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.socket.io https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.aethrowire.com https://*.aethrowire.com http://localhost:*;">
     <title>AethroWire - Ayarlar</title>
     <script>
         if (location.search.indexOf('embed=1') !== -1) {
@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.5" id="theme-style">
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.5">
-    <link rel="stylesheet" href="../css/settings.css?v=20261219.1">
+    <link rel="stylesheet" href="../css/settings.css?v=20261223.2">
     <link rel="stylesheet" href="../css/modal.css?v=20261206.5">
 </head>
 <body>
@@ -958,8 +958,31 @@
                         <small id="voice-mic-test-status" role="status">Teste başla ve konuş: çubuk hareket etmeli.</small>
                     </div>
                     <label class="toggle-wrapper">
-                        <span>Bas-konuş</span>
+                        <span>Gürültü engelleme
+                            <small class="voice-setting-hint">Klavye, fan ve ortam sesini siler; konuşman kısık olsa da duyulur. Müzik çalacaksan kapat.</small>
+                        </span>
+                        <input type="checkbox" id="voice-noise-suppression" checked>
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <label class="toggle-wrapper">
+                        <span>Bas-konuş
+                            <small class="voice-setting-hint">Mikrofonun yalnızca konuşma tuşunu basılı tutarken açık olur.</small>
+                        </span>
                         <input type="checkbox" id="voice-push-to-talk">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <div class="form-group voice-keys" id="voice-keys">
+                        <span class="voice-keys-title">Kısayollar</span>
+                        <div class="voice-key-row" data-voice-key="talk"><span>Konuşma tuşu (bas-konuş)</span></div>
+                        <div class="voice-key-row" data-voice-key="mute"><span>Mikrofonu aç / kapat</span></div>
+                        <div class="voice-key-row" data-voice-key="deafen"><span>Sağırlaştır</span></div>
+                        <small class="voice-setting-hint" id="voice-keys-hint"></small>
+                    </div>
+                    <label class="toggle-wrapper">
+                        <span>Konuşma sesleri
+                            <small class="voice-setting-hint">Biri katılınca, ayrılınca, yayın açınca ve mikrofonunu açıp kapatınca kısa bir ses çalar.</small>
+                        </span>
+                        <input type="checkbox" id="voice-sounds" data-not-a-setting checked>
                         <span class="toggle-slider"></span>
                     </label>
                     <div class="form-group">
@@ -982,18 +1005,12 @@
                         <span class="toggle-slider"></span>
                     </label>
                     <label class="toggle-wrapper">
-                        <span>Gürültü engelleme</span>
-                        <input type="checkbox" id="voice-noise-suppression" checked>
-                        <span class="toggle-slider"></span>
-                    </label>
-                    <label class="toggle-wrapper">
                         <span>Otomatik mikrofon düzeyi</span>
                         <input type="checkbox" id="voice-auto-gain" checked>
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
 
-                <p class="settings-description dashboard-span-full settings-dashboard-note">Bas-konuş açıkken varsayılan tuş: V</p>
             </section>
 
             <!-- Privacy Section -->
@@ -1721,8 +1738,10 @@
     <script src="../js/copy-text.js?v=20261218.1"></script>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261017.5"></script>
-    <script src="../js/socket.js?v=20261219.1"></script>
-    <script src="../js/peer-mesh.js?v=20261219.1"></script>
-    <script src="../js/settings.js?v=20261219.1"></script>
+    <script src="../js/socket.js?v=20261223.1"></script>
+    <script src="../js/peer-mesh.js?v=20261223.3"></script>
+    <script src="../js/voice-sounds.js?v=20261223.1"></script>
+    <script src="../js/voice-keys.js?v=20261223.1"></script>
+    <script src="../js/settings.js?v=20261223.2"></script>
 </body>
 </html>

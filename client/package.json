@@ -21,6 +21,7 @@
     "electron-log": "^5.0.3",
     "electron-store": "^8.1.0",
     "electron-updater": "^6.7.3",
+    "koffi": "^3.5.1",
     "node-fetch": "^2.7.0",
     "socket.io-client": "^4.7.2"
   },
@@ -39,9 +40,14 @@
     },
     "files": [
       "main.js",
+      "main-voice.js",
       "src/**/*",
       "assets/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
     ],
     "publish": {
       "provider": "generic",
@@ -50,7 +56,13 @@
     },
     "win": {
       "target": "nsis",
-      "icon": "assets/icons/logo.ico"
+      "icon": "assets/icons/logo.ico",
+      "extraResources": [
+        {
+          "from": "native/share-audio.exe",
+          "to": "share-audio.exe"
+        }
+      ]
     },
     "mac": {
       "target": "dmg",

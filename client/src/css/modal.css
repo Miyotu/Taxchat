@@ -337,3 +337,152 @@
 .modal-content form > .modal-body .form-group + .form-group {
     margin-top: var(--space-4);
 }
+
+/* ---------- Volume of one person (voice-user-menu.js) ---------- */
+
+.voice-user-menu {
+    position: fixed;
+    z-index: 6500;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 236px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    cursor: default;
+}
+
+.voice-user-menu.hidden {
+    display: none;
+}
+
+.voice-user-name {
+    overflow: hidden;
+    padding: 0 4px;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.voice-user-volume {
+    display: grid;
+    gap: 6px;
+    padding: 4px;
+    font-size: 13px;
+}
+
+.voice-user-volume span {
+    display: flex;
+    justify-content: space-between;
+    color: var(--color-text-secondary);
+}
+
+.voice-user-volume input {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--color-primary);
+}
+
+.voice-user-menu.is-muted .voice-user-volume {
+    opacity: 0.5;
+}
+
+.voice-user-menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 34px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.voice-user-menu button:hover:not(:disabled),
+.voice-user-menu button:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+}
+
+.voice-user-menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.voice-user-mute i {
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--color-text-secondary);
+    border-radius: 4px;
+    box-sizing: border-box;
+}
+
+.voice-user-mute[aria-checked="true"] {
+    color: var(--color-error);
+}
+
+.voice-user-mute[aria-checked="true"] i {
+    border-color: var(--color-error);
+    background: var(--color-error);
+    box-shadow: inset 0 0 0 2px var(--color-bg-secondary);
+}
+
+.voice-user-menu small {
+    padding: 0 8px;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+}
+
+.is-muted-for-me .tile-name::after,
+.is-muted-for-me .vc-tile-name span::after,
+.is-muted-for-me .participant-name::after,
+.srv-voice-person.is-muted-for-me span::after {
+    content: ' · sende sessiz';
+    color: var(--color-error);
+    font-weight: 600;
+}
+
+.voice-user-share.hidden {
+    display: none;
+}
+
+.voice-user-menu.is-muted .voice-user-share {
+    opacity: 1;
+}
+
+/* "Share the sound too" in both screen pickers */
+.share-audio-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    max-width: 330px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.share-audio-choice input {
+    width: 16px;
+    height: 16px;
+    margin: 1px 0 0;
+    accent-color: var(--color-primary);
+}
+
+.share-audio-choice small {
+    display: block;
+    margin-top: 2px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
+}

@@ -100,6 +100,10 @@ class VoiceChannelManager {
         this.joinToken = 0;
         this.cameraTrack = null;
         this.screenStream = null;
+        this.shareAudio = new window.ShareAudio({
+            onChange: () => this.publishShareAudio(),
+            onProblem: (text) => window.showToast?.(text, 'warning')
+        });
         this.screenOverlay = null;
         this.screenVideo = null;
         this.screenTitle = null;
@@ -203,7 +207,8 @@ class VoiceChannelManager {
             muted: this.isMuted,
             deafened: this.isDeafened,
             camera: !!this.cameraTrack,
-            screen: !!this.screenStream
+            screen: !!this.screenStream,
+            screenAudio: this.shareAudio.on
         };
     }
 
@@ -212,12 +217,14 @@ class VoiceChannelManager {
         await Promise.all([
             this.mesh.setTrack('audio', this.microphone?.track || null),
             this.mesh.setTrack('camera', this.cameraTrack),
-            this.mesh.setTrack('screen', this.screenStream?.getVideoTracks?.()[0] || null)
+            this.mesh.setTrack('screen', this.screenStream?.getVideoTracks?.()[0] || null),
+            this.mesh.setTrack('screenAudio', this.shareAudio.track)
         ]);
     }
 
     // Directly from the other person, so it survives reconnects and late joins.
     applyPeerState(userId, state) {
+        this.remoteAudio?.setSharing(userId, !!state.screen && !!state.screenAudio);
         this.handleUserUpdated({
             userId,
             isMuted: state.muted,
@@ -247,7 +254,7 @@ class VoiceChannelManager {
             const store = window.electronAPI?.store;
             if (!store) return;
             this.voiceSettings = {
-                pushToTalk: await store.get('voicePushToTalk') ?? this.voiceSettings.pushToTalk,
+                pushToTalk: !!(await store.get('voicePushToTalk') ?? this.voiceSettings.pushToTalk),
                 activationThreshold: await store.get('voiceActivationThreshold') ?? this.voiceSettings.activationThreshold,
                 bitrate: await store.get('voiceBitrate') ?? this.voiceSettings.bitrate,
                 echoCancellation: await store.get('voiceEchoCancellation') ?? this.voiceSettings.echoCancellation,
@@ -280,6 +287,7 @@ class VoiceChannelManager {
                 await this.syncTracks();
                 this.applyLocalMuteState();
             },
+            onTick: () => this.checkVoiceActivity?.(),
             onProblem: (kind, label) => {
                 const message = window.CallAudio.microphoneProblemText(kind, label);
                 window.showToast ? window.showToast(message, 'warning') : this.showError(message);
@@ -304,7 +312,6 @@ class VoiceChannelManager {
 
             // Update UI
             this.showVoicePanel();
-            this.setupPushToTalk();
             this.setupVoiceActivation();
             this.startStatsLoop();
         } catch (error) {
@@ -320,9 +327,11 @@ class VoiceChannelManager {
     leaveChannel() {
         console.log('🎤 Leaving voice channel');
         this.joinToken += 1; // cancels a join that is still opening the microphone
+        if (this.announced) window.VoiceSounds?.play('leave');
+        this.announced = false;
         this.joiningChannel = undefined;
         this.stopVoiceActivation();
-        this.teardownPushToTalk();
+        this.setTalking(false, 0);
         this.stopStatsLoop();
         document.querySelector('.voice-screen-picker-cancel')?.click();
 
@@ -332,6 +341,7 @@ class VoiceChannelManager {
         this.cameraTrack = null;
         this.screenStream?.getTracks().forEach(track => track.stop());
         this.screenStream = null;
+        this.shareAudio.stop();
         this.closeMedia();
         this.participants.clear();
         this.speakingUsers.clear();
@@ -367,11 +377,28 @@ class VoiceChannelManager {
             window.socketManager.toggleVoiceDeafen(false);
         }
         this.applyLocalMuteState();
+        window.VoiceSounds?.play(this.isMuted ? 'mute' : 'unmute');
         
         window.socketManager.toggleVoiceMute(this.isMuted);
         this.updateVoiceControls();
         
         console.log('🎤 Mute toggled:', this.isMuted);
+    }
+
+    get noiseSuppression() {
+        return this.voiceSettings.noiseSuppression !== false;
+    }
+
+    /** Works in the middle of a conversation. save=false when the setting is stored already. */
+    async setNoiseSuppression(enabled, save = true) {
+        this.voiceSettings.noiseSuppression = !!enabled;
+        this.updateVoiceControls();
+        if (save) window.CallAudio.saveVoicePreference('voiceNoiseSuppression', !!enabled);
+        try {
+            await this.microphone?.change({ noiseSuppression: !!enabled });
+        } catch (error) {
+            console.warn('Noise suppression change failed:', error);
+        }
     }
 
     toggleDeafen() {
@@ -380,7 +407,7 @@ class VoiceChannelManager {
         // When deafened, also mute; undeafening gives the mic back if deafen took it
         if (this.isDeafened && !this.isMuted) {
             this.isMuted = true;
-            this.mutedByDeafen = !this.pttActive;
+            this.mutedByDeafen = true;
             this.applyLocalMuteState();
         } else if (!this.isDeafened && this.mutedByDeafen) {
             this.isMuted = false;
@@ -389,6 +416,7 @@ class VoiceChannelManager {
         }
         
         this.remoteAudio?.set({ muted: this.isDeafened });
+        window.VoiceSounds?.play(this.isDeafened ? 'deafen' : 'undeafen');
 
         window.socketManager.toggleVoiceDeafen(this.isDeafened);
         window.socketManager.toggleVoiceMute(this.isMuted);
@@ -397,80 +425,60 @@ class VoiceChannelManager {
         console.log('🎤 Deafen toggled:', this.isDeafened);
     }
 
-    setupPushToTalk() {
-        if (!this.voiceSettings.pushToTalk) return;
-        this.isMuted = true;
-        this.applyLocalMuteState();
-        window.socketManager.toggleVoiceMute(true);
-
-        this.handlePttKeyDown = (e) => {
-            if (!this.currentChannel || this.isDeafened) return;
-            if (e.repeat) return;
-            if (e.key?.toLowerCase() !== 'v') return;
-            if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-            this.pttActive = true;
-            this.isMuted = false;
-            this.applyLocalMuteState();
-            window.socketManager.toggleVoiceMute(false);
-        };
-
-        // Also on blur: a key let go in another window never reaches this one.
-        this.handlePttKeyUp = (e) => {
-            if (!this.currentChannel || !this.pttActive) return;
-            if (e.type !== 'blur' && e.key?.toLowerCase() !== 'v') return;
-            this.pttActive = false;
-            this.isMuted = true;
-            this.applyLocalMuteState();
-            window.socketManager.toggleVoiceMute(true);
-        };
-
-        document.addEventListener('keydown', this.handlePttKeyDown);
-        document.addEventListener('keyup', this.handlePttKeyUp);
-        window.addEventListener('blur', this.handlePttKeyUp);
+    /** Works in the middle of a conversation as well. */
+    setPushToTalk(enabled) {
+        this.voiceSettings.pushToTalk = !!enabled;
+        this.setTalking(false, 0);
     }
 
-    teardownPushToTalk() {
-        if (this.handlePttKeyDown) {
-            document.removeEventListener('keydown', this.handlePttKeyDown);
-            this.handlePttKeyDown = null;
+    /** The push-to-talk key goes down or up. */
+    setTalking(down, delay = window.CallAudio.TALK_RELEASE_MS) {
+        clearTimeout(this.talkTimer);
+        if (!down && delay) {
+            this.talkTimer = setTimeout(() => this.setTalking(false, 0), delay); // the last syllable
+            return;
         }
-        if (this.handlePttKeyUp) {
-            document.removeEventListener('keyup', this.handlePttKeyUp);
-            window.removeEventListener('blur', this.handlePttKeyUp);
-            this.handlePttKeyUp = null;
-        }
-        this.pttActive = false;
+        this.pttActive = !!down;
+        this.applyLocalMuteState();
+    }
+
+    get isTransmitting() {
+        return !this.isMuted && this.vadActive && (!this.voiceSettings.pushToTalk || this.pttActive);
     }
 
     // Closes the microphone while nobody talks into it. When the level cannot be
     // measured the microphone stays open: being heard matters more than silence.
     setupVoiceActivation() {
         // With push-to-talk only the key decides; the loop then just drives the own ring.
-        const threshold = this.voiceSettings.pushToTalk
-            ? 0
-            : Math.min(100, Math.max(0, parseInt(this.voiceSettings.activationThreshold, 10) || 0)) / 100;
+        const threshold = Math.min(100, Math.max(0, parseInt(this.voiceSettings.activationThreshold, 10) || 0)) / 100;
         // Quadratic: the default 35 is about 0.5% level, well below quiet speech.
         const openAt = threshold * threshold * 0.04;
         const HANG_MS = 800;
         let lastVoiceAt = Date.now();
         let lastSpokeAt = 0;
 
-        this.vadTimer = setInterval(() => {
+        // The gate listens to the raw microphone, so noise suppression never makes it
+        // stricter; the ring shows only what the others hear.
+        this.checkVoiceActivity = () => {
             const level = this.microphone?.level();
             const now = Date.now();
-            if (level == null || level >= openAt) lastVoiceAt = now;
-            if ((level || 0) >= window.CallAudio.SPEAKING_LEVEL) lastSpokeAt = now;
+            if (level == null || level >= openAt || this.voiceSettings.pushToTalk) lastVoiceAt = now;
+            if ((this.microphone?.voiceLevel() || 0) >= window.CallAudio.SPEAKING_LEVEL) lastSpokeAt = now;
             const isActive = now - lastVoiceAt < HANG_MS;
-            this.setSpeakingState(this.getCurrentUserId(), !this.isMuted && isActive && now - lastSpokeAt < 400);
+            this.setSpeakingState(this.getCurrentUserId(), this.isTransmitting && now - lastSpokeAt < 400);
             if (isActive === this.vadActive) return;
             this.vadActive = isActive;
             this.applyLocalMuteState();
-        }, 60);
+        };
+        // Timers slow down to one per second while the window is in the background; the
+        // microphone's own tick does not.
+        this.vadTimer = setInterval(() => this.checkVoiceActivity?.(), 60);
     }
 
     stopVoiceActivation() {
         clearInterval(this.vadTimer);
         this.vadTimer = null;
+        this.checkVoiceActivity = null;
         this.vadActive = true;
         this.setSpeakingState(this.getCurrentUserId(), false);
     }
@@ -478,7 +486,7 @@ class VoiceChannelManager {
     applyLocalMuteState() {
         const track = this.microphone?.track;
         if (!track) return;
-        track.enabled = !this.isMuted && this.vadActive;
+        track.enabled = this.isTransmitting;
         if (this.isMuted) {
             this.setSpeakingState(this.getCurrentUserId(), false);
         }
@@ -568,6 +576,11 @@ class VoiceChannelManager {
         this.ensureMesh()[method](data.fromUserId, payload);
     }
 
+    /** What others do; silent while deafened and before we are in. */
+    playForOthers(name) {
+        if (this.currentChannel && !this.pendingJoin && !this.isDeafened) window.VoiceSounds?.play(name);
+    }
+
     setParticipant(user) {
         const id = Number(user.userId || user.id);
         if (!id) return null;
@@ -586,7 +599,9 @@ class VoiceChannelManager {
 
     handleUserJoined(data) {
         console.log('🎤 User joined voice channel:', data);
+        const known = this.participants.has(Number(data.userId || data.user?.id || data.id));
         const id = this.setParticipant({ ...(data.user || data), ...(data.userId ? { userId: data.userId } : {}) });
+        if (!known && id !== Number(this.getCurrentUserId())) this.playForOthers('join');
         // We were here first, so we call the newcomer.
         if (id && this.microphone && !this.pendingJoin && id !== Number(this.getCurrentUserId())) this.ensureMesh().connect(id, true);
         this.updateParticipantsUI();
@@ -595,6 +610,7 @@ class VoiceChannelManager {
     handleUserLeft(data) {
         console.log('🎤 User left voice channel:', data);
         const id = Number(data.userId);
+        if (this.participants.has(id) && id !== Number(this.getCurrentUserId())) this.playForOthers('leave');
         this.participants.delete(id);
         this.remoteTracks.delete(id);
         this.mesh?.drop(id);
@@ -614,6 +630,7 @@ class VoiceChannelManager {
             if (isMuted !== undefined) participant.isMuted = isMuted;
             if (isDeafened !== undefined) participant.isDeafened = isDeafened;
             if (isVideoOn !== undefined) participant.isVideoOn = isVideoOn;
+            if (isStreaming && !participant.isStreaming && userId !== Number(this.getCurrentUserId())) this.playForOthers('share');
             if (isStreaming !== undefined) participant.isStreaming = isStreaming;
         }
         
@@ -642,6 +659,10 @@ class VoiceChannelManager {
     handleRemoteTrack(userId, kind, track) {
         if (kind === 'audio') {
             this.remoteAudio.play(userId, track);
+            return;
+        }
+        if (kind === 'screenAudio') {
+            this.remoteAudio.playShare(userId, track);
             return;
         }
         this.remoteTracks.set(userId, { ...this.remoteTracks.get(userId), [kind]: track });
@@ -686,11 +707,11 @@ class VoiceChannelManager {
 
                 stats.forEach(report => {
                     if (report.type === 'inbound-rtp' && report.kind === 'audio') {
-                        packetLoss = report.packetsLost || 0;
-                        received = report.packetsReceived || 0;
+                        packetLoss += report.packetsLost || 0; // voice and share sound
+                        received += report.packetsReceived || 0;
                     }
                     if (report.type === 'outbound-rtp' && report.kind === 'audio') {
-                        bytesNow = report.bytesSent || 0;
+                        bytesNow += report.bytesSent || 0;
                         timestampNow = report.timestamp || 0;
                     }
                 });
@@ -726,6 +747,11 @@ class VoiceChannelManager {
     handleJoined(data) {
         if (!data) return;
         this.pendingJoin = false;
+        if (!this.announced) {
+            this.announced = true; // not again after a dropped connection
+            window.VoiceSounds?.play('join');
+            if (this.voiceSettings.pushToTalk) window.CallAudio.pushToTalkHint().then((text) => window.showToast?.(text, 'info'));
+        }
         this.currentChannel = data.channelId || this.currentChannel;
         this.channelInfo = data.channel || this.channelInfo;
         this.lobbyEnabled = !!this.channelInfo?.lobbyEnabled;
@@ -802,7 +828,8 @@ class VoiceChannelManager {
         this.screenBusy = true;
         const channel = this.currentChannel;
         try {
-            const stream = await this.getDisplayStream();
+            const source = await this.getDisplayStream();
+            const { stream } = source || {};
             const track = stream?.getVideoTracks?.()[0];
             if (!track) return;
             if (this.currentChannel !== channel) {
@@ -814,6 +841,9 @@ class VoiceChannelManager {
                 if (this.screenStream === stream) this.stopScreenShare();
             };
             await this.publishVideoState();
+            window.VoiceSounds?.play('share');
+            await this.shareAudio.start({ sourceId: source.sourceId, track: stream.getAudioTracks()[0] || null }, source.withAudio);
+            await this.publishShareAudio();
         } catch (error) {
             console.error('Screen share start failed:', error);
             window.showToast?.('Ekran paylaşılamadı', 'error');
@@ -826,24 +856,31 @@ class VoiceChannelManager {
         if (!this.screenStream) return;
         this.screenStream.getTracks().forEach(track => track.stop());
         this.screenStream = null;
+        this.shareAudio.stop();
         await this.publishVideoState();
     }
 
+    async publishShareAudio() {
+        await this.syncTracks();
+        this.mesh?.setState(this.mediaState());
+        this.notifyState();
+    }
+
+    toggleShareAudio() {
+        if (this.screenStream) this.shareAudio.toggle();
+    }
+
     async getDisplayStream() {
-        if (navigator.mediaDevices?.getDisplayMedia) {
-            try {
-                return await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-            } catch (error) {
-                console.warn('getDisplayMedia failed:', error);
-            }
+        if (window.ShareAudio.inBrowser) {
+            const stream = await window.ShareAudio.captureInBrowser();
+            return stream && { stream, withAudio: true };
         }
 
-        if (!window.electronAPI?.getDesktopSources) return null;
+        const picked = await this.pickDesktopSource();
+        if (!picked) return null;
+        const { sourceId, withAudio } = picked;
 
-        const sourceId = await this.pickDesktopSource();
-        if (!sourceId) return null;
-
-        return navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
                 mandatory: {
@@ -852,6 +889,7 @@ class VoiceChannelManager {
                 }
             }
         });
+        return { stream, sourceId, withAudio };
     }
 
     async pickDesktopSource() {
@@ -873,7 +911,10 @@ class VoiceChannelManager {
                                 </button>
                             `).join('')}
                         </div>
-                        <button class="voice-screen-picker-cancel">İptal</button>
+                        <div class="voice-screen-picker-footer">
+                            ${window.ShareAudio.desktop ? `<label class="share-audio-choice"><input type="checkbox" ${window.ShareAudio.wanted ? 'checked' : ''}><span>Sesi de paylaş<small>Uygulama seçersen yalnızca onun sesi, ekran seçersen bilgisayarın sesi gider. Konuşmadaki sesler gitmez.</small></span></label>` : '<span></span>'}
+                            <button class="voice-screen-picker-cancel">İptal</button>
+                        </div>
                     </div>
                 `;
 
@@ -883,7 +924,11 @@ class VoiceChannelManager {
                 };
 
                 modal.querySelectorAll('.voice-screen-picker-item').forEach(btn => {
-                    btn.addEventListener('click', () => cleanup(btn.dataset.sourceId));
+                    btn.addEventListener('click', () => {
+                        const withAudio = !!modal.querySelector('.share-audio-choice input')?.checked;
+                        if (window.ShareAudio.desktop) window.ShareAudio.wanted = withAudio;
+                        cleanup({ sourceId: btn.dataset.sourceId, withAudio });
+                    });
                 });
                 modal.querySelector('.voice-screen-picker-cancel')?.addEventListener('click', () => cleanup(null));
                 modal.addEventListener('click', (e) => {

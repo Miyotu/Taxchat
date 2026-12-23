@@ -2710,7 +2710,7 @@ function createChatItem(conversation) {
             </div>
             <div class="chat-item-info">
                 <div class="chat-item-header">
-                    <span class="chat-item-name">${escapeHtml(name)}</span>
+                    <span class="chat-item-name">${escapeHtml(name)}</span>${isGroup && conversation.id ? window.groupCalls?.badge(conversation.id) || '' : ''}
                     <span class="chat-item-time">${time}</span>
                 </div>
                 <div class="chat-item-preview">
@@ -2908,6 +2908,7 @@ function updateChatHeader() {
     const chatStatus = document.getElementById('chat-header-status');
     const statusIndicator = document.getElementById('chat-status-indicator');
 
+    window.groupCalls?.render();
     if (!currentConversation) return;
 
     const isGroup = currentConversation.type === 'group';
@@ -4008,6 +4009,8 @@ function setupEventListeners() {
     document.getElementById('rail-chats')?.addEventListener('click', () => switchTab('chats'));
     document.getElementById('rail-friends')?.addEventListener('click', () => switchTab('friends'));
     document.getElementById('rail-admin')?.addEventListener('click', () => {
+        // The panel is a page of its own, so a conversation cannot go on behind it.
+        if (window.callDock?.inConversation() && !confirm('Yönetim paneline geçersen konuşmadan ayrılırsın. Devam edilsin mi?')) return;
         window.electronAPI?.navigate('admin');
     });
 
@@ -4208,9 +4211,8 @@ function setupEventListeners() {
     document.getElementById('voice-call-btn')?.addEventListener('click', () => startCall('voice'));
     document.getElementById('video-call-btn')?.addEventListener('click', () => startCall('video'));
     document.getElementById('screen-share-btn')?.addEventListener('click', () => {
-        if (currentConversation) {
-            window.electronAPI.navigate('call');
-        }
+        if (window.callDock.isBusy()) window.callDock.show();
+        else if (currentConversation) startCall('voice');
     });
 
     // Info panel
@@ -5787,6 +5789,11 @@ async function startCall(type) {
         showToast('Önce bir sohbet seçin', 'error');
         return;
     }
+    if (window.callDock.isBusy()) {
+        window.callDock.show();
+        showToast('Zaten bir aramadasın', 'warning');
+        return;
+    }
     
     // For private conversations
     if (currentConversation.type === 'private' && currentConversation.otherUser) {
@@ -5798,7 +5805,7 @@ async function startCall(type) {
         
         console.log('Storing call data:', callData);
         
-        // Store call data for call page before navigating.
+        // The call page reads this when it opens.
         await window.electronAPI.store.set('outgoingCall', callData);
         
         // Verify data was stored
@@ -5806,10 +5813,14 @@ async function startCall(type) {
             console.log('Verified stored data:', data);
         });
         
-        // Navigate to call page
-        window.electronAPI.navigate('call');
+        window.callDock.open();
     } else if (currentConversation.type === 'group') {
         // Discord tarzı grup araması - tüm grup üyelerini arar
+        // One call per group: whoever presses the button joins it.
+        if (window.groupCalls?.find(currentConversation.id)) {
+            window.groupCalls.join(currentConversation.id);
+            return;
+        }
         const groupMembers = currentConversation.members || [];
         const targetUserIds = groupMembers
             .filter(m => m.userId !== currentUser.id && m.user_id !== currentUser.id)
@@ -5830,7 +5841,7 @@ async function startCall(type) {
         
         console.log('Storing group call data:', callData);
         await window.electronAPI.store.set('outgoingCall', callData);
-        window.electronAPI.navigate('call');
+        window.callDock.open();
     }
 }
 
@@ -8105,9 +8116,13 @@ async function handleIncomingCall(data) {
         });
     }
 
-    // Store call data and navigate
+    // The running conversation goes first; the caller hears it ringing until it times out.
+    if (window.callDock.isBusy()) {
+        showToast(`${escapeHtml(data.caller?.displayName || 'Biri')} seni arıyor. Şu an başka bir aramadasın.`, 'info');
+        return;
+    }
     await window.electronAPI.store.set('incomingCall', data);
-    window.electronAPI.navigate('call');
+    window.callDock.open();
 }
 
 // Show context menu for chat items

@@ -37,6 +37,54 @@
     background: var(--call-bg);
 }
 
+/* ========== Inside the main page (call-dock.js) ========== */
+
+.minimize-call-btn {
+    display: none;
+}
+
+.call-embedded .title-bar {
+    display: none;
+}
+
+.call-embedded .call-container {
+    top: 0;
+}
+
+.call-embedded .minimize-call-btn {
+    position: absolute;
+    top: 8px;
+    left: 12px;
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--call-raised);
+    color: var(--call-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.call-embedded .minimize-call-btn:hover {
+    background: color-mix(in srgb, var(--call-raised) 85%, var(--color-text-primary) 15%);
+}
+
+.call-embedded .minimize-call-btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Room for the button */
+.call-embedded .call-header {
+    padding-left: 122px;
+}
+
 .call-loading {
     position: absolute;
     inset: 0;
@@ -1213,4 +1261,13 @@
 #toggle-camera-btn.muted {
     background: var(--call-raised);
     color: var(--call-muted-text);
+}
+
+button.dropdown-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
 }

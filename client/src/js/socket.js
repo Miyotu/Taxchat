@@ -249,6 +249,11 @@ class SocketManager {
             this.emit('call-accepted', data);
         });
 
+        // Group calls that are going on in our groups (group-calls.js)
+        this.socket.on('call:group-state', (data) => {
+            this.emit('group-call-state', data);
+        });
+
         // Full participant list for multiparty/group calls (sent to joiner)
         this.socket.on('call:participants', (data) => {
             this.emit('call-participants', data);
@@ -710,6 +715,12 @@ class SocketManager {
         if (this.socket) {
             this.socket.emit('call:accept', { callId });
         }
+    }
+
+    /** Answered with a 'group-calls' event. */
+    async requestGroupCalls() {
+        const list = await this.ask('call:group-list', {}, 5000);
+        if (Array.isArray(list)) this.emit('group-calls', list);
     }
 
     /** Resolves when the server has it (older servers never confirm, so wait only briefly). */

@@ -2,8 +2,181 @@
 
 .app-container {
     display: flex;
-    height: calc(100vh - var(--title-bar-height));
+    height: calc(100vh - var(--title-bar-height) - var(--call-bar-height, 0px));
+    margin-top: var(--call-bar-height, 0px);
     overflow: hidden;
+}
+
+/* ---- Running call (call-dock.js) ---- */
+
+html.has-call-bar {
+    --call-bar-height: 44px;
+}
+
+/* Hidden, not removed: the call inside goes on. */
+.call-window {
+    position: fixed;
+    inset: var(--title-bar-height) 0 0;
+    z-index: 6000;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.call-window.is-open {
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.call-window iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: var(--surface-page);
+}
+
+/* Above the settings window, so the call can be reached from there too. */
+.call-bar {
+    position: fixed;
+    top: var(--title-bar-height);
+    left: 0;
+    right: 0;
+    z-index: 5500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--surface-border);
+    background: color-mix(in srgb, var(--color-online, #3ba55c) 16%, var(--surface-page));
+    color: var(--color-text-primary);
+}
+
+.call-bar button {
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.call-bar button:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+}
+
+.call-bar-info {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    text-align: left;
+}
+
+.call-bar-dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-online, #3ba55c);
+}
+
+.call-bar-info strong,
+.call-bar-info span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.call-bar-info strong {
+    flex: 0 1 auto;
+    font-size: 14px;
+}
+
+.call-bar-info span {
+    flex: 0 1 auto;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.call-bar .call-bar-btn {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.call-bar .call-bar-btn:hover,
+.call-bar .call-bar-info:hover {
+    background: color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+}
+
+.call-bar-btn svg {
+    width: 20px;
+    height: 20px;
+}
+
+.call-bar-btn .icon-off,
+.call-bar-btn.is-off .icon-on {
+    display: none;
+}
+
+.call-bar-btn.is-off .icon-off {
+    display: block;
+}
+
+.call-bar .call-bar-btn.is-off {
+    background: color-mix(in srgb, var(--color-error) 22%, transparent);
+    color: color-mix(in srgb, var(--color-error) 75%, var(--color-text-primary));
+}
+
+#call-bar-noise:not(.is-on) {
+    opacity: 0.5;
+}
+
+#call-bar-noise:not(.is-on) svg path:last-child {
+    display: none;
+}
+
+.call-bar .call-bar-return {
+    padding: 0 12px;
+    background: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+}
+
+.call-bar .call-bar-leave,
+.call-bar .call-bar-leave:hover {
+    padding: 0 12px;
+    background: var(--danger-solid, var(--color-error));
+    color: #fff;
+}
+
+.call-bar .call-bar-leave:hover {
+    filter: brightness(1.08);
+}
+
+/* Settings start below the bar instead of behind it. */
+html.has-call-bar .settings-modal-backdrop {
+    top: calc(var(--title-bar-height) + var(--call-bar-height));
+}
+
+@media (max-width: 640px) {
+    .call-bar .call-bar-return { display: none; }
+}
+
+/* Call notices must be readable over the settings window as well. */
+#toast {
+    z-index: 7000;
 }
 
 .app-boot {
@@ -5428,6 +5601,12 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     flex: 1;
     min-width: 0;
     flex-direction: column;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 .srv-voice-bar-info strong {
@@ -5947,7 +6126,7 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     .server-members,
     .server-info-panel {
         position: fixed;
-        top: var(--title-bar-height, 32px);
+        top: calc(var(--title-bar-height, 32px) + var(--call-bar-height, 0px));
         right: 0;
         bottom: 0;
         z-index: 40;
@@ -5955,7 +6134,7 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     }
 
     .server-members {
-        top: calc(var(--title-bar-height, 32px) + var(--header-height, 56px));
+        top: calc(var(--title-bar-height, 32px) + var(--call-bar-height, 0px) + var(--header-height, 56px));
     }
 }
 
@@ -9240,4 +9419,77 @@ div.srv-msg-media { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
     .srv-dock-menu, .srv-dock.is-open .srv-dock-menu { transform: none; transition: none; }
     .srv-dock.is-opening .srv-dock-row { animation: none; }
+}
+
+/* ---------- Group call that is going on (group-calls.js) ---------- */
+
+.group-call-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-bg-secondary));
+}
+
+.group-call-strip.hidden {
+    display: none;
+}
+
+.group-call-faces {
+    display: flex;
+    padding-left: 8px;
+}
+
+.group-call-faces img {
+    width: 28px;
+    height: 28px;
+    margin-left: -8px;
+    border: 2px solid var(--color-bg-secondary);
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.group-call-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.group-call-text strong,
+.group-call-text small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.group-call-text strong {
+    font-size: 14px;
+}
+
+.group-call-text small {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.chat-item-call {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin: 0 auto 0 6px;
+    color: var(--color-primary);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.chat-item-call svg {
+    width: 14px;
+    height: 14px;
+}
+
+.voice-screen-picker-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
 }

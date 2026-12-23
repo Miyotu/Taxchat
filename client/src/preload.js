@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Sound of a screen share: PCM from main-voice.js for the frame that asked for it.
+let onShareAudio = null;
+ipcRenderer.on('share-audio-data', (event, id, data) => onShareAudio?.(id, data));
+ipcRenderer.on('share-audio-ended', (event, id) => onShareAudio?.(id, null));
+
 // API'leri renderer process'e expose et
 contextBridge.exposeInMainWorld('electronAPI', {
     // Store işlemleri
@@ -60,6 +65,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Ekran paylaşımı
     getDesktopSources: () => ipcRenderer.invoke('get-desktop-sources'),
+
+    shareAudio: {
+        /** Resolves with an id, or null when the sound cannot be recorded. */
+        start: (sourceId) => ipcRenderer.invoke('share-audio-start', sourceId),
+        stop: (id) => ipcRenderer.send('share-audio-stop', id),
+        /** callback(id, bytes), bytes is null when the recording ended by itself */
+        listen: (callback) => { onShareAudio = callback; }
+    },
+
+    // Keys that also work while another program is in front
+    voiceKeys: {
+        watch: (bindings) => ipcRenderer.invoke('voice-keys-watch', bindings),
+        stop: () => ipcRenderer.send('voice-keys-stop'),
+        onKey: (callback) => { ipcRenderer.on('voice-key', (event, name, down) => callback(name, down)); }
+    },
 
     // Medya izinleri
     checkMediaPermissions: () => ipcRenderer.invoke('check-media-permissions'),

@@ -28,6 +28,55 @@ const relaySignal = (io, socket, event, { callId, targetUserId, ...signal }) => 
     }
 };
 
+const groupMembership = (conversationId, userId) => ConversationMember.findOne({
+    where: { conversation_id: conversationId, user_id: userId, left_at: null }
+});
+
+// What the members of a group see of its call: who is in it, or that it is over.
+const describeGroupCalls = async (calls) => {
+    const ids = [...new Set(calls.flatMap((call) => call.participants))];
+    const users = ids.length ? await User.findAll({
+        where: { id: ids },
+        attributes: ['id', 'username', 'display_name', 'avatar_url']
+    }) : [];
+    return calls.map((call) => ({
+        conversationId: Number(call.conversationId),
+        callId: call.id,
+        callType: call.callType,
+        startedAt: call.startedAt,
+        participants: call.participants
+            .map((id) => users.find((user) => Number(user.id) === Number(id)))
+            .filter(Boolean)
+            .map((user) => ({
+                id: user.id,
+                username: user.username,
+                displayName: user.display_name,
+                avatarUrl: user.avatar_url
+            }))
+    }));
+};
+
+const announceGroupCall = async (io, call) => {
+    if (!call.isGroupCall || !call.conversationId) return;
+    try {
+        const members = await ConversationMember.findAll({
+            where: { conversation_id: call.conversationId, left_at: null },
+            attributes: ['user_id']
+        });
+        // Read last: a newer change may have happened while the database answered.
+        const active = activeCalls.get(call.id) === call;
+        const [state] = active ? await describeGroupCalls([call]) : [];
+        if (active && activeCalls.get(call.id) !== call) return; // its end announces itself
+        const others = [...activeCalls.values()].find((other) => other !== call && other.isGroupCall
+            && Number(other.conversationId) === Number(call.conversationId));
+        if (!active && others) return; // another call of this group goes on
+        const payload = state || { conversationId: Number(call.conversationId), callId: null };
+        members.forEach((member) => io.to(`user:${member.user_id}`).emit('call:group-state', payload));
+    } catch (error) {
+        console.error('Group call state error:', error);
+    }
+};
+
 const removeFromCall = async (io, call, userId, reason) => {
     const index = call.participants.indexOf(userId);
     if (index === -1) return;
@@ -42,6 +91,7 @@ const removeFromCall = async (io, call, userId, reason) => {
         io.to(`call:${call.id}`).emit('call:ended', { callId: call.id, duration });
         notifyRinging(io, call, 'call:ended');
     }
+    announceGroupCall(io, call);
     await CallParticipant.update(
         { status: 'left', left_at: new Date() },
         { where: { call_id: call.id, user_id: userId } }
@@ -144,6 +194,7 @@ module.exports = (io, socket) => {
                 callType,
                 isGroupCall
             });
+            announceGroupCall(io, activeCalls.get(call.id));
 
             // Auto-timeout after 60 seconds
             setTimeout(async () => {
@@ -153,6 +204,7 @@ module.exports = (io, socket) => {
                 notifyRinging(io, activeCall, 'call:timeout');
                 if (activeCall.startedAt) return;
                 activeCalls.delete(call.id);
+                announceGroupCall(io, activeCall);
                 io.to(`call:${call.id}`).emit('call:timeout', { callId: call.id });
                 await CallHistory.update(
                     { status: 'missed', ended_at: new Date() },
@@ -176,11 +228,32 @@ module.exports = (io, socket) => {
                 socket.emit('call:ended', { callId, reason: 'expired' });
                 return;
             }
-            // Only people who were called, or who come back, may join.
-            const invited = activeCall.invited.has(Number(socket.userId));
-            if (!invited) {
-                socket.emit('error', { message: 'Bu aramaya katılamazsınız' });
+            // Only people who were called, or who come back, may join. A group call that is
+            // going on is open to every member of the group.
+            const present = inCall(activeCall, socket.userId);
+            const ofGroup = activeCall.isGroupCall && activeCall.conversationId;
+            let refusal = null;
+            if (ofGroup && !present) {
+                refusal = !await groupMembership(activeCall.conversationId, socket.userId)
+                    ? 'Bu aramaya katılamazsınız'
+                    : await groupCallError(activeCall.conversationId);
+            } else if (!activeCall.invited.has(Number(socket.userId))) {
+                refusal = 'Bu aramaya katılamazsınız';
+            }
+            if (refusal) {
+                socket.emit('call:ended', { callId, reason: 'refused', message: refusal });
                 return;
+            }
+            if (activeCalls.get(callId) !== activeCall) { // it ended meanwhile
+                socket.emit('call:ended', { callId, reason: 'expired' });
+                return;
+            }
+            if (!activeCall.invited.has(Number(socket.userId))) {
+                activeCall.invited.add(Number(socket.userId));
+                await CallParticipant.findOrCreate({
+                    where: { call_id: callId, user_id: socket.userId },
+                    defaults: { status: 'joined', joined_at: new Date() }
+                });
             }
             const wasRinging = activeCall.ringing.delete(Number(socket.userId));
             activeCall.sockets.set(socket.userId, socket.id);
@@ -211,6 +284,7 @@ module.exports = (io, socket) => {
 
             // Join call room
             socket.join(`call:${callId}`);
+            announceGroupCall(io, activeCall);
 
             // Get user info
             const user = await User.findByPk(socket.userId, {
@@ -328,6 +402,23 @@ module.exports = (io, socket) => {
         done(!!activeCalls.get(Number(data?.callId))?.ringing.has(Number(socket.userId)));
     });
 
+    // Group calls that are going on in the groups of this user
+    socket.on('call:group-list', async (data, done) => {
+        if (typeof done !== 'function') return;
+        try {
+            const calls = [...activeCalls.values()].filter((call) => call.isGroupCall && call.conversationId);
+            const mine = calls.length ? await ConversationMember.findAll({
+                where: { user_id: socket.userId, conversation_id: calls.map((call) => call.conversationId), left_at: null },
+                attributes: ['conversation_id']
+            }) : [];
+            const groups = new Set(mine.map((member) => Number(member.conversation_id)));
+            done(await describeGroupCalls(calls.filter((call) => groups.has(Number(call.conversationId)))));
+        } catch (error) {
+            console.error('Group call list error:', error);
+            done([]);
+        }
+    });
+
     // Decline call
     socket.on('call:decline', async (data, done) => {
         if (typeof done === 'function') done(true);
@@ -355,6 +446,7 @@ module.exports = (io, socket) => {
                         { where: { id: callId } }
                     );
                     activeCalls.delete(callId);
+                    announceGroupCall(io, activeCall);
                     everyoneDeclined = activeCall.isGroupCall;
                 }
             }

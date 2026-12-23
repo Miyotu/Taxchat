@@ -4940,3 +4940,64 @@ html.settings-embed .settings-section:not(#profile-section) .settings-field-grid
     background: var(--color-success);
     transition: width 80ms linear;
 }
+
+.voice-setting-hint {
+    display: block;
+    margin-top: 4px;
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+.settings-section .form-group.voice-keys,
+html.settings-embed #voice-section.settings-section .settings-group:not([data-preview-mode="theme"]) .form-group.voice-keys {
+    display: block;
+}
+
+.voice-keys-title {
+    display: block;
+    margin-bottom: 6px;
+}
+
+.voice-key-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 42px;
+    font-size: 14px;
+}
+
+.voice-key-row > span {
+    flex: 1;
+}
+
+.voice-key-choose {
+    min-width: 132px;
+}
+
+.voice-key-choose.is-choosing {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.voice-key-clear {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.voice-key-clear:hover {
+    color: var(--color-text-primary);
+}
+
+.voice-key-clear.hidden {
+    display: block;
+    visibility: hidden;
+}

@@ -216,7 +216,7 @@ function channelRowHtml(channel) {
     const peopleHtml = people.length ? `
         <div class="srv-voice-people">
             ${people.map((person) => `
-                <div class="srv-voice-person" data-person-id="${Number(person.id)}">
+                <div class="srv-voice-person" data-person-id="${Number(person.id)}"${Number(person.id) === Number(window.currentUser?.id) ? '' : ` data-voice-person="${Number(person.id)}" data-voice-name="${escapeServerText(person.displayName || person.username)}"`}>
                     <img src="${escapeServerText(serverMediaUrl(person.avatarUrl))}" alt="">
                     <span>${escapeServerText(person.displayName || person.username)}</span>
                     ${person.isStreaming ? '<em class="srv-live">CANLI</em>' : ''}
@@ -326,6 +326,7 @@ function renderServerChannels() {
     box.querySelectorAll('.srv-voice-person').forEach((row) => {
         row.classList.toggle('is-speaking', !!speaking?.has(row.dataset.personId));
     });
+    window.voiceUserMenu?.mark();
 }
 
 function toggleCategory(key) {
@@ -1024,6 +1025,9 @@ function findServerChannel(channelId) {
     return (activeCommunityServer?.channels || []).find((channel) => Number(channel.id) === Number(channelId)) || null;
 }
 
+// Where we are talking; other servers can be open meanwhile.
+let joinedVoiceInfo = null; // { channelId, channel, serverId, server }
+
 async function joinServerVoice(channelId) {
     const manager = voiceManager();
     if (!manager) {
@@ -1031,8 +1035,24 @@ async function joinServerVoice(channelId) {
         return;
     }
     if (joinedVoiceChannelId() === Number(channelId)) return;
+    if (window.callDock?.isBusy()) window.callDock.leave(); // one microphone, one conversation
+    joinedVoiceInfo = {
+        channelId: Number(channelId),
+        channel: findServerChannel(channelId)?.name || '',
+        serverId: Number(activeCommunityServer?.id),
+        server: activeCommunityServer?.name || ''
+    };
     await manager.joinChannel(null, `srv-${channelId}`);
     renderVoiceStage();
+}
+
+/** Back to the stage of the channel we are talking in, from anywhere in the app. */
+async function openJoinedServerVoice() {
+    if (!joinedVoiceInfo || !joinedVoiceChannelId()) return;
+    const { serverId, channelId } = joinedVoiceInfo;
+    if (!serverTabActive) switchTab('servers');
+    if (Number(activeCommunityServer?.id) !== serverId) await openCommunityServer(serverId);
+    await openServerChannel(channelId);
 }
 
 function leaveServerVoice() {
@@ -1173,6 +1193,10 @@ function renderVoiceStage() {
         keep.add(tile.id);
         if (grid.children[keep.size - 1] !== tile) grid.insertBefore(tile, grid.children[keep.size - 1] || null);
         attachVideo(tile.querySelector('video'), item.track);
+        if (!mine) {
+            tile.dataset.voicePerson = String(person.id); // voice-user-menu.js
+            tile.dataset.voiceName = nameOf(person);
+        }
         tile.classList.toggle('has-video', !!item.track);
         tile.classList.toggle('is-local', mine && !screen);
         tile.classList.toggle('is-presenting', screen || sharers.includes(Number(person.id)));
@@ -1191,6 +1215,13 @@ function renderVoiceStage() {
 
     stage.classList.toggle('has-focus', !!focus);
     focusEl?.classList.toggle('hidden', !focus);
+    if (focusEl && focus && !isMe(focus.person.id)) {
+        focusEl.dataset.voicePerson = String(focus.person.id);
+        focusEl.dataset.voiceName = nameOf(focus.person);
+    } else if (focusEl) {
+        delete focusEl.dataset.voicePerson;
+    }
+    window.voiceUserMenu?.mark();
     attachVideo(focusEl?.querySelector('video'), focus?.track || null);
     const label = document.getElementById('vc-focus-label');
     if (label) {
@@ -1205,19 +1236,29 @@ function renderVoiceStage() {
     document.getElementById('vc-deafen-btn')?.classList.toggle('is-off', !!manager.isDeafened);
     document.getElementById('vc-cam-btn')?.classList.toggle('is-on', !!manager.isVideoOn);
     document.getElementById('vc-screen-btn')?.classList.toggle('is-on', !!manager.isStreaming);
+    const shareAudioBtn = document.getElementById('vc-share-audio-btn');
+    if (shareAudioBtn) {
+        const on = manager.shareAudio.on;
+        shareAudioBtn.classList.toggle('hidden', !manager.screenStream);
+        shareAudioBtn.classList.toggle('is-on', on);
+        shareAudioBtn.title = on ? 'Yayın sesini kapat' : 'Yayın sesini aç';
+        shareAudioBtn.setAttribute('aria-label', shareAudioBtn.title);
+    }
+    const noiseBtn = document.getElementById('vc-noise-btn');
+    noiseBtn?.classList.toggle('is-on', manager.noiseSuppression);
+    if (noiseBtn) noiseBtn.title = `Gürültü engelleme: ${manager.noiseSuppression ? 'açık' : 'kapalı'}`;
 }
 
 function renderVoiceBar() {
     const bar = document.getElementById('srv-voice-bar');
     if (!bar) return;
     const joinedId = joinedVoiceChannelId();
-    const channel = joinedId ? findServerChannel(joinedId) : null;
     bar.classList.toggle('hidden', !joinedId);
     const manager = voiceManager();
     document.getElementById('srv-voice-bar-mic')?.classList.toggle('is-off', !!manager?.isMuted);
     document.getElementById('srv-voice-bar-deafen')?.classList.toggle('is-off', !!manager?.isDeafened);
     const label = document.getElementById('srv-voice-bar-channel');
-    if (label) label.textContent = channel ? `${channel.name} / ${activeCommunityServer?.name || ''}` : 'Ses kanalı';
+    if (label) label.textContent = joinedVoiceInfo?.channel ? `${joinedVoiceInfo.channel} / ${joinedVoiceInfo.server}` : 'Ses kanalı';
 }
 
 let voiceRenderQueued = false;
@@ -1974,6 +2015,7 @@ document.getElementById('vc-join-btn')?.addEventListener('click', () => {
 });
 document.getElementById('vc-leave-btn')?.addEventListener('click', leaveServerVoice);
 document.getElementById('srv-voice-bar-leave')?.addEventListener('click', leaveServerVoice);
+document.getElementById('srv-voice-bar-return')?.addEventListener('click', () => openJoinedServerVoice().catch((error) => showServerToast(error.message)));
 document.getElementById('srv-voice-bar-mic')?.addEventListener('click', () => voiceManager()?.toggleMute());
 document.getElementById('srv-voice-bar-deafen')?.addEventListener('click', () => voiceManager()?.toggleDeafen());
 document.getElementById('vc-stop-share-btn')?.addEventListener('click', () => voiceManager()?.stopScreenShare());
@@ -1986,6 +2028,7 @@ document.getElementById('vc-mic-btn')?.addEventListener('click', () => voiceMana
 document.getElementById('vc-deafen-btn')?.addEventListener('click', () => voiceManager()?.toggleDeafen());
 document.getElementById('vc-cam-btn')?.addEventListener('click', () => voiceManager()?.toggleVideo());
 document.getElementById('vc-screen-btn')?.addEventListener('click', () => voiceManager()?.toggleScreenShare());
+document.getElementById('vc-share-audio-btn')?.addEventListener('click', () => voiceManager()?.toggleShareAudio());
 document.getElementById('vc-grid')?.addEventListener('dblclick', (event) => {
     event.target.closest('.vc-tile')?.requestFullscreen?.().catch(() => {});
 });

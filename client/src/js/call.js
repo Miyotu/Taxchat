@@ -10,6 +10,14 @@ const BASE_URL = window.location.protocol === 'file:'
 const DEFAULT_AVATAR = '../../assets/images/default-avatar.svg';
 const SERVER_IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|svg)$/i;
 
+// Inside the main page (call-dock.js) the call runs in a frame that can be minimised
+// while the user goes on chatting. Opened on its own, this page works as before.
+const callEmbedded = new URLSearchParams(window.location.search).has('embed') && window.parent !== window;
+
+function tellCallHost(message) {
+    if (callEmbedded) window.parent.postMessage(message, '*');
+}
+
 // State
 let currentUser = null;
 let currentCall = null;
@@ -17,7 +25,14 @@ let remoteUser = null;
 let localStream = null; // what we send: microphone + camera
 let callTimer = null;
 let callDuration = 0;
+let callStartedAt = 0;
 let microphone = null;
+let micMuted = false; // by the microphone button
+let deafened = false;
+let mutedByDeafen = false;
+let pushToTalk = false;
+let talking = false; // the push-to-talk key is down
+let talkTimer = null;
 let mesh = null; // PeerMesh: one connection per remote participant, 1:1 calls included
 let remoteAudio = null;
 let remoteAudioVolume = 1;
@@ -29,6 +44,59 @@ const callParticipants = new Map(); // userId -> { id, displayName, avatarUrl }
 // userId -> { camera, screen: MediaStreamTrack, state: { muted, camera, screen } }
 const remoteMedia = new Map();
 let presenters = []; // remote userIds who are sharing, newest last
+
+let callPhase = 'loading'; // 'incoming' | 'outgoing' | 'active' | 'ended'
+let endedMessage = '';
+
+/** What the bar outside this frame shows. */
+function publishCallState() {
+    tellCallHost({
+        type: 'aethro-call-state',
+        phase: callPhase,
+        joined: !!currentCall?.joined && !currentCall.over,
+        name: remoteUser?.displayName || '',
+        isGroup: isGroupMode(),
+        people: callParticipants.size + 1,
+        muted: micMuted,
+        deafened,
+        sharing: !!screenStream,
+        noiseSuppression: !!document.getElementById('noise-toggle')?.classList.contains('active'),
+        startedAt: callPhase === 'active' ? callStartedAt : null,
+        message: endedMessage
+    });
+}
+
+function setupCallHost() {
+    if (!callEmbedded) return;
+    document.documentElement.classList.add('call-embedded');
+    document.getElementById('minimize-call-btn')?.addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        tellCallHost({ type: 'aethro-call-minimize' });
+    });
+    window.addEventListener('message', (event) => {
+        if (event.source !== window.parent) return;
+        const { type, command, value } = event.data || {};
+        if (type === 'aethro-theme') {
+            document.getElementById('theme-style').href = `../css/themes/${encodeURIComponent(event.data.theme)}.css?v=20261205.1`;
+            return;
+        }
+        if (type !== 'aethro-call-command') return;
+        if (command === 'mic') toggleMicrophone();
+        if (command === 'deafen') toggleDeafen();
+        if (command === 'talk') setTalking(!!value);
+        if (command === 'push-to-talk') setPushToTalk(!!value);
+        if (command === 'noise') applyNoiseSuppression(!!value, event.data.save !== false);
+        if (command === 'leave') leaveFromHost();
+    });
+}
+
+/** The leave button of the bar: hangs up, cancels or declines, whichever fits. */
+function leaveFromHost() {
+    if (!currentCall || currentCall.over) closeWindow();
+    else if (callPhase === 'incoming' && !currentCall.joined) declineCall();
+    else if (callPhase === 'outgoing') cancelCall();
+    else endCall();
+}
 
 function isGroupMode() {
     return !!(currentCall?.isGroupCall);
@@ -241,7 +309,7 @@ function ensureRemoteTile(userId, displayName, avatarUrl) {
     if (tile) {
         const nameEl = tile.querySelector('.tile-name');
         const avatarEl = tile.querySelector('img.remote-avatar-dyn');
-        if (nameEl && displayName) nameEl.textContent = displayName;
+        if (nameEl && displayName) nameEl.textContent = tile.dataset.voiceName = displayName;
         if (avatarEl && avatarUrl) avatarEl.src = avatarUrl;
         return tile;
     }
@@ -249,6 +317,8 @@ function ensureRemoteTile(userId, displayName, avatarUrl) {
     tile = document.createElement('div');
     tile.className = 'video-tile remote-dyn';
     tile.id = `remote-tile-${userId}`;
+    tile.dataset.voicePerson = String(userId); // voice-user-menu.js
+    tile.dataset.voiceName = displayName || 'Katılımcı';
     dynamicTileSeq += 1;
     tile.dataset.order = String(10 + dynamicTileSeq);
     tile.innerHTML = `
@@ -300,7 +370,7 @@ function openSignal(payload) {
 function ensureMesh() {
     if (mesh) return mesh;
     remoteAudio = new window.RemoteAudio((userId) => mesh?.audioLevel(userId));
-    remoteAudio.set({ volume: remoteAudioVolume, sinkId: preferredSpeakerId });
+    remoteAudio.set({ volume: remoteAudioVolume, sinkId: preferredSpeakerId, muted: deafened });
     const callId = () => currentCall?.id;
     mesh = new window.PeerMesh({
         selfId: () => currentUser?.id,
@@ -311,6 +381,8 @@ function ensureMesh() {
         onTrack: handleRemoteTrack,
         onState: (userId, state) => {
             const media = mediaOf(userId);
+            if (state.screen && !media.state.screen) playCallSound('share');
+            remoteAudio?.setSharing(userId, !!state.screen && !!state.screenAudio);
             media.direct = true; // comes from the peer itself: outranks the server's relay
             media.state = { ...media.state, ...state };
             renderRemoteMedia(userId);
@@ -337,9 +409,10 @@ function mediaOf(userId) {
 
 function localMediaState() {
     return {
-        muted: !!microphone?.track && !microphone.track.enabled,
+        muted: micMuted,
         camera: !!localCameraTrack(),
-        screen: !!screenStream
+        screen: !!screenStream,
+        screenAudio: shareAudio.on
     };
 }
 
@@ -352,13 +425,17 @@ async function syncLocalTracks() {
     await Promise.all([
         mesh.setTrack('audio', microphone?.track || null),
         mesh.setTrack('camera', localCameraTrack()),
-        mesh.setTrack('screen', screenStream?.getVideoTracks?.()[0] || null)
+        mesh.setTrack('screen', screenStream?.getVideoTracks?.()[0] || null),
+        mesh.setTrack('screenAudio', shareAudio.track)
     ]);
 }
 
 /** Adds somebody to the call. offer=true when we were in the call before them. */
 function addCallParticipant(user, offer) {
+    const known = callParticipants.has(normalizePeerId(user?.id));
     const participant = upsertCallParticipant(user);
+    // The first one is covered by showActiveCall().
+    if (participant && !known && offer && currentCall?.active) playCallSound('join');
     if (!participant || !currentCall?.id || !microphone?.track) return;
     ensureRemoteTile(participant.id, participant.displayName, participant.avatarUrl);
     (currentCall.seen ||= new Set()).add(participant.id);
@@ -374,6 +451,10 @@ function handleRemoteTrack(userId, kind, track) {
     if (kind === 'audio') {
         remoteAudio.play(userId, track);
         startSpeakingMonitor(`remote-${userId}`, `remote-tile-${userId}`, () => mesh?.audioLevel(userId));
+        return;
+    }
+    if (kind === 'screenAudio') {
+        remoteAudio.playShare(userId, track);
         return;
     }
     mediaOf(userId)[kind] = track;
@@ -432,6 +513,8 @@ function createScreenTile(userId) {
     const tile = document.createElement('div');
     tile.className = 'video-tile screen-tile';
     tile.id = `screen-tile-${userId}`;
+    tile.dataset.voicePerson = String(userId);
+    tile.dataset.voiceName = callParticipants.get(userId)?.displayName || 'Katılımcı';
     tile.dataset.order = '1';
     tile.innerHTML = `
         <video autoplay playsinline muted></video>
@@ -592,7 +675,7 @@ function startSpeakingMonitor(key, tileId, level) {
 }
 
 function monitorLocalSpeaking() {
-    startSpeakingMonitor('local', 'local-tile', () => microphone?.level());
+    startSpeakingMonitor('local', 'local-tile', () => (microphone?.track?.enabled ? microphone.voiceLevel() : 0));
 }
 
 function teardownSpeakingMonitors() {
@@ -605,6 +688,7 @@ async function init() {
     
     // Cache DOM elements
     cacheElements();
+    setupCallHost();
     
     // Hide loading
     hideLoading();
@@ -613,7 +697,8 @@ async function init() {
         // Get current user
         currentUser = await window.electronAPI.store.get('user');
         if (!currentUser) {
-            window.electronAPI.navigate('login');
+            if (callEmbedded) tellCallHost({ type: 'aethro-call-close' });
+            else window.electronAPI.navigate('login');
             return;
         }
         
@@ -699,6 +784,10 @@ async function checkCallData() {
     if (incomingCall) {
         console.log('Found incoming call:', incomingCall);
         await window.electronAPI.store.delete('incomingCall');
+        if (incomingCall.join) {
+            joinOngoingCall(incomingCall);
+            return;
+        }
         showIncomingCall(incomingCall);
         return;
     }
@@ -737,6 +826,8 @@ function setupEventListeners() {
     
     // Active call buttons
     document.getElementById('toggle-mic-btn')?.addEventListener('click', toggleMicrophone);
+    document.getElementById('toggle-deafen-btn')?.addEventListener('click', toggleDeafen);
+    document.getElementById('share-audio-toggle')?.addEventListener('click', toggleShareAudio);
     document.getElementById('toggle-camera-btn')?.addEventListener('click', toggleCamera);
     document.getElementById('toggle-screen-share-btn')?.addEventListener('click', toggleScreenShare);
     document.getElementById('toggle-participants-btn')?.addEventListener('click', toggleParticipantsPanel);
@@ -814,7 +905,8 @@ function setupSocketListeners() {
 
     // Called again while the previous call's end screen is still open
     window.socketManager.on('incoming-call', (data) => {
-        if (currentCall?.over) showIncomingCall(data);
+        // Embedded, the main page opens a fresh frame for it.
+        if (currentCall?.over && !callEmbedded) showIncomingCall(data);
     });
 
     // Somebody joined (or the server confirmed that we did)
@@ -891,7 +983,7 @@ function setupSocketListeners() {
         const reasons = { declined: 'Kimse aramaya katılmadı', expired: 'Arama sona ermiş', elsewhere: 'Arama başka bir cihazda yanıtlandı' };
         // Answered on another device: only the ringing windows stop.
         if (data.reason === 'elsewhere' && currentCall.joined) return;
-        showCallEnded(reasons[data.reason] || 'Arama sonlandırıldı');
+        showCallEnded(reasons[data.reason] || data.message || 'Arama sonlandırıldı');
     });
     
     // Call timeout
@@ -916,6 +1008,7 @@ function setupSocketListeners() {
         }
         if (!callParticipants.has(leftId)) return;
         removeCallParticipant(leftId);
+        if (callParticipants.size) playCallSound('leave');
         updateParticipantsList();
         if (callParticipants.size === 0) {
             endBecauseAlone();
@@ -1124,6 +1217,19 @@ async function checkStillRinging() {
     if (ringing === false && currentCall === call && !call.joined) showCallEnded('Arayan vazgeçti');
 }
 
+/** A group call that is going on already (group-calls.js): straight in, without ringing. */
+function joinOngoingCall(data) {
+    currentCall = {
+        id: data.callId,
+        callType: data.callType || 'voice',
+        conversationId: data.conversationId || null,
+        isInitiator: false,
+        isGroupCall: true
+    };
+    remoteUser = { id: null, displayName: data.groupName || 'Grup araması', avatarUrl: data.groupAvatarUrl ? getAvatarUrl(data.groupAvatarUrl) : DEFAULT_AVATAR };
+    acceptCall();
+}
+
 async function acceptCall() {
     console.log('📞 Accepting call');
     stopRingtone();
@@ -1173,6 +1279,8 @@ function showActiveCall() {
     }
     console.log('📞 Showing active call');
     currentCall.active = true;
+    playCallSound('join');
+    if (pushToTalk) window.CallAudio.pushToTalkHint().then(showCallNotice);
 
     const localAvatarUrl = getAvatarUrl(currentUser?.avatarUrl || currentUser?.avatar_url) || DEFAULT_AVATAR;
     if (elements.localAvatar) {
@@ -1206,6 +1314,7 @@ function showCallEnded(message = 'Arama Sonlandı') {
     console.log('📞 Call ended:', message);
 
     stopRingtone();
+    if (currentCall?.active) playCallSound('leave');
     const others = [...callParticipants.keys()];
     if (currentCall) {
         currentCall.over = true;
@@ -1221,6 +1330,7 @@ function showCallEnded(message = 'Arama Sonlandı') {
     if (againBtn) againBtn.textContent = canRejoinCall() ? 'Aramaya Geri Dön' : 'Tekrar Ara';
 
     // Show ended screen
+    endedMessage = message;
     showScreen('ended');
 }
 
@@ -1261,24 +1371,76 @@ function callAgain() {
 
 function closeWindow() {
     cleanup();
-    window.electronAPI.navigate('main');
+    if (callEmbedded) tellCallHost({ type: 'aethro-call-close' });
+    else window.electronAPI.navigate('main');
 }
 
 // ============ MEDIA CONTROLS ============
 
 function toggleMicrophone() {
-    const track = microphone?.track;
-    if (!track) return;
-    track.enabled = !track.enabled;
+    if (!microphone?.track) return;
+    micMuted = !micMuted;
+    mutedByDeafen = false;
+    // Talking without hearing anyone is never what the button press meant.
+    if (!micMuted && deafened) {
+        deafened = false;
+        remoteAudio?.set({ muted: false });
+    }
+    playCallSound(micMuted ? 'mute' : 'unmute');
+    publishMicrophone();
+}
+
+function toggleDeafen() {
+    if (!microphone?.track) return;
+    deafened = !deafened;
+    if (deafened && !micMuted) micMuted = mutedByDeafen = true;
+    else if (!deafened && mutedByDeafen) micMuted = mutedByDeafen = false;
+    remoteAudio?.set({ muted: deafened });
+    playCallSound(deafened ? 'deafen' : 'undeafen');
+    publishMicrophone();
+}
+
+function publishMicrophone() {
     updateMicrophoneUI();
     emitMediaState('audio');
     updateParticipantsList();
 }
 
+function setPushToTalk(enabled) {
+    pushToTalk = enabled;
+    setTalking(false, 0);
+}
+
+function setTalking(down, delay = window.CallAudio.TALK_RELEASE_MS) {
+    clearTimeout(talkTimer);
+    if (!down && delay) {
+        talkTimer = setTimeout(() => setTalking(false, 0), delay); // the last syllable
+        return;
+    }
+    talking = down;
+    applyMicrophoneState();
+}
+
+function applyMicrophoneState() {
+    if (microphone?.track) microphone.track.enabled = !micMuted && (!pushToTalk || talking);
+}
+
+/** The main page plays it when we are its frame, which is gone right after hanging up. */
+function playCallSound(name) {
+    if (deafened && ['join', 'leave', 'share'].includes(name) && !currentCall?.over) return;
+    if (callEmbedded) tellCallHost({ type: 'aethro-voice-sound', name });
+    else window.VoiceSounds?.play(name);
+}
+
 function updateMicrophoneUI() {
-    const muted = !!microphone?.track && !microphone.track.enabled;
+    applyMicrophoneState();
+    const muted = micMuted;
+    const deafenBtn = document.getElementById('toggle-deafen-btn');
+    deafenBtn?.classList.toggle('muted', deafened);
+    deafenBtn?.setAttribute('aria-pressed', String(deafened));
     document.getElementById('toggle-mic-btn')?.classList.toggle('muted', muted);
     document.getElementById('local-tile')?.classList.toggle('is-muted', muted);
+    publishCallState();
 }
 
 function emitMediaState(kind) {
@@ -1325,7 +1487,7 @@ async function addCameraTrack() {
         
         if (permissionStatus && permissionStatus.state === 'denied') {
             console.error('Camera permission denied');
-            alert('Kamera izni verilmedi. Lütfen tarayıcı ayarlarından kamera iznini etkinleştirin.');
+            showCallNotice('Kamera izni verilmedi. Lütfen tarayıcı ayarlarından kamera iznini etkinleştirin.');
             return;
         }
         
@@ -1352,11 +1514,11 @@ async function addCameraTrack() {
         console.error('Error adding camera:', error);
         
         if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
-            alert('Kamera izni verilmedi. Lütfen sistem ayarlarından kamera iznini etkinleştirin.');
+            showCallNotice('Kamera izni verilmedi. Lütfen sistem ayarlarından kamera iznini etkinleştirin.');
         } else if (error.name === 'NotFoundError') {
-            alert('Kamera bulunamadı. Lütfen bir kamera bağlayın.');
+            showCallNotice('Kamera bulunamadı. Lütfen bir kamera bağlayın.');
         } else {
-            alert('Kamera açılırken bir hata oluştu: ' + error.message);
+            showCallNotice('Kamera açılırken bir hata oluştu: ' + error.message);
         }
     }
 }
@@ -1371,15 +1533,46 @@ function updateCameraUI(isOn) {
 
 // Screen share state
 let screenStream = null;
+const shareAudio = new window.ShareAudio({
+    onChange: publishShareAudio,
+    onProblem: (text) => showCallNotice(text)
+});
+
+async function publishShareAudio() {
+    updateShareAudioUI();
+    await syncLocalTracks();
+    mesh?.setState(localMediaState());
+}
+
+function toggleShareAudio() {
+    if (screenStream) shareAudio.toggle();
+    else {
+        window.ShareAudio.wanted = !window.ShareAudio.wanted; // for the next share
+        updateShareAudioUI();
+    }
+}
+
+function updateShareAudioUI() {
+    const on = screenStream ? shareAudio.on : window.ShareAudio.wanted;
+    document.getElementById('share-audio-switch')?.classList.toggle('active', on);
+    document.getElementById('share-audio-toggle')?.setAttribute('aria-checked', String(on));
+    updateStreamHeader();
+}
 
 async function toggleScreenShare() {
     if (callBusy.screen) return;
     callBusy.screen = true;
     try {
         if (screenStream) await stopScreenShare();
+        else if (window.ShareAudio.inBrowser) await shareFromBrowser();
         else await showScreenPicker();
     } catch (error) {
         console.error('Screen share failed:', error);
+        if (window.ShareAudio.inBrowser) {
+            showCallNotice(error?.name === 'NotSupportedError'
+                ? 'Bu tarayıcı ekran paylaşımını desteklemiyor.'
+                : 'Ekran paylaşılamadı. Başka bir ekran veya sekme deneyin.');
+        }
     } finally {
         callBusy.screen = false;
     }
@@ -1389,6 +1582,7 @@ async function stopScreenShare() {
     if (!screenStream) return;
     screenStream.getTracks().forEach((track) => track.stop());
     screenStream = null;
+    shareAudio.stop();
     updateScreenShareUI();
     window.socketManager.socket?.emit('call:screen-share-stop', { callId: currentCall?.id });
     emitMediaState('video');
@@ -1407,7 +1601,7 @@ function updateScreenShareUI() {
     document.getElementById('local-tile')?.classList.toggle('is-presenting', live);
     showTrack(elements.screenShareVideo, screenStream?.getVideoTracks()[0] || null);
     elements.screenShareView?.classList.toggle('hidden', !live);
-    updateStreamHeader();
+    updateShareAudioUI();
     updateParticipantsList();
 }
 
@@ -1470,6 +1664,7 @@ async function showScreenPicker() {
                         </div>
                     </div>
                 </div>
+                ${window.ShareAudio.desktop ? `<label class="share-audio-choice"><input type="checkbox" ${window.ShareAudio.wanted ? 'checked' : ''}><span>Sesi de paylaş<small></small></span></label>` : ''}
                 <div class="screen-picker-actions">
                     <button class="picker-btn" type="button" data-action="cancel">İptal</button>
                     <button class="picker-btn primary" type="button" data-action="start" disabled>Yayına başla</button>
@@ -1486,6 +1681,12 @@ async function showScreenPicker() {
         modal.querySelectorAll('.screen-picker-tab').forEach((tab) => {
             tab.classList.toggle('active', tab.dataset.tab === activeTab);
         });
+        const hint = modal.querySelector('.share-audio-choice small');
+        if (hint) {
+            hint.textContent = activeTab === 'screens'
+                ? 'Bilgisayarın sesi gider, aramadaki sesler gitmez.'
+                : 'Yalnızca seçtiğin uygulamanın sesi gider.';
+        }
         grid.innerHTML = list.length
             ? list.map((source) => `
                 <button class="screen-picker-item${source.id === selectedId ? ' selected' : ''}" type="button" data-source-id="${escapeCallText(source.id)}">
@@ -1525,6 +1726,8 @@ async function showScreenPicker() {
             if (fpsSelect) fpsSelect.value = String(draft.frameRate);
             saveQualityPreferences();
             const sourceId = selectedId;
+            const audioChoice = modal.querySelector('.share-audio-choice input');
+            if (audioChoice) window.ShareAudio.wanted = audioChoice.checked;
             close(true);
             await startScreenShare(sourceId);
         };
@@ -1593,6 +1796,13 @@ async function captureDesktopSource(sourceId, quality) {
     throw lastError || new Error('Ekran yakalanamadı');
 }
 
+/** Browsers show a picker of their own. */
+async function shareFromBrowser() {
+    const call = currentCall;
+    const stream = await window.ShareAudio.captureInBrowser(streamQualitySettings);
+    if (stream) await publishScreenShare(call, stream, { track: stream.getAudioTracks()[0] || null });
+}
+
 async function startScreenShare(sourceId) {
     const quality = streamQualitySettings || { width: 1920, height: 1080, frameRate: 30 };
     const call = currentCall;
@@ -1601,9 +1811,13 @@ async function startScreenShare(sourceId) {
         stream = await captureDesktopSource(sourceId, quality);
     } catch (captureError) {
         console.error('Screen capture failed:', captureError);
-        alert('Bu ekran paylaşılamadı (' + (captureError?.name || 'hata') + '). Başka bir ekran veya pencere deneyin.');
+        showCallNotice('Bu ekran paylaşılamadı (' + (captureError?.name || 'hata') + '). Başka bir ekran veya pencere deneyin.');
         return;
     }
+    await publishScreenShare(call, stream, { sourceId });
+}
+
+async function publishScreenShare(call, stream, audioSource) {
     if (!call || currentCall !== call || call.over) {
         stream.getTracks().forEach((track) => track.stop()); // the call ended while picking
         return;
@@ -1616,7 +1830,11 @@ async function startScreenShare(sourceId) {
     updateScreenShareUI();
     await syncLocalTracks();
     emitMediaState('video');
+    playCallSound('share');
     await applyStreamQualityToActiveShare();
+    if (screenStream !== stream) return;
+    await shareAudio.start(audioSource, window.ShareAudio.wanted || !!audioSource.track);
+    await publishShareAudio();
 }
 
 // --- Screen share header ---------------------------------------------------
@@ -1632,7 +1850,7 @@ function updateStreamHeader() {
     if (elements.screenShareUser) elements.screenShareUser.textContent = text;
     const qualityDisplay = document.getElementById('stream-quality');
     if (qualityDisplay) {
-        qualityDisplay.textContent = screenStream ? localStreamQualityText() : '';
+        qualityDisplay.textContent = screenStream ? `${localStreamQualityText()}${shareAudio.on ? '' : ' · sessiz'}` : '';
         qualityDisplay.classList.toggle('hidden', !screenStream);
     }
 }
@@ -1688,7 +1906,7 @@ function updateParticipantsList() {
             ? document.getElementById('local-tile')?.classList.contains('is-muted')
             : getTileForUser(p.id)?.classList.contains('is-muted');
         return `
-            <div class="participant-item ${p.isSelf ? 'self' : ''}">
+            <div class="participant-item ${p.isSelf ? 'self' : ''}"${p.isSelf ? '' : ` data-voice-person="${escapeCallText(p.id)}" data-voice-name="${escapeCallText(p.name || 'Katılımcı')}"`}>
                 <div class="avatar avatar-sm">
                     <img src="${escapeCallText(p.avatar || DEFAULT_AVATAR)}" alt="">
                 </div>
@@ -1700,7 +1918,9 @@ function updateParticipantsList() {
         `;
     }).join('');
 
+    window.voiceUserMenu?.mark();
     updateVideoGridLayout();
+    publishCallState();
 }
 
 // Dropdown functions
@@ -1724,15 +1944,22 @@ function closeAllDropdowns() {
 }
 
 async function toggleNoiseSuppression() {
-    await toggleMicrophoneProcessing('noise-toggle', 'noiseSuppression', 'voiceNoiseSuppression');
+    await applyNoiseSuppression(!document.getElementById('noise-toggle')?.classList.contains('active'));
 }
 
-// Chromium only applies these when a microphone is opened, so reopen it.
-async function toggleMicrophoneProcessing(toggleId, option, storeKey) {
-    const toggle = document.getElementById(toggleId);
-    const enabled = !toggle?.classList.contains('active');
-    toggle?.classList.toggle('active', enabled);
-    window.electronAPI.store.set(storeKey, enabled);
+async function applyNoiseSuppression(enabled, save = true) {
+    await applyMicrophoneProcessing('noise-toggle', 'noiseSuppression', 'voiceNoiseSuppression', enabled, save);
+}
+
+// Noise suppression switches on the spot. Chromium applies the echo setting only when
+// a microphone is opened, so that one reopens it.
+async function applyMicrophoneProcessing(toggleId, option, storeKey, enabled, save) {
+    document.getElementById(toggleId)?.classList.toggle('active', enabled);
+    if (save) {
+        window.CallAudio.saveVoicePreference(storeKey, enabled);
+        tellCallHost({ type: 'aethro-voice-setting', key: storeKey, value: enabled });
+    }
+    publishCallState();
     try {
         await microphone?.change({ [option]: enabled });
     } catch (error) {
@@ -1741,7 +1968,8 @@ async function toggleMicrophoneProcessing(toggleId, option, storeKey) {
 }
 
 async function toggleEchoCancellation() {
-    await toggleMicrophoneProcessing('echo-toggle', 'echoCancellation', 'voiceEchoCancellation');
+    const enabled = !document.getElementById('echo-toggle')?.classList.contains('active');
+    await applyMicrophoneProcessing('echo-toggle', 'echoCancellation', 'voiceEchoCancellation', enabled, true);
 }
 
 // Toggle stats display
@@ -1983,11 +2211,11 @@ async function switchAudioInput(deviceId) {
     try {
         await microphone?.change({ deviceId });
         await window.electronAPI.store.set('voiceInputDeviceId', deviceId || '');
-        console.log('Switched to microphone:', microphone?.track?.label);
+        console.log('Switched to microphone:', microphone?.label);
         closeAllDropdowns();
     } catch (error) {
         console.error('Error switching microphone:', error);
-        alert('Bu mikrofon açılamadı. Başka bir uygulama kullanıyor olabilir.');
+        showCallNotice('Bu mikrofon açılamadı. Başka bir uygulama kullanıyor olabilir.');
     }
 }
 
@@ -2043,6 +2271,7 @@ async function getMedia(call) {
     const preferences = await window.CallAudio.loadAudioPreferences();
     if (stale()) return null;
     preferredSpeakerId = preferences.speakerId;
+    pushToTalk = preferences.pushToTalk;
     document.getElementById('noise-toggle')?.classList.toggle('active', preferences.microphone.noiseSuppression);
     document.getElementById('echo-toggle')?.classList.toggle('active', preferences.microphone.echoCancellation);
 
@@ -2066,6 +2295,7 @@ async function getMedia(call) {
         throw error;
     }
     if (stale()) return giveUp();
+    applyMicrophoneState();
 
     // The microphone track lives in `microphone`; this stream holds the camera.
     const stream = new MediaStream();
@@ -2117,14 +2347,19 @@ function showScreen(screenName) {
         screen.style.display = 'flex';
         console.log(`📺 Showing screen: ${screenName}`);
     }
+    callPhase = screenName;
+    publishCallState();
 }
 
 function startCallTimer() {
     callDuration = 0;
+    callStartedAt = Date.now();
     if (callTimer) clearInterval(callTimer);
+    publishCallState();
     
     callTimer = setInterval(() => {
-        callDuration++;
+        // From the clock: timers run late while the window is in the background.
+        callDuration = Math.floor((Date.now() - callStartedAt) / 1000);
         if (elements.callTimer) {
             elements.callTimer.textContent = formatDuration(callDuration);
         }
@@ -2215,6 +2450,9 @@ function cleanup() {
         screenStream.getTracks().forEach(track => track.stop());
         screenStream = null;
     }
+    shareAudio.stop();
+    clearTimeout(talkTimer);
+    micMuted = deafened = mutedByDeafen = talking = false;
     
     // Microphone, connections and playback
     mesh?.close();

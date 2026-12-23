@@ -56,6 +56,7 @@ coverage/
 release/
 *.dmg
 *.exe
+!client/native/share-audio.exe
 *.AppImage
 *.deb
 *.rpm

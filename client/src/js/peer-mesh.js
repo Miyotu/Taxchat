@@ -54,6 +54,18 @@ function sdpSession(description) {
     return /^o=\S+ (\S+)/m.exec(description?.sdp || '')?.[1] || null;
 }
 
+// Speech is mono; what goes with a screen share (music, games) wants stereo and more bits.
+// It is always the second audio line.
+function stereoShareAudio(sdp) {
+    let audioLines = 0;
+    return sdp.split(/(?=^m=)/m).map((section) => {
+        if (!section.startsWith('m=audio') || ++audioLines !== 2) return section;
+        const opus = /^a=rtpmap:(\d+) opus\/48000/im.exec(section)?.[1];
+        if (!opus || /stereo=1/.test(section)) return section;
+        return section.replace(new RegExp(`^(a=fmtp:${opus} [^\\r\\n]*)`, 'm'), '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000');
+    }).join('');
+}
+
 class PeerMesh {
     /**
      * @param {object} o
@@ -61,14 +73,14 @@ class PeerMesh {
      * @param {(userId, offer) => void} o.sendOffer
      * @param {(userId, answer) => void} o.sendAnswer
      * @param {(userId, candidate) => void} o.sendIce
-     * @param {(userId, kind: 'audio'|'camera'|'screen', track) => void} o.onTrack
+     * @param {(userId, kind: 'audio'|'camera'|'screen'|'screenAudio', track) => void} o.onTrack
      * @param {(userId, state) => void} o.onState        remote mute/camera/screen state
      * @param {(userId, connectionState) => void} o.onConnection
      */
     constructor(o) {
         this.o = o;
         this.peers = new Map();
-        this.local = { audio: null, camera: null, screen: null };
+        this.local = { audio: null, camera: null, screen: null, screenAudio: null };
         this.state = {};
         this.timer = null;
     }
@@ -98,7 +110,7 @@ class PeerMesh {
 
     close() {
         [...this.peers.keys()].forEach((id) => this.drop(id));
-        this.local = { audio: null, camera: null, screen: null };
+        this.local = { audio: null, camera: null, screen: null, screenAudio: null };
         this.state = {};
         clearInterval(this.timer);
         this.timer = null;
@@ -173,6 +185,12 @@ class PeerMesh {
             peer.legacy = !/recv$/.test(peer.lines.screen?.currentDirection || '');
             await this.flushIce(peer);
             await this.applyTracks(peer);
+            // They know the line for share sound: open it in our direction as well.
+            const share = peer.lines.screenAudio;
+            if (answer.shareAudio && share?.direction === 'recvonly') {
+                share.direction = 'sendrecv';
+                await this.sendOffer(peer);
+            }
         });
     }
 
@@ -220,7 +238,7 @@ class PeerMesh {
     openConnection(peer) {
         const pc = new RTCPeerConnection(RTC_CONFIG);
         peer.pc = pc;
-        peer.lines = { audio: null, camera: null, screen: null };
+        peer.lines = { audio: null, camera: null, screen: null, screenAudio: null };
         peer.legacy = false;
         peer.remoteSession = null;
         peer.since = Date.now();
@@ -231,10 +249,11 @@ class PeerMesh {
         pc.ontrack = (event) => {
             if (peer.pc !== pc) return;
             if (event.track.kind === 'audio') {
-                this.o.onTrack(peer.id, 'audio', event.track);
+                const audio = this.linesOf(pc, 'audio');
+                this.o.onTrack(peer.id, audio.indexOf(event.transceiver) > 0 ? 'screenAudio' : 'audio', event.track);
                 return;
             }
-            const video = this.videoLines(pc);
+            const video = this.linesOf(pc, 'video');
             this.o.onTrack(peer.id, video.indexOf(event.transceiver) > 0 ? 'screen' : 'camera', event.track);
         };
         pc.onconnectionstatechange = () => {
@@ -273,8 +292,8 @@ class PeerMesh {
         try { pc.close(); } catch (_) {}
     }
 
-    videoLines(pc) {
-        return pc.getTransceivers().filter((line) => line.receiver?.track?.kind === 'video');
+    linesOf(pc, kind) {
+        return pc.getTransceivers().filter((line) => line.receiver?.track?.kind === kind);
     }
 
     async offer(peer) {
@@ -283,8 +302,18 @@ class PeerMesh {
         peer.lines.audio = pc.addTransceiver('audio', { direction: 'sendrecv' });
         peer.lines.camera = pc.addTransceiver('video', { direction: 'sendrecv' });
         peer.lines.screen = pc.addTransceiver('video', { direction: 'sendrecv' });
+        // Receive only at first: older clients play whatever audio is offered to them last
+        // as the voice. Whoever knows this line says so in the answer.
+        peer.lines.screenAudio = pc.addTransceiver('audio', { direction: 'recvonly' });
         await this.applyTracks(peer);
-        await pc.setLocalDescription(await pc.createOffer());
+        await this.sendOffer(peer);
+    }
+
+    async sendOffer(peer) {
+        const { pc } = peer;
+        const offer = await pc.createOffer();
+        peer.since = Date.now();
+        await pc.setLocalDescription({ type: 'offer', sdp: stereoShareAudio(offer.sdp) });
         this.o.sendOffer(peer.id, { type: 'offer', sdp: pc.localDescription.sdp });
     }
 
@@ -301,9 +330,9 @@ class PeerMesh {
         await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
         peer.remoteSession = session;
 
-        const audio = pc.getTransceivers().find((line) => line.receiver?.track?.kind === 'audio');
-        const video = this.videoLines(pc);
-        peer.lines = { audio: audio || null, camera: video[0] || null, screen: video[1] || null };
+        const audio = this.linesOf(pc, 'audio');
+        const video = this.linesOf(pc, 'video');
+        peer.lines = { audio: audio[0] || null, camera: video[0] || null, screen: video[1] || null, screenAudio: audio[1] || null };
         // Older clients copy our second video line when they renegotiate: once legacy, always legacy.
         peer.legacy = peer.legacy || !video[1];
         Object.values(peer.lines).forEach((line) => {
@@ -311,8 +340,9 @@ class PeerMesh {
         });
         await this.applyTracks(peer);
         await this.flushIce(peer);
-        await pc.setLocalDescription(await pc.createAnswer());
-        this.o.sendAnswer(peer.id, { type: 'answer', sdp: pc.localDescription.sdp, answers: session });
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription({ type: 'answer', sdp: stereoShareAudio(answer.sdp) });
+        this.o.sendAnswer(peer.id, { type: 'answer', sdp: pc.localDescription.sdp, answers: session, shareAudio: true });
     }
 
     async flushIce(peer) {
@@ -331,11 +361,12 @@ class PeerMesh {
     async applyTracks(peer) {
         const lines = peer.lines;
         if (!lines) return;
-        const { audio, camera, screen } = this.local;
+        const { audio, camera, screen, screenAudio } = this.local;
         const wanted = [
             [lines.audio, audio],
             [lines.camera, peer.legacy ? (screen || camera) : camera],
-            [lines.screen, peer.legacy ? null : screen]
+            [lines.screen, peer.legacy ? null : screen],
+            [lines.screenAudio, screenAudio]
         ];
         await Promise.all(wanted.map(async ([line, track]) => {
             if (!line || line.stopped || line.sender.track === track) return;
@@ -386,14 +417,39 @@ class PeerMesh {
     }
 }
 
+// --- Volume per person ----------------------------------------------------------
+// What this user chose for somebody else, kept on this device: { volume: 0..2, muted }.
+const USER_VOLUMES_KEY = 'aethrowire.userVolumes';
+
+function readUserVolumes() {
+    try { return JSON.parse(localStorage.getItem(USER_VOLUMES_KEY)) || {}; } catch (_) { return {}; }
+}
+
+function getUserVolume(userId) {
+    const saved = readUserVolumes()[String(userId)] || {};
+    const volume = Number(saved.volume ?? 1);
+    return { volume: Number.isFinite(volume) ? Math.max(0, Math.min(2, volume)) : 1, muted: !!saved.muted };
+}
+
+function setUserVolume(userId, patch) {
+    const all = readUserVolumes();
+    const next = { ...getUserVolume(userId), ...patch };
+    if (next.volume === 1 && !next.muted) delete all[String(userId)];
+    else all[String(userId)] = next;
+    try { localStorage.setItem(USER_VOLUMES_KEY, JSON.stringify(all)); } catch (_) {}
+}
+
 // --- Remote audio playback ----------------------------------------------------
 // Each voice is copied to both output channels and played through its own <audio>
 // element. If Web Audio is not delivering (suspended context, driver trouble) while
 // WebRTC says the person is talking, the element plays the track directly instead.
+const shareKey = (userId) => `share-${normalizeId(userId)}`;
+
 class RemoteAudio {
     constructor(levelOf) {
         this.levelOf = levelOf;
         this.voices = new Map();
+        this.shares = new Set(); // people whose share has sound right now
         this.context = null;
         this.volume = 1;
         this.muted = false;
@@ -401,9 +457,23 @@ class RemoteAudio {
         this.timer = null;
     }
 
-    play(userId, track) {
+    /** Sound of somebody's screen share. Its volume is kept apart from the voice. */
+    playShare(userId, track) {
+        this.play(shareKey(userId), track, true);
+    }
+
+    setSharing(userId, hasSound) {
+        this.shares[hasSound ? 'add' : 'delete'](normalizeId(userId));
+    }
+
+    hasShareSound(userId) {
         const id = normalizeId(userId);
-        this.stop(id);
+        return this.shares.has(id) && this.voices.has(shareKey(id));
+    }
+
+    play(userId, track, share = false) {
+        const id = normalizeId(userId);
+        this.stopPlaying(id);
         const stream = new MediaStream([track]);
         // A remote track must be attached to an element or Chromium feeds Web Audio silence.
         const feed = new Audio();
@@ -413,11 +483,13 @@ class RemoteAudio {
         const out = new Audio();
         out.autoplay = true;
         out.dataset.voiceUser = String(id);
-        const voice = { stream, feed, out, nodes: null, direct: false, silentFor: 0 };
+        const voice = { id, stream, feed, out, nodes: null, direct: false, silentFor: 0 };
         this.voices.set(id, voice);
         feed.hidden = out.hidden = true;
         document.body.append(feed, out);
-        this.route(voice);
+        // Share sound keeps its two channels and needs no watching.
+        if (share) this.playDirect(voice);
+        else this.route(voice);
         this.apply(voice);
         if (!this.timer) this.timer = setInterval(() => this.check(), 250);
     }
@@ -430,16 +502,19 @@ class RemoteAudio {
             const mono = this.context.createGain();
             mono.channelCount = 1;
             mono.channelCountMode = 'explicit';
+            // After the meter: a person turned down here still counts as speaking.
+            const personal = this.context.createGain();
             const both = this.context.createChannelMerger(2);
             const meter = this.context.createAnalyser();
             meter.fftSize = 1024;
             const destination = this.context.createMediaStreamDestination();
             source.connect(mono);
             mono.connect(meter);
-            mono.connect(both, 0, 0);
-            mono.connect(both, 0, 1);
+            mono.connect(personal);
+            personal.connect(both, 0, 0);
+            personal.connect(both, 0, 1);
             both.connect(destination);
-            voice.nodes = { source, mono, both, meter, destination };
+            voice.nodes = { source, mono, personal, both, meter, destination };
             voice.out.srcObject = destination.stream;
         } catch (error) {
             console.warn('🔊 Web Audio playback unavailable:', error);
@@ -456,6 +531,7 @@ class RemoteAudio {
         });
         voice.nodes = null;
         voice.out.srcObject = voice.stream;
+        this.apply(voice);
         voice.out.play().catch(() => {});
     }
 
@@ -478,8 +554,12 @@ class RemoteAudio {
     }
 
     apply(voice) {
+        const own = getUserVolume(voice.id);
+        const gain = own.muted ? 0 : own.volume;
         voice.out.muted = this.muted;
-        voice.out.volume = this.volume;
+        if (voice.nodes) voice.nodes.personal.gain.value = gain;
+        // Without Web Audio an element cannot go above 100%.
+        voice.out.volume = voice.nodes ? this.volume : Math.min(1, this.volume * gain);
         if (typeof voice.out.setSinkId === 'function' && (voice.out.sinkId || '') !== this.sinkId) {
             voice.out.setSinkId(this.sinkId).catch((error) => {
                 // Unplugged headset: keep talking on the default output.
@@ -495,8 +575,21 @@ class RemoteAudio {
         this.voices.forEach((voice) => this.apply(voice));
     }
 
+    /** After setUserVolume(). */
+    refresh(userId) {
+        const voice = this.voices.get(normalizeId(userId));
+        if (voice) this.apply(voice);
+    }
+
+    /** Somebody left: voice and share sound. */
     stop(userId) {
         const id = normalizeId(userId);
+        this.shares.delete(id);
+        this.stopPlaying(id);
+        this.stopPlaying(shareKey(id));
+    }
+
+    stopPlaying(id) {
         const voice = this.voices.get(id);
         if (!voice) return;
         this.voices.delete(id);
@@ -510,7 +603,8 @@ class RemoteAudio {
     }
 
     close() {
-        [...this.voices.keys()].forEach((id) => this.stop(id));
+        [...this.voices.keys()].forEach((id) => this.stopPlaying(id));
+        this.shares.clear();
         clearInterval(this.timer);
         this.timer = null;
         this.context?.close().catch(() => {});
@@ -519,29 +613,52 @@ class RemoteAudio {
 }
 
 // --- Microphone -----------------------------------------------------------------
-// The browser's own echo/noise/level processing is used and its track is sent as is.
-// (The old extra noise gate muted people with a quiet microphone.)
+// Two ways out of the microphone:
+//   noise suppression on:  microphone -> RNNoise (noise-worklet.js) -> sent track
+//   noise suppression off: the microphone's own track is sent as is
+// Switching only swaps the sent track. If the worklet cannot run, the browser's weaker
+// noise suppression takes over, so nobody is ever muted by a broken audio graph.
+// (An old volume gate muted people with a quiet microphone. RNNoise is no such gate.)
+const NOISE_WORKLET_URL = new URL('noise-worklet.js?v=20261223.1', document.currentScript.src).href;
+const SUPPRESSOR_START_MS = 4000;
+const SUPPRESSOR_SILENT_TICKS = 12; // 3 s without a sign of life
+
 class Microphone {
-    constructor({ onTrack, onProblem } = {}) {
+    constructor({ onTrack, onProblem, onTick } = {}) {
         this.onTrack = onTrack;
         this.onProblem = onProblem;
-        this.track = null;
+        this.onTick = onTick; // about every 60 ms, also while the window is in the background
+        this.track = null; // what is sent
+        this.raw = null; // what the device gives
         this.options = {};
         this.context = null;
         this.meter = null;
         this.probe = null;
         this.source = null;
+        this.suppressor = null; // { node, destination, level, beats }
+        this.suppressorFailed = false;
         this.samples = new Float32Array(1024);
         this.heardSignal = false;
         this.timer = null;
         this.generation = 0;
     }
 
+    get label() {
+        return this.raw?.label || '';
+    }
+
+    get wantsSuppressor() {
+        return this.options.noiseSuppression !== false && !this.suppressorFailed;
+    }
+
     constraints() {
         const { deviceId, echoCancellation = true, noiseSuppression = true, autoGainControl = true } = this.options;
         return {
             ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-            echoCancellation, noiseSuppression, autoGainControl,
+            echoCancellation,
+            // Only as the fallback: two suppressors in a row make a voice sound thin.
+            noiseSuppression: noiseSuppression && this.suppressorFailed,
+            autoGainControl,
             channelCount: { ideal: 1 }
         };
     }
@@ -560,28 +677,68 @@ class Microphone {
     async open(options = {}, strict = false) {
         Object.assign(this.options, options);
         const generation = ++this.generation;
-        const stream = await this.capture(strict);
-        const track = stream.getAudioTracks()[0];
-        if (!track || generation !== this.generation) {
-            stream.getTracks().forEach((item) => item.stop());
-            throw new DOMException('Microphone request replaced', 'AbortError');
+        const wanted = this.constraints();
+        const browserSuppresses = wanted.noiseSuppression;
+        const processing = [wanted.echoCancellation, wanted.noiseSuppression, wanted.autoGainControl].join();
+        // While a microphone is open Chromium hands out the same processing again,
+        // whatever is asked for: a changed setting needs it closed first.
+        if (this.raw && this.processing !== processing) {
+            this.stopWatching();
+            this.raw.onended = null;
+            this.raw.stop();
         }
-        const previous = this.track;
-        track.enabled = previous ? previous.enabled : true;
-        previous?.stop();
-        this.track = track;
-        track.onended = () => {
-            if (this.track !== track) return;
-            this.onProblem?.('ended', track.label);
+        const stream = await this.capture(strict);
+        const raw = stream.getAudioTracks()[0];
+        const replaced = () => {
+            raw?.stop();
+            return new DOMException('Microphone request replaced', 'AbortError');
+        };
+        if (!raw || generation !== this.generation) throw replaced();
+        if (this.wantsSuppressor && !this.suppressor) await this.startSuppressor();
+        if (generation !== this.generation) throw replaced();
+        if (this.suppressorFailed && this.options.noiseSuppression !== false && !browserSuppresses) {
+            // It just failed for the first time: ask again, now with the browser's own.
+            raw.stop();
+            return this.open();
+        }
+        const previous = this.raw;
+        this.raw = raw;
+        this.processing = processing;
+        this.selectTrack();
+        if (previous) {
+            previous.onended = null;
+            previous.stop();
+        }
+        raw.onended = () => {
+            if (this.raw !== raw) return;
+            this.onProblem?.('ended', raw.label);
             this.options.deviceId = '';
             this.open().then(() => this.onTrack?.(this.track)).catch(() => {});
         };
-        this.watch(track);
-        return track;
+        this.watch(raw);
+        return this.track;
     }
 
     /** Changes device or processing while in a call. */
     async change(options) {
+        const onlyNoise = Object.keys(options).every((key) => key === 'noiseSuppression');
+        if (onlyNoise && !this.raw) {
+            Object.assign(this.options, options); // still opening: open() picks it up
+            return;
+        }
+        if (onlyNoise && !this.suppressorFailed) {
+            // Same microphone, other track: no gap and nothing to reconnect.
+            this.options.noiseSuppression = !!options.noiseSuppression;
+            const generation = this.generation;
+            if (this.wantsSuppressor && !this.suppressor) await this.startSuppressor();
+            if (generation !== this.generation || !this.raw) return;
+            if (!this.suppressorFailed) {
+                this.connectSuppressor();
+                this.selectTrack();
+                await this.onTrack?.(this.track);
+                return;
+            }
+        }
         // A device picked by hand must really open; on failure the current one goes on.
         const before = { ...this.options };
         try {
@@ -593,25 +750,119 @@ class Microphone {
         await this.onTrack?.(this.track);
     }
 
+    // The mute state lives on the sent track and moves with it.
+    selectTrack() {
+        const enabled = this.track ? this.track.enabled : true;
+        const suppressing = this.wantsSuppressor && !!this.suppressor;
+        this.suppressor?.node.port.postMessage({ enabled: suppressing });
+        this.track = suppressing ? this.suppressor.destination.stream.getAudioTracks()[0] : this.raw;
+        this.track.enabled = enabled;
+    }
+
+    ensureContext() {
+        if (!this.context || this.context.state === 'closed') {
+            // Firefox refuses a microphone in a context with another rate: then use its own.
+            this.context = new AudioContext(this.suppressorFailed ? {} : { sampleRate: 48000, latencyHint: 'interactive' });
+        }
+        this.context.resume().catch(() => {});
+        return this.context;
+    }
+
+    async startSuppressor() {
+        let timer = null;
+        try {
+            const context = this.ensureContext();
+            const late = new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('timed out')), SUPPRESSOR_START_MS);
+            });
+            await Promise.race([context.audioWorklet.addModule(NOISE_WORKLET_URL), late]);
+            if (context !== this.context || this.suppressor) return; // closed, or started twice
+            const node = new AudioWorkletNode(context, 'noise-suppressor', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                channelCount: 1,
+                channelCountMode: 'explicit',
+                processorOptions: { enabled: this.options.noiseSuppression !== false }
+            });
+            const destination = new MediaStreamAudioDestinationNode(context, { channelCount: 1 });
+            destination.stream.getAudioTracks()[0].contentHint = 'speech';
+            const suppressor = { node, destination, level: 0, beats: 0, missed: 0 };
+            node.port.onmessage = ({ data }) => {
+                suppressor.level = data.level;
+                suppressor.beats += 1;
+                this.onTick?.();
+            };
+            node.onprocessorerror = () => this.dropSuppressor('processor error');
+            node.connect(destination);
+            this.suppressor = suppressor;
+        } catch (error) {
+            console.warn('🎤 Noise suppression is unavailable, using the browser\'s own:', error);
+            this.suppressorFailed = true;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    connectSuppressor() {
+        if (!this.suppressor || !this.source) return;
+        this.suppressor.missed = 0;
+        this.source.connect(this.suppressor.node);
+    }
+
+    disposeSuppressor() {
+        const suppressor = this.suppressor;
+        this.suppressor = null;
+        if (!suppressor) return;
+        suppressor.node.port.onmessage = null;
+        suppressor.node.onprocessorerror = null;
+        suppressor.node.port.postMessage({ close: true });
+        suppressor.node.disconnect();
+        suppressor.destination.stream.getTracks().forEach((track) => track.stop());
+    }
+
+    // The audio graph died during a call: go on with the browser's own suppression.
+    dropSuppressor(reason) {
+        if (!this.suppressor) return;
+        console.warn('🎤 Noise suppression stopped:', reason);
+        const sending = this.track !== this.raw;
+        this.suppressorFailed = true;
+        this.selectTrack(); // back to the plain microphone at once
+        this.disposeSuppressor();
+        if (!sending) return;
+        this.onTrack?.(this.track);
+        this.open().then(() => this.onTrack?.(this.track)).catch(() => {});
+    }
+
     watch(track) {
         this.stopWatching();
         try {
             // Measure a clone: the sent track is disabled while muted and would read as silence.
             this.probe = track.clone();
             this.probe.enabled = true;
-            if (!this.context || this.context.state === 'closed') this.context = new AudioContext();
-            this.context.resume().catch(() => {});
-            this.source = this.context.createMediaStreamSource(new MediaStream([this.probe]));
-            this.meter = this.context.createAnalyser();
+            const context = this.ensureContext();
+            this.source = context.createMediaStreamSource(new MediaStream([this.probe]));
+            this.meter = context.createAnalyser();
             this.meter.fftSize = this.samples.length;
             this.source.connect(this.meter);
         } catch (error) {
             console.warn('🎤 Microphone level is unavailable:', error);
             this.meter = null;
+            if (!this.source && !this.suppressorFailed) {
+                const sending = this.track !== this.raw;
+                this.context?.close().catch(() => {});
+                this.context = null;
+                this.dropSuppressor('no input'); // opens the microphone again when it was in use
+                this.suppressorFailed = true;
+                if (!sending) this.watch(track);
+                return;
+            }
         }
+        this.connectSuppressor();
         this.heardSignal = false;
         let silentTicks = 0;
         this.timer = setInterval(() => {
+            this.checkSuppressor();
             if (this.heardSignal || !this.meter || this.context.state !== 'running') return;
             this.level();
             if (this.heardSignal) return;
@@ -619,6 +870,15 @@ class Microphone {
             // Even a quiet room is not digital silence: wrong device or blocked by the system.
             if (silentTicks === 24) this.onProblem?.('silent', track.label);
         }, 250);
+    }
+
+    checkSuppressor() {
+        const { suppressor } = this;
+        if (!suppressor || this.track === this.raw) return;
+        if (this.context.state !== 'running') this.context.resume().catch(() => {});
+        suppressor.missed = suppressor.beats ? 0 : suppressor.missed + 1;
+        suppressor.beats = 0;
+        if (suppressor.missed >= SUPPRESSOR_SILENT_TICKS) this.dropSuppressor('no audio');
     }
 
     stopWatching() {
@@ -645,13 +905,20 @@ class Microphone {
         return Math.sqrt(sum / this.samples.length);
     }
 
+    /** Level of what the others hear: without the noise that was taken out. */
+    voiceLevel() {
+        return this.suppressor && this.track !== this.raw ? this.suppressor.level : this.level();
+    }
+
     close() {
         this.generation += 1;
         this.stopWatching();
-        if (this.track) {
-            this.track.onended = null;
-            this.track.stop();
+        this.disposeSuppressor();
+        if (this.raw) {
+            this.raw.onended = null;
+            this.raw.stop();
         }
+        this.raw = null;
         this.track = null;
         this.context?.close().catch(() => {});
         this.context = null;
@@ -670,8 +937,28 @@ async function loadAudioPreferences() {
             noiseSuppression: !!(await read('voiceNoiseSuppression', true)),
             autoGainControl: !!(await read('voiceAutoGain', true))
         },
-        speakerId: await read('voiceOutputDeviceId', '')
+        speakerId: await read('voiceOutputDeviceId', ''),
+        pushToTalk: !!(await read('voicePushToTalk', false))
     };
+}
+
+/** Remembers a switch made during a call, here and in the account's settings. */
+async function saveVoicePreference(key, value) {
+    const store = window.electronAPI?.store;
+    await store?.set(key, value);
+    try {
+        const token = await store?.get('token');
+        const origin = window.location.protocol === 'file:' ? 'https://api.aethrowire.com' : window.location.origin;
+        // The settings page loads the account's values, so the server has to know as well.
+        const response = await fetch(`${origin}/api/users/me/settings`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ [key]: value })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+        console.warn('Voice setting was kept on this device only:', error);
+    }
 }
 
 function microphoneProblemText(kind, label) {
@@ -684,8 +971,22 @@ function microphoneProblemText(kind, label) {
 window.PeerMesh = PeerMesh;
 window.RemoteAudio = RemoteAudio;
 window.Microphone = Microphone;
+/** Said when a conversation starts: an open microphone that stays silent looks broken. */
+async function pushToTalkHint() {
+    const key = (await window.VoiceKeys?.load())?.talk;
+    return key
+        ? `Bas-konuş açık: konuşurken ${window.VoiceKeys.describe(key)} tuşunu basılı tut.`
+        : 'Bas-konuş açık ama tuş atanmadı. Ses ayarlarından bir tuş seç.';
+}
+
 window.CallAudio = {
+    pushToTalkHint,
+    TALK_RELEASE_MS: 200,
+    shareKey,
     loadAudioPreferences,
+    saveVoicePreference,
+    getUserVolume,
+    setUserVolume,
     microphoneProblemText,
     // Level (0..1) above which somebody counts as speaking. Quiet speech is about 0.01.
     SPEAKING_LEVEL: 0.008
