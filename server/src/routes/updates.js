@@ -1,121 +1,35 @@
+// Updates live in the GitHub releases. Apps from 0.2.27 on ask GitHub themselves;
+// older ones still ask this address and are sent there.
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const fs = require('fs');
 
-// Güncellemelerin bulunduğu klasör
-const UPDATES_DIR = path.join(__dirname, '../../updates');
+const RELEASES = 'https://github.com/Miyotu/Taxchat/releases';
 
-// Güncelleme bilgilerini içeren dosya
-const UPDATE_INFO_FILE = path.join(UPDATES_DIR, 'latest.yml');
+const notFound = (res, message) => res.status(404).json({ success: false, message });
 
-// latest.yml dosyasını servis et (electron-updater için gerekli)
-router.get('/latest.yml', (req, res) => {
-    if (fs.existsSync(UPDATE_INFO_FILE)) {
-        res.sendFile(UPDATE_INFO_FILE);
-    } else {
-        res.status(404).json({
-            success: false,
-            message: 'Güncelleme bilgisi bulunamadı'
-        });
-    }
+router.get(['/latest.yml', '/latest-win.yml'], (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.redirect(302, `${RELEASES}/latest/download/latest.yml`);
 });
 
-// Windows için latest.yml
-router.get('/latest-win.yml', (req, res) => {
-    const winFile = path.join(UPDATES_DIR, 'latest-win.yml');
-    if (fs.existsSync(winFile)) {
-        res.sendFile(winFile);
-    } else if (fs.existsSync(UPDATE_INFO_FILE)) {
-        res.sendFile(UPDATE_INFO_FILE);
-    } else {
-        res.status(404).json({
-            success: false,
-            message: 'Güncelleme bilgisi bulunamadı'
-        });
-    }
-});
-
-// Mac için latest.yml
-router.get('/latest-mac.yml', (req, res) => {
-    const macFile = path.join(UPDATES_DIR, 'latest-mac.yml');
-    if (fs.existsSync(macFile)) {
-        res.sendFile(macFile);
-    } else {
-        res.status(404).json({
-            success: false,
-            message: 'Güncelleme bilgisi bulunamadı'
-        });
-    }
-});
-
-// Linux için latest.yml
-router.get('/latest-linux.yml', (req, res) => {
-    const linuxFile = path.join(UPDATES_DIR, 'latest-linux.yml');
-    if (fs.existsSync(linuxFile)) {
-        res.sendFile(linuxFile);
-    } else {
-        res.status(404).json({
-            success: false,
-            message: 'Güncelleme bilgisi bulunamadı'
-        });
-    }
-});
-
-// Güncelleme dosyasını indir
-router.get('/:filename', (req, res) => {
-    const { filename } = req.params;
-    const filePath = path.join(UPDATES_DIR, filename);
-    
-    // Güvenlik kontrolü - path traversal engelle
-    if (!filePath.startsWith(UPDATES_DIR)) {
-        return res.status(403).json({
-            success: false,
-            message: 'Erişim reddedildi'
-        });
-    }
-    
-    if (fs.existsSync(filePath)) {
-        res.download(filePath);
-    } else {
-        res.status(404).json({
-            success: false,
-            message: 'Dosya bulunamadı'
-        });
-    }
-});
-
-// API: Mevcut sürüm bilgisi
-router.get('/api/version', (req, res) => {
+// The version of the newest release, read from the address GitHub forwards to.
+router.get('/api/version', async (_req, res) => {
     try {
-        if (fs.existsSync(UPDATE_INFO_FILE)) {
-            const content = fs.readFileSync(UPDATE_INFO_FILE, 'utf8');
-            const versionMatch = content.match(/version:\s*(.+)/);
-            const version = versionMatch ? versionMatch[1].trim() : 'unknown';
-            
-            res.json({
-                success: true,
-                data: {
-                    version,
-                    releaseDate: new Date().toISOString()
-                }
-            });
-        } else {
-            res.json({
-                success: true,
-                data: {
-                    version: '0.1.0-alpha',
-                    releaseDate: new Date().toISOString()
-                }
-            });
-        }
+        const response = await fetch(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(8000) });
+        const version = response.headers.get('location')?.match(/\/tag\/v([\w.-]+)$/)?.[1];
+        if (!version) throw new Error(`GitHub answered ${response.status}`);
+        res.json({ success: true, data: { version } });
     } catch (error) {
-        console.error('Version info error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Sürüm bilgisi alınamadı'
-        });
+        console.error('Version info error:', error.message);
+        res.status(502).json({ success: false, message: 'Sürüm bilgisi alınamadı' });
     }
+});
+
+// AethroWire-Setup-1.2.3.exe and its .blockmap belong to release v1.2.3.
+router.get('/:filename', (req, res) => {
+    const match = req.params.filename.match(/^AethroWire[ -]Setup[ -](\d+\.\d+\.\d+)\.exe(\.blockmap)?$/);
+    if (!match) return notFound(res, 'Dosya bulunamadı');
+    res.redirect(302, `${RELEASES}/download/v${match[1]}/AethroWire-Setup-${match[1]}.exe${match[2] || ''}`);
 });
 
 module.exports = router;

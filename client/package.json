@@ -52,12 +52,13 @@
       "node_modules/@koromix/**"
     ],
     "publish": {
-      "provider": "generic",
-      "url": "https://api.aethrowire.com/updates/",
-      "channel": "latest"
+      "provider": "github",
+      "owner": "Miyotu",
+      "repo": "Taxchat"
     },
     "win": {
       "target": "nsis",
+      "artifactName": "AethroWire-Setup-${version}.${ext}",
       "icon": "assets/icons/logo.ico",
       "extraResources": [
         {
