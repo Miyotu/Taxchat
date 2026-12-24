@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.5" id="theme-style">
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
     <link rel="stylesheet" href="../css/components.css?v=20261206.5">
-    <link rel="stylesheet" href="../css/settings.css?v=20261223.2">
+    <link rel="stylesheet" href="../css/settings.css?v=20261224.3">
     <link rel="stylesheet" href="../css/modal.css?v=20261224.2">
 </head>
 <body>
@@ -136,13 +136,6 @@
                         <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
                     </svg>
                     <span>Engellenenler</span>
-                </button>
-                <button class="settings-nav-item" data-section="servers">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>
-                    </svg>
-                    <span>Sunucular</span>
-                    <span class="beta-tag">BETA</span>
                 </button>
                 <button class="settings-nav-item" data-section="developer">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -999,6 +992,14 @@
                         <input type="checkbox" id="voice-noise-suppression" checked>
                         <span class="toggle-slider"></span>
                     </label>
+                    <div class="form-group">
+                        <label for="voice-noise-mode">Gürültü engelleme türü</label>
+                        <select id="voice-noise-mode">
+                            <option value="standard">Standart: hafif (RNNoise)</option>
+                            <option value="strong">Güçlü: daha temiz ses (DeepFilterNet)</option>
+                        </select>
+                        <small>Güçlü, işlemciyi daha çok kullanır. Bilgisayarın yetişemezse kendiliğinden Standart'a döner. Yalnızca bu cihaz için geçerlidir.</small>
+                    </div>
                     <label class="toggle-wrapper">
                         <span>Bas-konuş
                             <small class="voice-setting-hint">Mikrofonun yalnızca konuşma tuşunu basılı tutarken açık olur.</small>
@@ -1396,25 +1397,6 @@
                 </div>
             </section>
 
-            <section class="settings-section settings-dashboard-section hidden" id="servers-section" data-settings-dashboard>
-                <header class="settings-dashboard-header">
-                    <div>
-                        <h2>Sunucular</h2>
-                        <p>Sunucularının uygulamada nasıl göründüğünü seç.</p>
-                    </div>
-                </header>
-
-                <div class="settings-group dashboard-span-4">
-                    <h3>Sunucular sol menüde <span class="beta-tag">BETA</span></h3>
-                    <p class="settings-card-description">Beş sunucun sol menünün ortasındaki kutuda durur. Kutunun üzerine gelince bütün sunucuların açılır. Bu görünüm deneme aşamasında, değişebilir.</p>
-                    <label class="toggle-wrapper">
-                        <span>Sunucuları sol menüde göster</span>
-                        <input type="checkbox" id="server-dock-toggle">
-                        <span class="toggle-slider"></span>
-                    </label>
-                </div>
-            </section>
-
             <!-- About Section -->
             <section class="settings-section settings-dashboard-section hidden" id="developer-section" data-settings-dashboard>
                 <header class="settings-dashboard-header">
@@ -1786,10 +1768,10 @@
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script src="../js/theme.js?v=20261017.5"></script>
     <script src="../js/socket.js?v=20261223.1"></script>
-    <script src="../js/peer-mesh.js?v=20261224.2"></script>
+    <script src="../js/peer-mesh.js?v=20261224.5"></script>
     <script src="../js/voice-sounds.js?v=20261223.1"></script>
     <script src="../js/voice-keys.js?v=20261223.1"></script>
     <script src="../js/notification-sound.js?v=20261224.1"></script>
-    <script src="../js/settings.js?v=20261224.2"></script>
+    <script src="../js/settings.js?v=20261224.6"></script>
 </body>
 </html>

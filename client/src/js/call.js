@@ -86,6 +86,7 @@ function setupCallHost() {
         if (command === 'talk') setTalking(!!value);
         if (command === 'push-to-talk') setPushToTalk(!!value);
         if (command === 'noise') applyNoiseSuppression(!!value, event.data.save !== false);
+        if (command === 'noise-mode') setNoiseMode(value, false);
         if (command === 'leave') leaveFromHost();
     });
 }
@@ -876,6 +877,7 @@ function setupEventListeners() {
     document.getElementById('noise-suppression-toggle')?.addEventListener('click', toggleNoiseSuppression);
     document.getElementById('echo-cancel-toggle')?.addEventListener('click', toggleEchoCancellation);
     document.getElementById('stats-toggle')?.addEventListener('click', toggleStats);
+    document.getElementById('noise-mode-select')?.addEventListener('change', (event) => setNoiseMode(event.target.value, true));
     
     // Stream + camera quality change
     document.getElementById('stream-quality-select')?.addEventListener('change', updateStreamQuality);
@@ -1709,6 +1711,7 @@ async function showScreenPicker() {
     renderSources();
     renderQuality();
     document.body.appendChild(modal);
+    window.VideoOptions.missingScreensNote().then((note) => note && grid.before(note));
 
     return new Promise((resolve) => {
         const close = (result) => {
@@ -1771,31 +1774,6 @@ async function showScreenPicker() {
     });
 }
 
-// Capture a screen/window. Monitors differ in size, orientation and scaling, so
-// strict min/max limits can make Chromium refuse one monitor ("could not start
-// video source") while another works. Try progressively looser constraints;
-// the stream quality is applied afterwards with applyConstraints anyway.
-async function captureDesktopSource(sourceId, quality) {
-    const attempts = [
-        { maxWidth: quality.width, maxHeight: quality.height, maxFrameRate: quality.frameRate },
-        { maxFrameRate: quality.frameRate },
-        {}
-    ];
-    let lastError = null;
-    for (const limits of attempts) {
-        try {
-            return await navigator.mediaDevices.getUserMedia({
-                audio: false,
-                video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, ...limits } }
-            });
-        } catch (error) {
-            lastError = error;
-            console.warn('Desktop capture attempt failed:', sourceId, limits, error?.name, error?.message);
-        }
-    }
-    throw lastError || new Error('Ekran yakalanamadı');
-}
-
 /** Browsers show a picker of their own. */
 async function shareFromBrowser() {
     const call = currentCall;
@@ -1808,7 +1786,7 @@ async function startScreenShare(sourceId) {
     const call = currentCall;
     let stream;
     try {
-        stream = await captureDesktopSource(sourceId, quality);
+        stream = await window.VideoOptions.captureDesktop(sourceId, quality);
     } catch (captureError) {
         console.error('Screen capture failed:', captureError);
         showCallNotice('Bu ekran paylaşılamadı (' + (captureError?.name || 'hata') + '). Başka bir ekran veya pencere deneyin.');
@@ -1967,6 +1945,17 @@ async function applyMicrophoneProcessing(toggleId, option, storeKey, enabled, sa
     }
 }
 
+// 'standard' or 'strong'. save=false: the settings page stored it already.
+async function setNoiseMode(mode, save) {
+    const select = document.getElementById('noise-mode-select');
+    if (select) select.value = mode;
+    if (save) {
+        await window.electronAPI.store.set('voiceNoiseMode', mode);
+        tellCallHost({ type: 'aethro-voice-setting', key: 'voiceNoiseMode', value: mode });
+    }
+    microphone?.change({ noiseMode: mode }).catch((error) => console.warn('Noise mode change failed:', error));
+}
+
 async function toggleEchoCancellation() {
     const enabled = !document.getElementById('echo-toggle')?.classList.contains('active');
     await applyMicrophoneProcessing('echo-toggle', 'echoCancellation', 'voiceEchoCancellation', enabled, true);
@@ -2017,24 +2006,11 @@ function toggleStats() {
 }
 
 // --- Video quality -----------------------------------------------------------
-const STREAM_RESOLUTIONS = { 720: [1280, 720], 1080: [1920, 1080], 1440: [2560, 1440], 2160: [3840, 2160] };
-const CAMERA_RESOLUTIONS = { 360: [640, 360], 480: [854, 480], 720: [1280, 720], 1080: [1920, 1080] };
-const QUALITY_STORE_KEY = 'aethrowire.callQuality';
-
-let streamQualitySettings = { width: 1920, height: 1080, frameRate: 30 };
-let cameraQualitySettings = { width: 1280, height: 720, frameRate: 30 };
+const { STREAM: STREAM_RESOLUTIONS, CAMERA: CAMERA_RESOLUTIONS } = window.VideoOptions;
+let { stream: streamQualitySettings, camera: cameraQualitySettings } = window.VideoOptions.load();
 let preferredCameraId = null;
 
 function loadQualityPreferences() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(QUALITY_STORE_KEY) || '{}');
-        const stream = STREAM_RESOLUTIONS[saved.streamHeight];
-        if (stream) streamQualitySettings = { width: stream[0], height: stream[1], frameRate: [15, 30, 60].includes(saved.streamFps) ? saved.streamFps : 30 };
-        const camera = CAMERA_RESOLUTIONS[saved.cameraHeight];
-        if (camera) cameraQualitySettings = { width: camera[0], height: camera[1], frameRate: [15, 24, 30, 60].includes(saved.cameraFps) ? saved.cameraFps : 30 };
-    } catch (_) {
-        // Corrupt preference: keep defaults.
-    }
     const set = (id, value) => {
         const el = document.getElementById(id);
         if (el) el.value = String(value);
@@ -2046,16 +2022,7 @@ function loadQualityPreferences() {
 }
 
 function saveQualityPreferences() {
-    try {
-        localStorage.setItem(QUALITY_STORE_KEY, JSON.stringify({
-            streamHeight: streamQualitySettings.height,
-            streamFps: streamQualitySettings.frameRate,
-            cameraHeight: cameraQualitySettings.height,
-            cameraFps: cameraQualitySettings.frameRate
-        }));
-    } catch (_) {
-        // Storage unavailable: preference lasts for this call only.
-    }
+    window.VideoOptions.save({ stream: streamQualitySettings, camera: cameraQualitySettings });
 }
 
 function getCameraConstraints() {
@@ -2069,52 +2036,12 @@ function getCameraConstraints() {
     return constraints;
 }
 
-function targetBitrate({ width, height, frameRate }, isScreen) {
-    const pixels = width * height;
-    let base;
-    if (isScreen) {
-        base = pixels >= 3840 * 2160 ? 20000000 : pixels >= 2560 * 1440 ? 10000000 : pixels >= 1920 * 1080 ? 6000000 : 3000000;
-    } else {
-        base = pixels >= 1920 * 1080 ? 3500000 : pixels >= 1280 * 720 ? 1800000 : pixels >= 854 * 480 ? 900000 : 500000;
-    }
-    const fpsFactor = frameRate >= 60 ? 1.5 : frameRate <= 15 ? 0.6 : 1;
-    // In a mesh every peer gets its own copy; share the uplink between them.
-    const peers = Math.max(1, callParticipants.size);
-    return Math.round((base * fpsFactor) / Math.sqrt(peers));
-}
-
 async function applyOutgoingVideoQuality() {
-    const apply = async (sender, settings, isScreen) => {
-        try {
-            const parameters = sender.getParameters();
-            if (!parameters.encodings?.length) return; // not negotiated yet; runs again when connected
-            parameters.encodings[0].maxBitrate = targetBitrate(settings, isScreen);
-            parameters.encodings[0].maxFramerate = settings.frameRate;
-            parameters.degradationPreference = isScreen ? 'maintain-resolution' : 'balanced';
-            await sender.setParameters(parameters);
-        } catch (error) {
-            console.warn('Video sender quality update failed:', error);
-        }
-    };
-    await Promise.all([
-        ...(mesh?.senders('camera') || []).map((sender) => apply(sender, cameraQualitySettings, false)),
-        ...(mesh?.senders('screen') || []).map((sender) => apply(sender, streamQualitySettings, true))
-    ]);
+    await window.VideoOptions.applyToSenders(mesh, { stream: streamQualitySettings, camera: cameraQualitySettings }, callParticipants.size);
 }
 
 async function applyStreamQualityToActiveShare() {
-    const track = screenStream?.getVideoTracks?.()[0];
-    if (track?.applyConstraints) {
-        try {
-            await track.applyConstraints({
-                width: { ideal: streamQualitySettings.width, max: streamQualitySettings.width },
-                height: { ideal: streamQualitySettings.height, max: streamQualitySettings.height },
-                frameRate: { ideal: streamQualitySettings.frameRate, max: streamQualitySettings.frameRate }
-            });
-        } catch (error) {
-            console.warn('Active screen quality update failed:', error);
-        }
-    }
+    await window.VideoOptions.limitTrack(screenStream?.getVideoTracks?.()[0], streamQualitySettings, true);
     await applyOutgoingVideoQuality();
 }
 
@@ -2137,18 +2064,7 @@ async function updateCameraQuality() {
     cameraQualitySettings = { width, height: resolvedHeight, frameRate: fps };
     saveQualityPreferences();
 
-    const track = localStream?.getVideoTracks?.()[0];
-    if (track?.applyConstraints) {
-        try {
-            await track.applyConstraints({
-                width: { ideal: width },
-                height: { ideal: resolvedHeight },
-                frameRate: { ideal: fps, max: fps }
-            });
-        } catch (error) {
-            console.warn('Camera quality update failed:', error);
-        }
-    }
+    await window.VideoOptions.limitTrack(localStream?.getVideoTracks?.()[0], cameraQualitySettings, false);
     await applyOutgoingVideoQuality();
 }
 
@@ -2274,6 +2190,8 @@ async function getMedia(call) {
     pushToTalk = preferences.pushToTalk;
     document.getElementById('noise-toggle')?.classList.toggle('active', preferences.microphone.noiseSuppression);
     document.getElementById('echo-toggle')?.classList.toggle('active', preferences.microphone.echoCancellation);
+    const noiseMode = document.getElementById('noise-mode-select');
+    if (noiseMode) noiseMode.value = preferences.microphone.noiseMode;
 
     microphone?.close();
     const opening = microphone = new window.Microphone({

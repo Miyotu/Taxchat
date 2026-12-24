@@ -148,7 +148,7 @@ function closeServerPopovers() {
     document.getElementById('server-pins-btn')?.classList.remove('is-active');
 }
 
-// ---- Server rail ----------------------------------------------------------
+// ---- Server list ----------------------------------------------------------
 
 async function loadCommunityServers() {
     bindServerSocket();
@@ -161,17 +161,6 @@ async function loadCommunityServers() {
     refreshUnreadUi();
 }
 
-function renderCommunityServers() {
-    const list = document.getElementById('server-list');
-    if (!list) return;
-    list.innerHTML = communityServers.map((server) => `
-        <button class="srv-rail-btn ${Number(activeCommunityServer?.id) === Number(server.id) ? 'is-active' : ''}${server.unread && !server.notifications?.muted ? ' has-unread' : ''}" type="button"
-                data-server-id="${server.id}" title="${escapeServerText(server.name)}" aria-label="${escapeServerText(server.name)}">
-            ${serverIconHtml(server)}${unreadBadgeHtml(server.mentions)}
-        </button>
-    `).join('');
-    window.renderServerDock?.();
-}
 
 let openServerRequest = 0;
 
@@ -193,7 +182,7 @@ async function openCommunityServer(serverId) {
     setServerReply(null);
     closeServerSearch();
     closeServerMenu();
-    renderCommunityServers();
+    window.renderServerDock?.();
     renderServerChannels();
     renderServerMembers();
     renderServerInfo();
@@ -412,7 +401,7 @@ function renderServerInfo() {
     const owner = (server.members || []).find((member) => member.role === 'owner');
     body.innerHTML = `
         <div class="srv-info-card srv-info-hero">
-            <span class="srv-rail-btn">${serverIconHtml(server)}</span>
+            <span class="srv-big-icon">${serverIconHtml(server)}</span>
             <h4>${escapeServerText(server.name)}${verifiedServerHtml(server)}</h4>
             <p>${escapeServerText(owner ? `Sahibi: ${owner.user.displayName}` : '')}</p>
         </div>
@@ -1372,7 +1361,6 @@ function closeCreateServerModal() {
     setPendingServerIcon(null);
 }
 
-document.getElementById('create-server-btn')?.addEventListener('click', openCreateServerModal);
 document.getElementById('create-server-cancel')?.addEventListener('click', closeCreateServerModal);
 document.querySelector('#create-server-modal .modal-backdrop')?.addEventListener('click', closeCreateServerModal);
 document.querySelector('#create-server-modal .create-server-close')?.addEventListener('click', closeCreateServerModal);
@@ -1422,6 +1410,7 @@ document.getElementById('create-server-form')?.addEventListener('submit', async 
         const data = await serverAuthFetch('/servers', { method: 'POST', body });
         closeCreateServerModal();
         await loadCommunityServers();
+        if (!serverTabActive) switchTab('servers');
         await openCommunityServer(data.data.id);
     } catch (error) {
         setCreateServerError(error.message);
@@ -1432,18 +1421,6 @@ document.getElementById('create-server-form')?.addEventListener('submit', async 
 });
 
 // ---- Event wiring -------------------------------------------------------------
-
-document.getElementById('rail-servers')?.addEventListener('click', () => switchTab('servers'));
-
-document.getElementById('server-list')?.addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-server-id]');
-    if (!button) return;
-    try {
-        await openCommunityServer(button.dataset.serverId);
-    } catch (error) {
-        showServerToast(error.message);
-    }
-});
 
 document.querySelectorAll('input[name="channel-type"]').forEach((radio) => {
     radio.addEventListener('change', () => setCreateChannelType(radio.value));
@@ -1692,7 +1669,11 @@ async function handleServerMenuAction(action) {
             const sub = document.getElementById('server-invite-subtitle');
             if (sub) sub.textContent = `${server.name} sunucusuna arkadaşlarını davet et.`;
             openServerModal('server-invite-modal');
+            currentInviteCode = null; // the last one may be another server's
             loadServerInvite();
+            invitedFriends.clear();
+            renderInviteFriends();
+            loadFriends().then(renderInviteFriends);
             break;
         }
         case 'settings':
@@ -1754,7 +1735,7 @@ async function afterServerRemoved(serverId) {
     document.getElementById('server-stage-chat')?.classList.add('hidden');
     document.getElementById('server-voice-stage')?.classList.add('hidden');
     serverInfoVisible = false;
-    renderCommunityServers();
+    window.renderServerDock?.();
     updateServerSidePanels();
 }
 
@@ -1763,33 +1744,70 @@ document.getElementById('server-menu')?.addEventListener('click', (event) => {
     if (item) handleServerMenuAction(item.dataset.serverAction);
 });
 
-// Invite by username
-async function submitServerInvite() {
+// Invite a friend: the link goes to them as a direct message from this user.
+const invitedFriends = new Set(); // since the dialog was opened
+
+function inviteCandidates() {
+    const query = String(document.getElementById('server-invite-username')?.value || '').replace(/^@/, '').trim().toLocaleLowerCase('tr');
+    const members = new Set((activeCommunityServer?.members || []).map((member) => Number(member.user.id)));
+    return (friendsCache || [])
+        .filter((friend) => !query || [friend.username, friend.displayName].some((name) => String(name || '').toLocaleLowerCase('tr').includes(query)))
+        .map((friend) => ({ ...friend, isMember: members.has(Number(friend.id)) }))
+        .sort((a, b) => a.isMember - b.isMember);
+}
+
+function renderInviteFriends() {
+    const list = document.getElementById('server-invite-friends');
+    if (!list) return;
+    const friends = inviteCandidates();
+    list.innerHTML = friends.map((friend) => {
+        const sent = invitedFriends.has(Number(friend.id));
+        return `
+            <div class="srv-invite-friend">
+                <img src="${escapeServerText(serverMediaUrl(friend.avatarUrl))}" alt="">
+                <span><strong>${escapeServerText(friend.displayName)}</strong><small>@${escapeServerText(friend.username)}</small></span>
+                <button type="button" class="btn btn-sm btn-primary" data-invite-friend="${Number(friend.id)}"${sent || friend.isMember ? ' disabled' : ''}>${friend.isMember ? 'Zaten üye' : sent ? 'Gönderildi' : 'Davet et'}</button>
+            </div>`;
+    }).join('') || `<p class="srv-invite-hint">${friendsCache?.length
+        ? 'Arkadaşların arasında böyle biri yok. Arkadaşın olmayanlara yukarıdaki bağlantıyı gönderebilirsin.'
+        : 'Henüz arkadaşın yok. Davet etmek için yukarıdaki bağlantıyı paylaş.'}</p>`;
+}
+
+async function sendServerInvite(friendId, button) {
     const server = activeCommunityServer;
-    const input = document.getElementById('server-invite-username');
-    const username = String(input?.value || '').replace(/^@/, '').trim();
-    if (!server || !username) {
-        showModalError('server-invite-error', 'Kullanıcı adı gerekli.');
+    if (!server) return;
+    if (!currentInviteCode) {
+        showModalError('server-invite-error', 'Davet bağlantısı henüz hazır değil.');
         return;
     }
+    document.getElementById('server-invite-error')?.classList.add('hidden');
+    button.disabled = true;
     try {
-        const data = await serverAuthFetch(`/servers/${server.id}/members`, {
-            method: 'POST',
-            body: JSON.stringify({ username })
+        const post = (path, body) => serverAuthFetch(path, { method: 'POST', body: JSON.stringify(body) });
+        const conversation = await post('/chats', { userId: friendId });
+        await post(`/chats/${conversation.data.id}/messages`, {
+            content: `${server.name} sunucusuna davetlisin:\n${INVITE_BASE}${currentInviteCode}`
         });
-        server.members.push(data.data);
-        renderServerMembers();
-        renderServerInfo();
-        closeServerModal('server-invite-modal');
-        window.showToast?.(`@${username} sunucuya eklendi`, 'success');
+        invitedFriends.add(friendId);
+        window.showToast?.('Davet özel mesaj olarak gönderildi', 'success');
     } catch (error) {
         showModalError('server-invite-error', error.message);
     }
+    renderInviteFriends();
 }
-document.getElementById('server-invite-submit')?.addEventListener('click', submitServerInvite);
-document.getElementById('server-invite-form')?.addEventListener('submit', (event) => {
+
+document.getElementById('server-invite-friends')?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-invite-friend]');
+    if (button) sendServerInvite(Number(button.dataset.inviteFriend), button);
+});
+document.getElementById('server-invite-username')?.addEventListener('input', renderInviteFriends);
+document.getElementById('server-invite-form')?.addEventListener('submit', (event) => event.preventDefault());
+document.getElementById('server-invite-username')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
     event.preventDefault();
-    submitServerInvite();
+    // Enter invites when only one person is left in the list.
+    const buttons = document.querySelectorAll('#server-invite-friends [data-invite-friend]');
+    if (buttons.length === 1 && !buttons[0].disabled) buttons[0].click();
 });
 
 // Server settings: name + icon
@@ -1829,7 +1847,7 @@ document.getElementById('server-settings-save')?.addEventListener('click', async
         const listed = communityServers.find((item) => Number(item.id) === Number(server.id));
         if (listed) Object.assign(listed, { name: server.name, iconUrl: server.iconUrl });
         renderServerTitle();
-        renderCommunityServers();
+        window.renderServerDock?.();
         renderServerInfo();
         document.getElementById('server-settings-nav-title').textContent = server.name;
         pendingServerSettingsIcon = null;
@@ -1858,19 +1876,19 @@ function openChannelContextMenu(event, channel) {
     const owner = can('manageChannels');
     const voice = channel.type === 'voice';
     const joined = voice && joinedVoiceChannelId() === Number(channel.id);
-    const item = (action, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-channel-action="${action}"><span>${label}</span></button>`;
+    const item = (action, icon, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-channel-action="${action}">${window.menuIcon(icon)}<span>${label}</span></button>`;
     menu.innerHTML = [
-        voice ? item(joined ? 'leave-voice' : 'join-voice', joined ? 'Kanaldan ayrıl' : 'Kanala katıl') : item('open', 'Kanalı aç'),
-        !voice ? item('mark-read', 'Okundu olarak işaretle') : '',
-        !voice ? item('notifications', 'Bildirim ayarları') : '',
+        voice ? item(joined ? 'leave-voice' : 'join-voice', joined ? 'leave' : 'voice', joined ? 'Kanaldan ayrıl' : 'Kanala katıl') : item('open', 'hash', 'Kanalı aç'),
+        !voice ? item('mark-read', 'read', 'Okundu olarak işaretle') : '',
+        !voice ? item('notifications', 'bell', 'Bildirim ayarları') : '',
         owner ? '<div class="srv-menu-sep"></div>' : '',
-        owner ? item('rename', 'Kanalı düzenle') : '',
-        owner ? item('create', 'Kanal oluştur') : '',
-        owner ? item('create-category', 'Kategori oluştur') : '',
+        owner ? item('rename', 'edit', 'Kanalı düzenle') : '',
+        owner ? item('create', 'add', 'Kanal oluştur') : '',
+        owner ? item('create-category', 'folder', 'Kategori oluştur') : '',
         '<div class="srv-menu-sep"></div>',
-        item('copy-id', 'Kanal kimliğini kopyala'),
+        item('copy-id', 'id', 'Kanal kimliğini kopyala'),
         owner ? '<div class="srv-menu-sep"></div>' : '',
-        owner ? item('delete', 'Kanalı sil', 'is-danger') : ''
+        owner ? item('delete', 'delete', 'Kanalı sil', 'is-danger') : ''
     ].join('');
     menu.classList.remove('hidden');
     const rect = menu.getBoundingClientRect();
@@ -2066,18 +2084,18 @@ function openServerMessageMenu(event, message) {
     closeChannelContextMenu();
     messageMenuTargetId = message.id;
     const own = isOwnServerMessage(message);
-    const item = (action, label, icon = '', cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-msg-action="${action}"><span>${label}</span>${icon}</button>`;
+    const item = (action, icon, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-msg-action="${action}">${window.menuIcon(icon)}<span>${label}</span></button>`;
     menu.innerHTML = [
-        item('react', 'Tepki ekle', REACT_ICON),
-        item('reply', 'Yanıtla', MSG_ICONS.reply),
-        own && (message.messageType || 'text') === 'text' ? item('edit', 'Mesajı düzenle', MSG_ICONS.edit) : '',
-        can('manageMessages') ? item('pin', message.isPinned ? 'Sabitlemeyi kaldır' : 'Mesajı sabitle', PIN_ICON) : '',
+        item('react', 'reaction', 'Tepki ekle'),
+        item('reply', 'reply', 'Yanıtla'),
+        own && (message.messageType || 'text') === 'text' ? item('edit', 'edit', 'Mesajı düzenle') : '',
+        can('manageMessages') ? item('pin', message.isPinned ? 'unpin' : 'pin', message.isPinned ? 'Sabitlemeyi kaldır' : 'Mesajı sabitle') : '',
         '<div class="srv-menu-sep"></div>',
-        message.content ? item('copy-text', 'Metni kopyala') : '',
-        item('copy-id', 'Mesaj kimliğini kopyala'),
+        message.content ? item('copy-text', 'copy', 'Metni kopyala') : '',
+        item('copy-id', 'id', 'Mesaj kimliğini kopyala'),
         !own ? '<div class="srv-menu-sep"></div>' : '',
-        !own ? item('report', 'Mesajı bildir', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4a1 1 0 0 1 1-1h12l-2 5 2 5H5"/></svg>', 'is-danger') : '',
-        own || can('manageMessages') ? item('delete', 'Mesajı sil', MSG_ICONS.delete, 'is-danger') : ''
+        !own ? item('report', 'report', 'Mesajı bildir', 'is-danger') : '',
+        own || can('manageMessages') ? item('delete', 'delete', 'Mesajı sil', 'is-danger') : ''
     ].join('');
     menu.classList.remove('hidden');
     const rect = menu.getBoundingClientRect();
@@ -2650,7 +2668,7 @@ async function previewServerInvite() {
         const data = await serverAuthFetch(`/servers/invites/${code}`);
         const server = data.data;
         box.innerHTML = `
-            <span class="srv-rail-btn">${serverIconHtml(server)}</span>
+            <span class="srv-big-icon">${serverIconHtml(server)}</span>
             <div><strong>${escapeServerText(server.name)}${verifiedServerHtml(server)}</strong><small>${server.memberCount} üye${server.isMember ? ' · Zaten üyesin' : ''}</small></div>`;
         box.classList.remove('hidden');
         document.getElementById('server-join-error')?.classList.add('hidden');
@@ -2668,6 +2686,17 @@ function openServerJoinModal(prefill = '') {
     if (prefill) previewServerInvite();
 }
 
+/** Joins (or, for a member, only opens) the server of an invite. */
+async function joinServerByCode(code, wasMember = false) {
+    const { data: server } = await serverAuthFetch(`/servers/invites/${code}/join`, { method: 'POST' });
+    if (!communityServers.some((item) => Number(item.id) === Number(server.id))) {
+        communityServers.push({ id: server.id, name: server.name, ownerId: server.ownerId, iconUrl: server.iconUrl });
+    }
+    switchTab('servers');
+    await openCommunityServer(server.id);
+    if (!wasMember) window.showToast?.(`${server.name} sunucusuna katıldın`, 'success');
+}
+
 async function submitServerJoin() {
     const code = inviteCodeFrom(document.getElementById('server-join-code')?.value);
     if (!code) {
@@ -2677,15 +2706,8 @@ async function submitServerJoin() {
     const button = document.getElementById('server-join-submit');
     button.disabled = true;
     try {
-        const data = await serverAuthFetch(`/servers/invites/${code}/join`, { method: 'POST' });
-        const server = data.data;
-        if (!communityServers.some((item) => Number(item.id) === Number(server.id))) {
-            communityServers.push({ id: server.id, name: server.name, ownerId: server.ownerId, iconUrl: server.iconUrl });
-        }
+        await joinServerByCode(code);
         closeServerModal('server-join-modal');
-        if (typeof switchTab === 'function') switchTab('servers');
-        await openCommunityServer(server.id);
-        window.showToast?.(`${server.name} sunucusuna katıldın`, 'success');
     } catch (error) {
         showModalError('server-join-error', error.message);
     } finally {
@@ -2817,14 +2839,14 @@ function openCategoryContextMenu(event, category) {
     closeServerMenu();
     contextChannelId = null;
     menu.dataset.categoryId = category?.id || '';
-    const item = (action, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-category-action="${action}"><span>${label}</span></button>`;
+    const item = (action, icon, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" role="menuitem" data-category-action="${action}">${window.menuIcon(icon)}<span>${label}</span></button>`;
     menu.innerHTML = [
-        item('create-text', 'Metin kanalı oluştur'),
-        item('create-voice', 'Ses kanalı oluştur'),
-        item('create-category', 'Kategori oluştur'),
+        item('create-text', 'hash', 'Metin kanalı oluştur'),
+        item('create-voice', 'voice', 'Ses kanalı oluştur'),
+        item('create-category', 'folder', 'Kategori oluştur'),
         category ? '<div class="srv-menu-sep"></div>' : '',
-        category ? item('edit', 'Kategoriyi düzenle') : '',
-        category ? item('delete', 'Kategoriyi sil', 'is-danger') : ''
+        category ? item('edit', 'edit', 'Kategoriyi düzenle') : '',
+        category ? item('delete', 'delete', 'Kategoriyi sil', 'is-danger') : ''
     ].join('');
     menu.classList.remove('hidden');
     const rect = menu.getBoundingClientRect();
@@ -2898,7 +2920,7 @@ function bindServerStatusUpdates() {
             showServerToast('Bu sunucudan çıkarıldın');
         } else {
             communityServers = communityServers.filter((item) => Number(item.id) !== Number(data.serverId));
-            renderCommunityServers();
+            window.renderServerDock?.();
         }
     });
     socket.on('server:message-updated', applyServerMessageUpdate);
@@ -2937,22 +2959,22 @@ function openMemberContextMenu(event, member) {
     memberMenuUserId = member.user.id;
     const self = Number(member.user.id) === Number(window.currentUser?.id);
     const bot = !!member.user.isBot;
-    const item = (action, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" data-member-action="${action}"><span>${label}</span></button>`;
+    const item = (action, icon, label, cls = '') => `<button class="srv-menu-item ${cls}" type="button" data-member-action="${action}">${window.menuIcon(icon)}<span>${label}</span></button>`;
     const roles = activeCommunityServer?.roles || [];
     menu.innerHTML = [
-        item('profile', 'Profil'),
-        !self && !bot ? item('message', 'Mesaj gönder') : '',
-        item('copy-id', 'Kullanıcı kimliğini kopyala'),
+        item('profile', 'user', 'Profil'),
+        !self && !bot ? item('message', 'message', 'Mesaj gönder') : '',
+        item('copy-id', 'id', 'Kullanıcı kimliğini kopyala'),
         can('manageRoles') && roles.length && member.role !== 'owner' ? `<div class="srv-menu-sep"></div><div class="srv-menu-label">Roller</div>${roles.map((role) => `
             <button class="srv-menu-item srv-menu-check${member.roleIds?.includes(role.id) ? ' is-checked' : ''}" type="button" data-member-role="${role.id}">
                 <span><i class="srv-role-dot" style="background:${escapeServerText(role.color || '#99aab5')}"></i>${escapeServerText(role.name)}</span>
                 <b aria-hidden="true">✓</b>
             </button>`).join('')}` : '',
         !self && !bot && member.role !== 'owner' && ['kickMembers', 'banMembers', 'moderateMembers', 'muteMembers'].some(can) ? '<div class="srv-menu-sep"></div>' : '',
-        can('muteMembers') && !self && !bot && member.role !== 'owner' ? (member.voiceMuted ? item('voice-unmute', 'Seste susturmayı kaldır') : item('voice-mute', 'Seste herkes için sustur', 'is-danger')) : '',
-        can('moderateMembers') && !self && !bot && member.role !== 'owner' ? (memberTimedOut(member) ? item('timeout-remove', 'Zaman aşımını kaldır') : item('timeout', 'Zaman aşımı uygula', 'is-danger')) : '',
-        can('kickMembers') && !self && !bot && member.role !== 'owner' ? item('kick', 'Sunucudan at', 'is-danger') : '',
-        can('banMembers') && !self && !bot && member.role !== 'owner' ? item('ban', 'Yasakla', 'is-danger') : ''
+        can('muteMembers') && !self && !bot && member.role !== 'owner' ? (member.voiceMuted ? item('voice-unmute', 'mic', 'Seste susturmayı kaldır') : item('voice-mute', 'micOff', 'Seste herkes için sustur', 'is-danger')) : '',
+        can('moderateMembers') && !self && !bot && member.role !== 'owner' ? (memberTimedOut(member) ? item('timeout-remove', 'clock', 'Zaman aşımını kaldır') : item('timeout', 'clock', 'Zaman aşımı uygula', 'is-danger')) : '',
+        can('kickMembers') && !self && !bot && member.role !== 'owner' ? item('kick', 'kick', 'Sunucudan at', 'is-danger') : '',
+        can('banMembers') && !self && !bot && member.role !== 'owner' ? item('ban', 'ban', 'Yasakla', 'is-danger') : ''
     ].join('');
     menu.classList.remove('hidden');
     const rect = menu.getBoundingClientRect();

@@ -63,7 +63,7 @@ async function openUser(userId) {
                 { title: 'IP', cell: (row) => `<code>${esc(row.ip)}</code> ${row.isBanned ? chip('Yasaklı', 'bad') : ''}` },
                 { title: 'Son kullanım', cell: (row) => when(row.lastActivity) },
                 { title: 'Aynı IP’yi kullananlar', cell: (row) => row.sharedWith.map((other) => `<button type="button" class="link" data-user="${other.id}">@${esc(other.username)}</button>`).join(' ') || '<span class="muted">Yok</span>' },
-                { title: '', right: true, cell: (row) => (row.isBanned ? '' : `<button type="button" class="btn small" data-do="ban-ip" data-ip="${esc(row.ip)}">IP’yi yasakla</button>`) }
+                { title: '', right: true, cell: (row) => (row.isBanned || row.isProtected ? '' : `<button type="button" class="btn small" data-do="ban-ip" data-ip="${esc(row.ip)}">IP’yi yasakla</button>`) }
             ], user.ips, 'Kayıtlı IP yok.')}
             <h3>Oturumlar ve cihazlar</h3>
             ${table([
@@ -88,14 +88,16 @@ async function openUser(userId) {
     };
 
     const action = (name, iconName, label, tone = '') => `<button type="button" class="action ${tone}" data-do="${name}">${icon(iconName)}${esc(label)}</button>`;
+    const verifyMail = () => (user.emailVerifiedAt ? '' : action('verify-mail', 'send', 'Doğrulama maili gönder'));
     const actionsHtml = () => {
         if (!user.canManage) {
-            return `<p class="muted">${user.isSelf ? 'Bu senin hesabın.' : 'Bu hesap seninle aynı veya daha yüksek yetkide, işlem yapamazsın.'}</p>${user.isSelf ? action('edit', 'edit', 'Profili düzenle') : ''}`;
+            return `<p class="muted">${user.isSelf ? 'Bu senin hesabın.' : 'Bu hesap seninle aynı veya daha yüksek yetkide, işlem yapamazsın.'}</p>${user.isSelf ? `${action('edit', 'edit', 'Profili düzenle')}${action('badge', 'badge', 'Rozet ver')}${verifyMail()}` : ''}`;
         }
         return `
             <h4>İletişim</h4>
             ${action('contact', 'send', 'Mesaj gönder')}
             ${action('reset', 'key', 'Şifre sıfırlama maili')}
+            ${verifyMail()}
             ${action('warn', 'alert', 'Uyarı gönder')}
             <h4>Hesap</h4>
             ${action('edit', 'edit', 'Profili düzenle')}
@@ -145,6 +147,7 @@ async function openUser(userId) {
             fields: [{ name: 'revoke', label: 'Eski şifreyi hemen geçersiz yap', hint: 'Hesap çalındıysa kullan. Oturumları da kapanır, yeni şifre belirlemeden giremez.', type: 'check' }],
             onSubmit: (values) => post('/password-reset', values)
         }),
+        'verify-mail': () => formDialog({ title: 'Doğrulama maili gönder', text: `${user.email} adresine doğrulama bağlantısı gönderilecek.`, submit: 'Gönder', onSubmit: () => post('/verification-mail') }),
         warn: () => formDialog({
             title: 'Uyarı gönder',
             submit: 'Gönder',

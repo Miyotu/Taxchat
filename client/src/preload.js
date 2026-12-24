@@ -65,6 +65,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Ekran paylaşımı
     getDesktopSources: () => ipcRenderer.invoke('get-desktop-sources'),
+    /** After getDesktopSources: { missing: monitors not in the list, restartHelps } */
+    getScreenCaptureState: () => ipcRenderer.invoke('get-screen-capture-state'),
+    restartApp: () => ipcRenderer.send('restart-app'),
 
     shareAudio: {
         /** Resolves with an id, or null when the sound cannot be recorded. */

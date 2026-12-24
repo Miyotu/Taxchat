@@ -228,6 +228,7 @@ async function startServer() {
             }
             await seedDefaultAchievements();
             await require('./src/utils/serverBot').ensureBotUser();
+            await require('./src/utils/accountState').refreshSystemUser();
             console.log('✅ Poll, premium and profile tables ready.');
         } catch (syncError) {
             console.warn('⚠️ Poll tables sync skipped/failed:', syncError.message || syncError);

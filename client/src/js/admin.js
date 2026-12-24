@@ -307,7 +307,7 @@ function lineChart(host, points, label) {
 
 const AUDIT_LABELS = {
     'admin.user_mute': 'susturdu', 'admin.user_unmute': 'susturmasını kaldırdı', 'admin.user_ban': 'yasakladı', 'admin.user_unban': 'yasağını kaldırdı',
-    'admin.user_password_reset_mail': 'şifre sıfırlama maili gönderdi', 'admin.user_contact': 'mesaj gönderdi', 'admin.user_profile_update': 'profilini düzenledi',
+    'admin.user_password_reset_mail': 'şifre sıfırlama maili gönderdi', 'admin.user_verification_mail': 'doğrulama maili gönderdi', 'admin.user_contact': 'mesaj gönderdi', 'admin.user_profile_update': 'profilini düzenledi',
     'admin.user_email_update': 'e-postasını değiştirdi', 'admin.user_role_set': 'rolünü değiştirdi', 'admin.user_2fa_disable': 'iki adımlı doğrulamasını kapattı',
     'admin.user_unlock': 'giriş kilidini açtı', 'admin.user_enable': 'hesabını açtı', 'admin.user_disable': 'hesabını kapattı', 'admin.user_sessions_clear': 'oturumunu kapattı',
     'admin.user_warning_create': 'uyarı gönderdi', 'admin.user_warning_dismiss': 'uyarıyı kapattı', 'admin.user_restrict': 'kısıtladı', 'admin.user_force_reset': 'şifre yenilemeye zorladı',

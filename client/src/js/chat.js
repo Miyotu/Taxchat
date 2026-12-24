@@ -281,12 +281,6 @@ function isInfoPanelCurrentlyVisible() {
     return Boolean(infoPanel) && !infoPanel.classList.contains('hidden') && isDesktopResizableLayout();
 }
 
-// Servers show their icon rail (72px) next to the channels unless it is docked.
-function getPanelResizeMinWidth(panelName) {
-    const railVisible = panelName === 'server' && !document.documentElement.classList.contains('server-dock-on');
-    return PANEL_RESIZE_LIMITS[panelName].min + (railVisible ? 72 : 0);
-}
-
 function getPanelResizeMaxWidth(panelName) {
     const container = getAppContainerElement();
     const containerWidth = container?.clientWidth || window.innerWidth || 0;
@@ -307,7 +301,7 @@ function getPanelResizeMaxWidth(panelName) {
 
 function clampPanelWidth(panelName, width) {
     const maxWidth = getPanelResizeMaxWidth(panelName);
-    const minWidth = Math.min(getPanelResizeMinWidth(panelName), maxWidth);
+    const minWidth = Math.min(PANEL_RESIZE_LIMITS[panelName].min, maxWidth);
     const numericWidth = Number.isFinite(Number(width)) ? Number(width) : PANEL_RESIZE_DEFAULTS[panelName];
 
     return Math.round(Math.min(Math.max(numericWidth, minWidth), maxWidth));
@@ -318,7 +312,7 @@ function updatePanelResizeAria(panelName) {
     if (!handle) return;
 
     const maxWidth = getPanelResizeMaxWidth(panelName);
-    const minWidth = Math.min(getPanelResizeMinWidth(panelName), maxWidth);
+    const minWidth = Math.min(PANEL_RESIZE_LIMITS[panelName].min, maxWidth);
     handle.setAttribute('aria-valuemin', String(Math.round(minWidth)));
     handle.setAttribute('aria-valuemax', String(Math.round(maxWidth)));
     handle.setAttribute('aria-valuenow', String(Math.round(panelWidths[panelName])));
@@ -402,7 +396,7 @@ function handlePanelResizeKeydown(event, panelName) {
     event.preventDefault();
 
     if (event.key === 'Home') {
-        panelWidths[panelName] = clampPanelWidth(panelName, getPanelResizeMinWidth(panelName));
+        panelWidths[panelName] = clampPanelWidth(panelName, PANEL_RESIZE_LIMITS[panelName].min);
     } else if (event.key === 'End') {
         panelWidths[panelName] = clampPanelWidth(panelName, getPanelResizeMaxWidth(panelName));
     } else {
@@ -2621,6 +2615,9 @@ function joinAllConversations() {
 }
 
 // Render conversations list
+// Accounts confirmed by AethroWire, such as the site's own.
+const VERIFIED_TICK_HTML = '<svg class="verified-tick" viewBox="0 0 24 24" role="img" aria-label="Doğrulanmış hesap"><path fill="currentColor" d="m12 1 2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 13 2.1 9.8l3-1.7.9-3.3 3.4.4z"/><path d="m8 12 3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2"/></svg>';
+
 function renderConversations() {
     window.updateUnreadBadge?.();
     console.log('renderConversations called, conversations count:', conversations.length);
@@ -2713,7 +2710,7 @@ function createChatItem(conversation) {
             </div>
             <div class="chat-item-info">
                 <div class="chat-item-header">
-                    <span class="chat-item-name">${escapeHtml(name)}</span>${isGroup && conversation.id ? window.groupCalls?.badge(conversation.id) || '' : ''}
+                    <span class="chat-item-name">${escapeHtml(name)}</span>${!isGroup && conversation.otherUser?.isVerified ? VERIFIED_TICK_HTML : ''}${isGroup && conversation.id ? window.groupCalls?.badge(conversation.id) || '' : ''}
                     <span class="chat-item-time">${time}</span>
                 </div>
                 <div class="chat-item-preview">
@@ -2924,7 +2921,10 @@ function updateChatHeader() {
         if (statusIndicator) statusIndicator.className = 'status-indicator';
     } else if (otherUser) {
         if (chatAvatar) chatAvatar.src = getAvatarUrl(otherUser.avatarUrl || otherUser.avatar_url);
-        if (chatName) chatName.textContent = otherUser.displayName || otherUser.display_name || otherUser.username || 'Kullanıcı';
+        if (chatName) {
+            chatName.textContent = otherUser.displayName || otherUser.display_name || otherUser.username || 'Kullanıcı';
+            if (otherUser.isVerified) chatName.insertAdjacentHTML('beforeend', VERIFIED_TICK_HTML);
+        }
         if (chatStatus) {
             chatStatus.textContent = window.gameLineText?.(otherUser.id) || (otherUser.status === 'online'
                 ? 'Çevrimiçi'
@@ -4655,7 +4655,6 @@ function switchTab(tab) {
     document.getElementById('rail-chats')?.classList.toggle('active', tab === 'chats');
     document.getElementById('rail-friends')?.classList.toggle('active', tab === 'friends');
     document.getElementById('rail-groups')?.classList.toggle('active', tab === 'groups');
-    document.getElementById('rail-servers')?.classList.toggle('active', tab === 'servers');
     const sidebarHeading = document.getElementById('sidebar-heading');
     if (sidebarHeading) {
         sidebarHeading.textContent = tab === 'friends' ? 'Arkadaşlar' : tab === 'groups' ? 'Gruplar' : tab === 'servers' ? 'Sunucular' : 'Sohbetler';
@@ -7922,8 +7921,8 @@ function showMessageContextMenu(event, messageId, isSent) {
         { icon: 'forward', text: 'İlet', action: `forwardMessage('${messageId}')` },
         { icon: 'copy', text: 'Kopyala', action: `copyMessage('${messageId}')` },
         { icon: 'reaction', text: 'Tepki Ekle', action: `showReactionPicker('${messageId}')` },
-        { icon: 'pin', text: isPinned ? 'Sabitlemeyi Kaldır' : 'Sabitle', action: `togglePinMessage('${messageId}', ${!isPinned})` },
-        { icon: 'star', text: isStarred ? 'Yıldızı Kaldır' : 'Yıldızla', action: `toggleStarMessage('${messageId}', ${!isStarred})` }
+        { icon: isPinned ? 'unpin' : 'pin', text: isPinned ? 'Sabitlemeyi Kaldır' : 'Sabitle', action: `togglePinMessage('${messageId}', ${!isPinned})` },
+        { icon: isStarred ? 'unstar' : 'star', text: isStarred ? 'Yıldızı Kaldır' : 'Yıldızla', action: `toggleStarMessage('${messageId}', ${!isStarred})` }
     ];
 
     if (allowUndo) {
@@ -7939,7 +7938,7 @@ function showMessageContextMenu(event, messageId, isSent) {
         <ul class="context-menu-list">
             ${menuItems.map(item => `
                 <li class="context-menu-item${item.danger ? ' danger' : ''}" onclick="${item.action}">
-                    ${item.text}
+                    ${window.menuIcon(item.icon)}${item.text}
                 </li>
             `).join('')}
         </ul>

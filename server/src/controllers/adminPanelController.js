@@ -20,6 +20,7 @@ const admin = require('./adminController');
 const rules = require('../utils/moderationRules');
 
 const DAY = 86400000;
+const EMAIL_VERIFY_HOURS = parseInt(process.env.EMAIL_VERIFY_HOURS || '24', 10);
 const PASSWORD_RESET_MINUTES = parseInt(process.env.PASSWORD_RESET_MINUTES || '60', 10);
 const ROLES = ['user', 'read-only', 'support', 'moderator', 'admin', 'superadmin'];
 const notSystem = { email: { [Op.ne]: state.SYSTEM_EMAIL } };
@@ -127,6 +128,25 @@ async function targetUser(req, res, { self = false } = {}) {
 exports.guardTarget = (req, res, next) => handler('Yetki kontrolü başarısız', async () => {
     if (await targetUser(req, res)) next();
 })(req, res);
+
+// Addresses used lately by somebody else of equal or higher rank. Banning one would
+// lock that admin out, which the rule above forbids.
+const IP_IN_USE_DAYS = 90;
+async function protectedIps(req, ips) {
+    const forms = ips.flatMap(bothForms);
+    if (!forms.length) return new Set();
+    const recent = { [Op.gte]: new Date(Date.now() - IP_IN_USE_DAYS * DAY) };
+    const others = { [Op.ne]: req.userId };
+    const [sessions, logged] = await Promise.all([
+        UserSession.findAll({ where: { ip_address: forms, user_id: others, last_activity: recent }, attributes: ['ip_address', 'user_id'], group: ['ip_address', 'user_id'], raw: true }),
+        AuditLog.findAll({ where: { ip_address: forms, user_id: others, created_at: recent }, attributes: ['ip_address', 'user_id'], group: ['ip_address', 'user_id'], raw: true })
+    ]);
+    const rows = [...sessions, ...logged];
+    const users = await User.findAll({ where: { id: [...new Set(rows.map((row) => row.user_id))] }, attributes: ['id', 'email', 'role', 'is_admin'] });
+    const rank = rankOf(req.user);
+    const higher = new Set(users.filter((user) => rankOf(user) >= rank).map((user) => Number(user.id)));
+    return new Set(rows.filter((row) => higher.has(Number(row.user_id))).map((row) => state.normalizeIp(row.ip_address)));
+}
 
 const record = (req, user, action, metadata) => logAuditFromRequest(req, `admin.${action}`, { targetType: 'user', targetId: user.id, metadata });
 
@@ -360,13 +380,14 @@ exports.getPerson = handler('Kullanıcı detayı alınamadı', async (req, res) 
         : [];
     const bannedIps = rawIps.length ? await BannedIp.findAll({ where: { ip_address: plainIps }, raw: true }) : [];
     const bannedSet = new Set(bannedIps.filter((row) => !row.expires_at || new Date(row.expires_at) > new Date()).map((row) => row.ip_address));
+    const keptIps = await protectedIps(req, plainIps);
     const people = await usersById([...sharedRows.map((row) => row.user_id), ...notes.map((note) => note.author_id), ...warnings.map((warning) => warning.created_by)]);
     const list = sessions.map(publicSession);
     const ips = plainIps.map((ip) => {
         const own = list.filter((session) => session.ip === ip);
         const seen = [...own.map((session) => session.lastActivity), ...logged.filter((row) => state.normalizeIp(row.ip_address) === ip).map((row) => row.last)];
         const shared = new Set(sharedRows.filter((row) => state.normalizeIp(row.ip_address) === ip).map((row) => Number(row.user_id)));
-        return { ip, sessions: own.length, lastActivity: new Date(Math.max(...seen.map((date) => new Date(date).getTime()))), isBanned: bannedSet.has(ip), sharedWith: [...shared].map((userId) => people.get(userId)).filter(Boolean) };
+        return { ip, sessions: own.length, lastActivity: new Date(Math.max(...seen.map((date) => new Date(date).getTime()))), isBanned: bannedSet.has(ip), isProtected: keptIps.has(ip), sharedWith: [...shared].map((userId) => people.get(userId)).filter(Boolean) };
     }).sort((a, b) => b.lastActivity - a.lastActivity);
     const isSelf = Number(id) === Number(req.userId);
     res.json({
@@ -471,6 +492,19 @@ exports.sendPasswordReset = handler('Sıfırlama maili gönderilemedi', async (r
     res.json({ success: true, message: revoke ? 'Mail gönderildi, eski şifre geçersiz ve oturumlar kapalı' : 'Şifre sıfırlama maili gönderildi' });
 });
 
+exports.sendVerificationMail = handler('Doğrulama maili gönderilemedi', async (req, res) => {
+    const user = await targetUser(req, res, { self: true });
+    if (!user) return;
+    if (user.email_verified_at) return fail(res, 400, 'E-posta adresi zaten doğrulanmış');
+    if (!mailer.isConfigured()) return fail(res, 503, 'E-posta servisi yapılandırılmamış (SMTP ayarları eksik)');
+    const token = createTokenPair();
+    await user.update({ email_verification_token: token.hash, email_verification_expires_at: new Date(Date.now() + EMAIL_VERIFY_HOURS * 3600000) });
+    const delivery = await mailer.sendVerificationEmail(user, token.token);
+    if (!delivery?.sent) return fail(res, 502, 'E-posta gönderilemedi, SMTP sunucusu hata verdi');
+    await record(req, user, 'user_verification_mail');
+    res.json({ success: true, message: 'Doğrulama maili gönderildi' });
+});
+
 // channel: chat (direct message from AethroWire), notification or email
 exports.contact = handler('Mesaj gönderilemedi', async (req, res) => {
     const user = await targetUser(req, res, { self: true });
@@ -522,7 +556,7 @@ exports.updateEmail = handler('E-posta değiştirilemedi', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100 || email === state.SYSTEM_EMAIL) return fail(res, 400, 'Geçerli bir e-posta girin');
     if (await User.findOne({ where: { email, id: { [Op.ne]: user.id } } })) return fail(res, 409, 'Bu e-posta başka bir hesapta kullanılıyor');
     const previous = user.email;
-    await user.update({ email, email_changed_at: new Date(), password_reset_token: null });
+    await user.update({ email, email_changed_at: new Date(), password_reset_token: null, email_verification_token: null });
     await record(req, user, 'user_email_update', { previous, email });
     res.json({ success: true, message: 'E-posta değiştirildi' });
 });
@@ -630,6 +664,7 @@ exports.addIpBan = handler('IP yasaklanamadı', async (req, res) => {
     const own = new Set([state.normalizeIp(req.ip), '127.0.0.1', '::1']);
     // Behind a misconfigured proxy everyone shares one address; this also prevents that lockout.
     if (own.has(ip)) return fail(res, 400, 'Kendi bağlandığınız IP adresini yasaklayamazsınız');
+    if ((await protectedIps(req, [ip])).has(ip)) return fail(res, 403, 'Bu IP adresini sizinle aynı veya daha yüksek yetkideki bir hesap kullanıyor, yasaklayamazsınız');
     const minutes = readMinutes(req.body?.minutes ?? 0);
     if (minutes === null) return fail(res, 400, 'Geçersiz süre');
     const values = { reason: text(req.body?.reason, 255) || null, expires_at: minutes ? new Date(Date.now() + minutes * 60000) : null, created_by: req.userId };

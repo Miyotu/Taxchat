@@ -16,6 +16,7 @@ class NoiseSuppressor extends AudioWorkletProcessor {
     constructor(options) {
         super();
         this.enabled = !!options.processorOptions?.enabled;
+        this.direct = false; // already cleaned by DeepFilterNet: only measure, add no delay
         this.state = rnnoise._rnnoise_create();
         this.buffer = rnnoise._malloc(FRAME * 4);
         this.frame = new Float32Array(FRAME);
@@ -28,6 +29,7 @@ class NoiseSuppressor extends AudioWorkletProcessor {
         this.closed = false;
         this.port.onmessage = ({ data }) => {
             if ('enabled' in data) this.enabled = !!data.enabled;
+            if ('direct' in data) this.direct = !!data.direct;
             if (data.close) this.close();
         };
     }
@@ -77,7 +79,7 @@ class NoiseSuppressor extends AudioWorkletProcessor {
             if (this.filled === FRAME) this.finishFrame();
         }
         for (let i = 0; i < length; i += 1) {
-            if (output) output[i] = this.ring[this.readAt];
+            if (output) output[i] = this.direct ? (input?.[i] || 0) : this.ring[this.readAt];
             this.readAt = (this.readAt + 1) % RING;
         }
         return true;

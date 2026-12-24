@@ -64,6 +64,7 @@ async function endSessions(userId, where = {}) {
 
 // ".invalid" can never receive mail, so nobody can register or recover this account.
 const SYSTEM_EMAIL = 'system@aethrowire.invalid';
+const SYSTEM_AVATAR = '/assets/images/aethrowire-avatar.png';
 let systemUserId = null;
 
 async function getSystemUserId() {
@@ -71,6 +72,11 @@ async function getSystemUserId() {
     const user = await models().User.findOne({ where: { email: SYSTEM_EMAIL }, attributes: ['id'] });
     systemUserId = user ? Number(user.id) : null;
     return systemUserId;
+}
+
+// Accounts made before the logo was their picture get it when the server starts.
+async function refreshSystemUser() {
+    await models().User.update({ avatar_url: SYSTEM_AVATAR, is_verified: true }, { where: { email: SYSTEM_EMAIL } });
 }
 
 async function getSystemUser() {
@@ -85,6 +91,7 @@ async function getSystemUser() {
         email: SYSTEM_EMAIL,
         password_hash: `!${crypto.randomBytes(32).toString('hex')}`,
         display_name: 'AethroWire',
+        avatar_url: SYSTEM_AVATAR,
         bio: 'AethroWire ekibinden resmi bilgilendirme hesabı.',
         is_verified: true,
         is_active: false
@@ -124,7 +131,7 @@ async function sendSystemMessage(userId, content) {
                 id: message.id,
                 conversationId,
                 senderId: system.id,
-                sender: { id: system.id, username: system.username, displayName: system.display_name, avatarUrl: system.avatar_url },
+                sender: { id: system.id, username: system.username, displayName: system.display_name, avatarUrl: system.avatar_url, isVerified: true },
                 content,
                 messageType: 'text',
                 createdAt: message.created_at || message.createdAt || new Date(),
@@ -208,6 +215,7 @@ module.exports = {
     sendError,
     endSessions,
     sendSystemMessage,
+    refreshSystemUser,
     ipBanGuard,
     refreshIpBans,
     describeDevice

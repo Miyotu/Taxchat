@@ -36,14 +36,14 @@ function build() {
             <span>Yayın sesi <output></output></span>
             <input type="range" min="0" max="100" step="1" aria-label="Yayın sesi">
         </label>
-        <button type="button" role="switch" class="voice-user-mute"><span>Benim için sustur</span><i aria-hidden="true"></i></button>
-        <button type="button" class="voice-user-reset">Sesi sıfırla (%100)</button>
+        <button type="button" role="switch" class="voice-user-mute">${window.menuIcon('soundOff')}<span>Benim için sustur</span><i aria-hidden="true"></i></button>
+        <button type="button" class="voice-user-reset">${window.menuIcon('undo')}Sesi sıfırla (%100)</button>
         <small>Yalnızca sen etkilenirsin.</small>
         <div class="voice-user-mod hidden">
             <h5>Yetkili</h5>
-            <button type="button" role="switch" class="voice-user-mute" data-mod="mute"><span>Herkes için sustur</span><i aria-hidden="true"></i></button>
+            <button type="button" role="switch" class="voice-user-mute" data-mod="mute">${window.menuIcon('micOff')}<span>Herkes için sustur</span><i aria-hidden="true"></i></button>
             <div class="voice-user-move"></div>
-            <button type="button" class="voice-user-kick" data-mod="disconnect">Sesten çıkar</button>
+            <button type="button" class="voice-user-kick" data-mod="disconnect">${window.menuIcon('leave')}Sesten çıkar</button>
         </div>
     `;
     menu.querySelector('input').addEventListener('input', (event) => {
@@ -104,7 +104,8 @@ function drawModeration() {
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.moveTo = channel.id;
-        button.textContent = `${channel.name} kanalına taşı`;
+        button.innerHTML = window.menuIcon('move');
+        button.append(`${channel.name} kanalına taşı`);
         return button;
     }));
 }

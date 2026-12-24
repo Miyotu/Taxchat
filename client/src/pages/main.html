@@ -21,10 +21,10 @@
     <link rel="stylesheet" href="../css/themes/dark.css?v=20261206.18" id="theme-style">
     <script src="https://kit.fontawesome.com/b9930c15d0.js" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="../css/main.css?v=20261218.2">
-    <link rel="stylesheet" href="../css/chat.css?v=20261224.2">
+    <link rel="stylesheet" href="../css/chat.css?v=20261224.7">
     <link rel="stylesheet" href="../css/components.css?v=20261206.18">
     <link rel="stylesheet" href="../css/picker.css?v=20261206.18">
-    <link rel="stylesheet" href="../css/modal.css?v=20261224.2">
+    <link rel="stylesheet" href="../css/modal.css?v=20261224.6">
 </head>
 <body>
     <div class="app-boot" id="app-boot" role="status" aria-live="polite" aria-label="AethroWire yükleniyor">
@@ -112,12 +112,7 @@
                     <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                 </svg>
             </button>
-            <button class="rail-btn" id="rail-servers" type="button" title="Sunucular">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/>
-                </svg>
-            </button>
-            <div class="rail-spacer rail-spacer-dock"></div>
+            <div class="rail-spacer"></div>
             <div class="srv-dock" id="server-dock" role="group" aria-label="Sunucular">
                 <div class="srv-dock-list" id="server-dock-list"></div>
                 <button class="srv-dock-more" id="server-dock-more" type="button" aria-expanded="false" aria-controls="server-dock-menu">+</button>
@@ -275,17 +270,10 @@
                     </div>
                 </div>
                 <div class="server-panel hidden" id="server-panel">
-                    <nav class="srv-rail" aria-label="Sunucular">
-                        <div class="srv-rail-list" id="server-list"></div>
-                        <div class="srv-rail-sep" aria-hidden="true"></div>
-                        <button class="srv-rail-btn srv-rail-add" id="create-server-btn" type="button" title="Sunucu oluştur" aria-label="Sunucu oluştur">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
-                        </button>
-                    </nav>
                     <div class="srv-column">
                         <div class="srv-column-empty" id="server-home">
                             <strong>Sunucuların</strong>
-                            <p>Soldan bir sunucu seç ya da <b>+</b> ile yeni bir sunucu oluştur.</p>
+                            <p>Sol menünün ortasındaki kutudan bir sunucu seç ya da yeni bir sunucu oluştur.</p>
                         </div>
                         <div class="srv-channels hidden" id="server-channels">
                             <div class="srv-name-wrap">
@@ -681,7 +669,7 @@
                 <div class="server-stage-empty" id="server-stage-empty">
                     <div class="server-stage-empty-icon" aria-hidden="true">#</div>
                     <h2>Bir kanal seç</h2>
-                    <p>Soldaki listeden bir sunucu ve kanal seçerek sohbete katıl.</p>
+                    <p>Sol menüden bir sunucu, sonra bir kanal seçerek sohbete katıl.</p>
                 </div>
                 <div class="server-stage-chat hidden" id="server-stage-chat">
                     <header class="chat-header srv-header">
@@ -893,6 +881,7 @@
                         <button class="vc-ctrl" id="vc-screen-btn" type="button" title="Ekran paylaş"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
                         <button class="vc-ctrl hidden" id="vc-share-audio-btn" type="button" title="Yayın sesi" aria-label="Yayın sesi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
                         <button class="vc-ctrl" id="vc-noise-btn" type="button" title="Gürültü engelleme" aria-label="Gürültü engelleme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4M7 7v10M11 4v16M15 8v8"/><path d="m18.5 14.5 1.6 1.6 3-3.4"/></svg></button>
+                        <button class="vc-ctrl" id="vc-settings-btn" type="button" title="Ses ve görüntü ayarları" aria-label="Ses ve görüntü ayarları" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></button>
                         <button class="vc-ctrl vc-leave" id="vc-leave-btn" type="button" title="Bağlantıyı kes"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a.996.996 0 0 1 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.68-1.36-2.66-1.85a.994.994 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg></button>
                     </div>
                 </div>
@@ -1103,14 +1092,14 @@
                         <button class="btn btn-primary btn-sm" id="server-invite-copy" type="button">Kopyala</button>
                     </div>
                     <p class="srv-invite-hint"><span id="server-invite-expiry">Bu bağlantının süresi dolmaz.</span> <button type="button" class="srv-link-btn" id="server-invite-regen">Yeni bağlantı oluştur</button></p>
-                    <div class="srv-invite-or"><span>veya kullanıcı adıyla ekle</span></div>
-                    <label class="sheet-label" for="server-invite-username">Kullanıcı adı</label>
-                    <input class="sheet-input" type="text" id="server-invite-username" maxlength="50" placeholder="@kullanıcıadı" autocomplete="off">
+                    <div class="srv-invite-or"><span>veya arkadaşına özel mesajla gönder</span></div>
+                    <label class="sheet-label" for="server-invite-username">Arkadaş ara</label>
+                    <input class="sheet-input" type="text" id="server-invite-username" maxlength="50" placeholder="İsim veya kullanıcı adı" autocomplete="off">
+                    <div class="srv-invite-friends" id="server-invite-friends"></div>
                     <div class="form-error hidden" id="server-invite-error" role="alert"></div>
                 </form>
                 <div class="loc-foot">
-                    <button class="btn btn-ghost btn-sm modal-close" type="button">İptal</button>
-                    <button class="btn btn-primary btn-sm loc-send" id="server-invite-submit" type="button"><span>Ekle</span></button>
+                    <button class="btn btn-ghost btn-sm modal-close" type="button">Kapat</button>
                 </div>
             </div>
         </div>
@@ -2320,21 +2309,24 @@
     <script src="../js/components/emoji-picker.js?v=20261205.1"></script>
     <script src="../js/components/gif-picker.js?v=20261205.1"></script>
     <script src="../js/components/sticker-picker.js?v=20261205.1"></script>
-    <script src="../js/peer-mesh.js?v=20261224.2"></script>
+    <script src="../js/peer-mesh.js?v=20261224.5"></script>
     <script src="../js/share-audio.js?v=20261223.1"></script>
     <script src="../js/voice-sounds.js?v=20261223.1"></script>
-    <script src="../js/voice.js?v=20261224.2"></script>
-    <script src="../js/voice-user-menu.js?v=20261224.2"></script>
+    <script src="../js/video-options.js?v=20261224.6"></script>
+    <script src="../js/voice.js?v=20261224.6"></script>
+    <script src="../js/menu-icons.js?v=20261224.4"></script>
+    <script src="../js/voice-user-menu.js?v=20261224.4"></script>
     <script src="../js/notification-sound.js?v=20261224.1"></script>
-    <script src="../js/message-format.js?v=20261224.2"></script>
+    <script src="../js/message-format.js?v=20261224.6"></script>
     <script src="../js/unread-badge.js?v=20261224.2"></script>
-    <script src="../js/chat.js?v=20261224.2"></script>
-    <script src="../js/servers.js?v=20261224.2"></script>
-    <script src="../js/server-features.js?v=20261224.2"></script>
+    <script src="../js/chat.js?v=20261224.6"></script>
+    <script src="../js/servers.js?v=20261224.6"></script>
+    <script src="../js/server-features.js?v=20261224.6"></script>
     <script src="../js/activity.js?v=20261224.2"></script>
     <script src="../js/server-bot.js?v=20261218.2"></script>
-    <script src="../js/server-dock.js?v=20261218.2"></script>
-    <script src="../js/call-dock.js?v=20261223.2"></script>
+    <script src="../js/server-dock.js?v=20261224.3"></script>
+    <script src="../js/call-dock.js?v=20261224.5"></script>
+    <script src="../js/voice-menu.js?v=20261224.6"></script>
     <script src="../js/voice-keys.js?v=20261223.1"></script>
     <script src="../js/group-calls.js?v=20261223.1"></script>
 </body>

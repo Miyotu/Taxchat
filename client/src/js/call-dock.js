@@ -252,6 +252,10 @@ window.addEventListener('message', (event) => {
         command('noise', { value: message.value, save: false });
         voice()?.setNoiseSuppression(message.value, false);
     }
+    if (message.type === 'aethro-voice-setting' && message.key === 'voiceNoiseMode') {
+        if (frame) command('noise-mode', { value: message.value });
+        else voice()?.setNoiseMode(message.value);
+    }
     if (message.type === 'aethro-voice-setting' && message.key === 'voicePushToTalk') {
         command('push-to-talk', { value: message.value });
         voice()?.setPushToTalk(message.value);

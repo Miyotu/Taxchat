@@ -109,7 +109,7 @@ function toPlain(source) {
 /** The link that gets a preview: not one inside code or a spoiler. */
 function previewUrl(source) {
     const text = clean(source).replace(CODE_BLOCK, ' ').replace(INLINE_CODE, ' ').replace(new RegExp(SPOILER.source, 'g'), ' ');
-    return text.match(URL_PATTERN)?.find((url) => !/aethrowire\.com\/invite\//i.test(url)) || null;
+    return text.match(URL_PATTERN)?.[0] || null;
 }
 
 // ---- Spoilers -----------------------------------------------------------------------

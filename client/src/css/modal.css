@@ -395,7 +395,7 @@
 .voice-user-menu button {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 10px;
     min-height: 34px;
     padding: 0 8px;
     border: 0;
@@ -406,6 +406,10 @@
     font-size: 13px;
     text-align: left;
     cursor: pointer;
+}
+
+.voice-user-menu button svg {
+    flex-shrink: 0;
 }
 
 .voice-user-menu button:hover:not(:disabled),
@@ -420,6 +424,8 @@
 }
 
 .voice-user-mute i {
+    margin-left: auto;
+    flex-shrink: 0;
     width: 16px;
     height: 16px;
     border: 2px solid var(--color-text-secondary);
@@ -522,4 +528,128 @@
     font-size: 12px;
     font-weight: 400;
     line-height: 1.35;
+}
+
+/* ---------- Sound and picture settings of server voice (voice-menu.js) ---------- */
+
+.voice-menu {
+    position: fixed;
+    z-index: 2100;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    width: min(520px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.voice-menu.hidden {
+    display: none;
+}
+
+.voice-menu section,
+.voice-menu label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.voice-menu section {
+    gap: 12px;
+}
+
+.voice-menu h5 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.voice-menu label {
+    color: var(--color-text-secondary);
+    font-size: 13px;
+}
+
+.voice-menu select {
+    width: 100%;
+    min-height: 34px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+    font: inherit;
+}
+
+.voice-menu select:disabled {
+    opacity: 0.5;
+}
+
+.voice-menu input {
+    margin: 0;
+    accent-color: var(--color-primary);
+}
+
+.voice-menu .voice-menu-check {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 28px;
+    color: var(--color-text-primary);
+    cursor: pointer;
+}
+
+.voice-menu-check input {
+    width: 18px;
+    height: 18px;
+}
+
+.voice-menu-pair {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    align-items: end;
+    gap: 8px;
+}
+
+.voice-menu small {
+    color: var(--color-text-tertiary);
+    font-size: 12px;
+}
+
+@media (max-width: 560px) {
+    .voice-menu { grid-template-columns: 1fr; }
+}
+
+/* In both share pickers, when a monitor is not in the list (video-options.js) */
+.missing-screens-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+    font-size: 13px;
+}
+
+.missing-screens-note button {
+    flex-shrink: 0;
+    padding: 7px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--color-primary);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
 }

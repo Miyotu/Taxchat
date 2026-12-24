@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, session, desktopCapturer, systemPreferences, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, session, desktopCapturer, systemPreferences, shell, screen } = require('electron');
 const path = require('path');
 const Store = require('electron-store');
 const { autoUpdater } = require('electron-updater');
@@ -23,6 +23,10 @@ if (process.platform === 'win32') {
 }
 
 const store = new Store();
+// See 'get-desktop-sources'. Slower than DirectX, so only where DirectX misses a monitor.
+const captureWithoutDirectX = !!store.get('screenCaptureWithoutDirectX');
+if (captureWithoutDirectX) app.commandLine.appendSwitch('disable-features', 'DirectXCapturer');
+let missingScreens = 0;
 let mainWindow;
 const desktop = require('./main-desktop')(store, () => mainWindow);
 let tray;
@@ -476,6 +480,15 @@ ipcMain.handle('get-desktop-sources', async () => {
             types: ['window', 'screen'],
             thumbnailSize: { width: 320, height: 180 }
         });
+        // With two graphics cards (most gaming laptops) DirectX only sees the monitors of the
+        // card we run on. The older Windows way sees all of them, but it has to be chosen
+        // before the app starts: remember it for the next time.
+        const found = sources.filter((source) => source.id.startsWith('screen:')).length;
+        missingScreens = Math.max(0, screen.getAllDisplays().length - found);
+        if (missingScreens && process.platform === 'win32' && !captureWithoutDirectX) {
+            log.warn(`Screen capture: ${missingScreens} monitor(s) missing, next start without DirectX`);
+            store.set('screenCaptureWithoutDirectX', true);
+        }
         return sources.map(source => ({
             id: source.id,
             name: source.name,
@@ -485,6 +498,18 @@ ipcMain.handle('get-desktop-sources', async () => {
         console.error('Error getting desktop sources:', error);
         return [];
     }
+});
+
+// IPC: Listede eksik ekran var mı, yeniden başlatmak işe yarar mı
+ipcMain.handle('get-screen-capture-state', () => ({
+    missing: missingScreens,
+    restartHelps: process.platform === 'win32' && !captureWithoutDirectX
+}));
+
+ipcMain.on('restart-app', () => {
+    isQuitting = true;
+    app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== '--autostart') });
+    app.quit();
 });
 
 // IPC: Sistem medya izinlerini kontrol et

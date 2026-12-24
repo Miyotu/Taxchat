@@ -119,7 +119,7 @@ exports.getConversations = async (req, res) => {
                         where: { left_at: null },
                         include: [{
                             model: User,
-                            attributes: ['id', 'username', 'display_name', 'avatar_url', 'status']
+                            attributes: ['id', 'username', 'display_name', 'avatar_url', 'status', 'is_verified']
                         }]
                     },
                     {
@@ -202,7 +202,8 @@ exports.getConversations = async (req, res) => {
                     username: otherUser.username,
                     displayName: otherUser.display_name,
                     avatarUrl: otherUser.avatar_url,
-                    status: otherUser.status
+                    status: otherUser.status,
+                    isVerified: !!otherUser.is_verified
                 } : null
             };
         }));
@@ -353,7 +354,7 @@ exports.getConversation = async (req, res) => {
                 where: { left_at: null },
                 include: [{
                     model: User,
-                    attributes: ['id', 'username', 'display_name', 'avatar_url', 'status', 'last_seen']
+                    attributes: ['id', 'username', 'display_name', 'avatar_url', 'status', 'last_seen', 'is_verified']
                 }]
             }]
         });

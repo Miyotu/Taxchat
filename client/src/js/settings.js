@@ -688,6 +688,7 @@ async function loadSettings() {
             voiceBitrate: await window.electronAPI.store.get('voiceBitrate') ?? 64000,
             voiceEchoCancellation: await window.electronAPI.store.get('voiceEchoCancellation') ?? true,
             voiceNoiseSuppression: await window.electronAPI.store.get('voiceNoiseSuppression') ?? true,
+            voiceNoiseMode: await window.electronAPI.store.get('voiceNoiseMode') ?? 'standard', // this device only
             voiceAutoGain: await window.electronAPI.store.get('voiceAutoGain') ?? true
         };
 
@@ -951,6 +952,8 @@ function applySettingsToUI() {
 
     const voiceNoise = document.getElementById('voice-noise-suppression');
     if (voiceNoise) voiceNoise.checked = !!currentSettings.voiceNoiseSuppression;
+    const voiceNoiseMode = document.getElementById('voice-noise-mode');
+    if (voiceNoiseMode) voiceNoiseMode.value = currentSettings.voiceNoiseMode === 'strong' ? 'strong' : 'standard';
 
     const voiceAutoGain = document.getElementById('voice-auto-gain');
     if (voiceAutoGain) voiceAutoGain.checked = !!currentSettings.voiceAutoGain;
@@ -2219,7 +2222,6 @@ function setupEventListeners() {
     });
 
     setupDeveloperSettings();
-    setupServerSettings();
     document.addEventListener('input', (event) => {
         if (event.target instanceof HTMLInputElement && event.target.type === 'range') updateRangeFill(event.target);
     });
@@ -2807,6 +2809,13 @@ function setupEventListeners() {
         // Once saved it also applies to the conversation that is going on.
         stageSetting('voiceNoiseSuppression', e.target.checked, (value) => {
             notifySettingsParent({ type: 'aethro-voice-setting', key: 'voiceNoiseSuppression', value });
+        });
+    });
+
+    document.getElementById('voice-noise-mode')?.addEventListener('change', (e) => {
+        currentSettings.voiceNoiseMode = e.target.value;
+        stageSetting('voiceNoiseMode', e.target.value, (value) => {
+            notifySettingsParent({ type: 'aethro-voice-setting', key: 'voiceNoiseMode', value });
         });
     });
 
@@ -5012,22 +5021,6 @@ async function setupDeveloperSettings() {
     });
 }
 
-// ===== SERVERS SECTION =====
-// "serverDockBeta" lives in the app store; js/server-dock.js applies it.
-async function setupServerSettings() {
-    const toggle = document.getElementById('server-dock-toggle');
-    if (!toggle) return;
-    try {
-        toggle.checked = !!(await window.electronAPI.store.get('serverDockBeta'));
-    } catch (error) {
-        console.warn('Server settings could not load:', error);
-    }
-    rebaseSection(toggle);
-    toggle.addEventListener('change', () => stageSetting('serverDockBeta', toggle.checked, (enabled) => {
-        notifySettingsParent({ type: 'aethrowire:server-dock', enabled });
-    }));
-}
-
 // These switches load after the other baselines were taken.
 function rebaseSection(control) {
     const section = control.closest('[data-settings-dashboard]');
@@ -5142,6 +5135,7 @@ async function setupVoiceDevices() {
     const status = document.getElementById('voice-mic-test-status');
     const bar = document.querySelector('#voice-mic-meter span');
     const noise = document.getElementById('voice-noise-suppression');
+    const noiseMode = document.getElementById('voice-noise-mode');
     if (!input || !output || !button || !navigator.mediaDevices) return;
     const store = window.electronAPI.store;
     let microphone = null;
@@ -5169,6 +5163,7 @@ async function setupVoiceDevices() {
         const preferences = await window.CallAudio.loadAudioPreferences();
         // The switch may be changed but not saved yet; test what it shows.
         if (noise) preferences.microphone.noiseSuppression = noise.checked;
+        if (noiseMode) preferences.microphone.noiseMode = noiseMode.value;
         const opening = microphone = new window.Microphone({
             onProblem: (kind, label) => { status.textContent = window.CallAudio.microphoneProblemText(kind, label); }
         });
@@ -5205,16 +5200,19 @@ async function setupVoiceDevices() {
     });
     output.addEventListener('change', () => store.set('voiceOutputDeviceId', output.value));
     noise?.addEventListener('change', () => microphone?.change({ noiseSuppression: noise.checked }).catch(() => {}));
+    noiseMode?.addEventListener('change', () => microphone?.change({ noiseMode: noiseMode.value }).catch(() => {}));
     // Switched from a conversation, where it was saved at once.
     window.addEventListener('message', (event) => {
         if (event.source !== window.parent || event.data?.type !== 'aethro-voice-setting') return;
-        const control = { voiceNoiseSuppression: noise, voiceEchoCancellation: document.getElementById('voice-echo-cancellation') }[event.data.key];
+        const isMode = event.data.key === 'voiceNoiseMode';
+        const control = { voiceNoiseMode: noiseMode, voiceNoiseSuppression: noise, voiceEchoCancellation: document.getElementById('voice-echo-cancellation') }[event.data.key];
         if (!control) return;
-        currentSettings[event.data.key] = control.checked = !!event.data.value;
+        if (isMode) currentSettings.voiceNoiseMode = control.value = event.data.value;
+        else currentSettings[event.data.key] = control.checked = !!event.data.value;
         stagedSettings.delete(event.data.key);
         const baseline = settingsDashboardBaselines.get(control.closest('[data-settings-dashboard]')?.id);
         const entry = baseline?.find((item) => item.id === control.id);
-        if (entry) entry.value = control.checked;
+        if (entry) entry.value = isMode ? control.value : control.checked;
         queueSaveBarRefresh();
     });
     navigator.mediaDevices.addEventListener?.('devicechange', fill);

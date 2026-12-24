@@ -37,13 +37,8 @@ function syncActiveServerTotals() {
 function refreshUnreadUi() {
     window.updateUnreadBadge?.();
     syncActiveServerTotals();
-    renderCommunityServers();
+    window.renderServerDock?.();
     renderServerChannels();
-    const total = communityServers.reduce((sum, server) => sum + (server.mentions || 0), 0);
-    const rail = document.getElementById('rail-servers');
-    if (!rail) return;
-    rail.querySelector('.srv-mention-badge')?.remove();
-    rail.insertAdjacentHTML('beforeend', unreadBadgeHtml(total));
 }
 
 function isViewingServerChannel(channelId) {
@@ -617,7 +612,45 @@ function loadLinkPreview(url) {
     return linkPreviewCache.get(url).catch(() => null);
 }
 
+// An invite shows the server and a button to join it.
+async function fillInviteCard(slot, code) {
+    let server = null;
+    try {
+        server = (await serverAuthFetch(`/servers/invites/${code}`)).data;
+    } catch (_error) { /* expired or deleted */ }
+    if (!slot.isConnected) return;
+    const box = slot.closest('#server-messages, #chat-messages');
+    const nearBottom = box && box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    slot.innerHTML = server ? `
+        <div class="srv-invite-card">
+            <span class="srv-big-icon">${serverIconHtml(server)}</span>
+            <span class="srv-invite-card-text"><strong>${escapeServerText(server.name)}${verifiedServerHtml(server)}</strong><small>Sunucu daveti · ${Number(server.memberCount)} üye</small></span>
+            <button type="button" class="btn btn-sm btn-primary" data-join-invite="${escapeServerText(code)}"${server.isMember ? ' data-is-member' : ''}>${server.isMember ? 'Sunucuyu aç' : 'Katıl'}</button>
+        </div>` : '<div class="srv-invite-card"><span class="srv-invite-card-text"><strong>Davet geçerli değil</strong><small>Süresi dolmuş veya sunucu silinmiş olabilir.</small></span></div>';
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+}
+
+document.addEventListener('click', async (event) => {
+    const button = event.target.closest?.('[data-join-invite]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+        await joinServerByCode(button.dataset.joinInvite, 'isMember' in button.dataset);
+        button.dataset.isMember = '';
+        button.textContent = 'Sunucuyu aç';
+    } catch (error) {
+        showServerToast(error.message);
+    } finally {
+        button.disabled = false;
+    }
+});
+
 async function fillLinkPreview(slot) {
+    const invite = slot.dataset.previewUrl.startsWith(INVITE_BASE) && inviteCodeFrom(slot.dataset.previewUrl);
+    if (invite) {
+        await fillInviteCard(slot, invite);
+        return;
+    }
     const preview = await loadLinkPreview(slot.dataset.previewUrl);
     if (!preview || !slot.isConnected) return;
     const box = slot.closest('#server-messages, #chat-messages');

@@ -4392,118 +4392,25 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     display: none;
 }
 
-/* ---- server rail ---- */
-.srv-rail {
-    display: flex;
-    flex: 0 0 72px;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 0;
-    overflow-y: auto;
-    background: var(--surface-page);
-    border-right: 1px solid var(--surface-border);
-    scrollbar-width: none;
-}
-
-.srv-rail::-webkit-scrollbar {
-    display: none;
-}
-
-.srv-rail-list {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-}
-
-.srv-rail-btn {
-    position: relative;
+/* Server picture in the info panel and the join window */
+.srv-big-icon {
     display: grid;
     place-items: center;
     width: 48px;
     height: 48px;
     flex-shrink: 0;
-    padding: 0;
-    border: 0;
     border-radius: 16px;
     background: var(--surface-card);
     color: var(--color-text-primary);
-    font: inherit;
     font-size: 17px;
     font-weight: 750;
-    cursor: pointer;
-    transition: border-radius 160ms ease, background-color 160ms ease, color 160ms ease, transform 120ms ease;
 }
 
-.srv-rail-btn img {
+.srv-big-icon img {
     width: 100%;
     height: 100%;
     border-radius: inherit;
     object-fit: cover;
-}
-
-.srv-rail-btn:hover,
-.srv-rail-btn.is-active {
-    border-radius: 12px;
-    background: var(--color-primary);
-    color: #fff;
-}
-
-.srv-rail-btn:active {
-    transform: translateY(1px);
-}
-
-.srv-rail-btn:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-}
-
-/* Discord's white pill on the left edge */
-.srv-rail-btn::before {
-    content: '';
-    position: absolute;
-    left: -12px;
-    top: 50%;
-    width: 4px;
-    height: 0;
-    border-radius: 0 4px 4px 0;
-    background: var(--color-text-primary);
-    transform: translateY(-50%);
-    transition: height 160ms ease;
-}
-
-.srv-rail-btn:hover::before {
-    height: 20px;
-}
-
-.srv-rail-btn.is-active::before {
-    height: 40px;
-}
-
-.srv-rail-add {
-    color: var(--color-primary);
-}
-
-.srv-rail-add::before {
-    display: none;
-}
-
-.srv-rail-add svg {
-    width: 22px;
-    height: 22px;
-}
-
-.srv-rail-add:hover {
-    color: #fff;
-}
-
-.srv-rail-sep {
-    width: 32px;
-    height: 2px;
-    flex-shrink: 0;
-    border-radius: 1px;
-    background: var(--surface-border);
 }
 
 /* ---- channel column ---- */
@@ -4942,7 +4849,7 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
 .server-messages {
     flex: 1;
     min-height: 0;
-    padding: 16px 0 8px;
+    padding: 16px 0 24px;
     overflow-y: auto;
 }
 
@@ -5263,16 +5170,11 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     text-align: center;
 }
 
-.srv-info-hero .srv-rail-btn {
+.srv-info-hero .srv-big-icon {
     width: 80px;
     height: 80px;
     border-radius: 24px;
     font-size: 30px;
-    cursor: default;
-}
-
-.srv-info-hero .srv-rail-btn::before {
-    display: none;
 }
 
 .srv-info-hero h4 {
@@ -8072,14 +7974,13 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
     top: 0;
     left: 0;
     right: auto;
-    width: 210px;
+    width: 236px;
     z-index: 2000;
 }
 
 .srv-menu-item {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 10px;
     width: 100%;
     min-height: 32px;
@@ -8096,6 +7997,7 @@ body.bubble-style-flat .message .message-bubble:has(> .spc) { border: 0; }
 }
 
 .srv-menu-item svg {
+    order: -1;
     width: 16px;
     height: 16px;
     flex-shrink: 0;
@@ -8581,7 +8483,7 @@ div.srv-msg-media { cursor: default; }
 .server-member-row.is-offline:hover { opacity: 0.8; }
 .srv-owner-crown { width: 13px; height: 13px; margin-left: 4px; color: #f0b232; vertical-align: -1px; }
 .srv-menu-label { padding: 6px 10px 2px; color: var(--color-text-tertiary); font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.05em; }
-.srv-menu-check b { opacity: 0; color: var(--accent-solid); }
+.srv-menu-check b { margin-left: auto; opacity: 0; color: var(--accent-solid); }
 .srv-menu-check.is-checked b { opacity: 1; }
 .srv-menu-check span { display: flex; align-items: center; gap: 8px; }
 .srv-role-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
@@ -9305,9 +9207,6 @@ div.srv-msg-media { cursor: default; }
 
 /* ---- Servers: unread, mentions, reactions, pickers, moderation ------------ */
 .srv-mention-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; border-radius: 9px; background: #f23f43; color: #fff; font-size: 11px; font-weight: 750; line-height: 1; box-sizing: border-box; }
-.srv-rail-btn .srv-mention-badge, #rail-servers .srv-mention-badge { position: absolute; right: -4px; bottom: -4px; border: 3px solid var(--color-bg-primary); min-width: 22px; height: 22px; border-radius: 11px; padding: 0 4px; }
-#rail-servers { position: relative; }
-.srv-rail-btn.has-unread:not(.is-active):not(:hover)::before { height: 8px; }
 .srv-channel-row.is-unread { color: var(--color-text-primary); font-weight: 750; }
 .srv-channel-row.is-muted:not(.is-active) { opacity: 0.5; }
 .srv-channel-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -9385,11 +9284,8 @@ div.srv-msg-media { cursor: default; }
 .srv-picker-row label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; cursor: pointer; }
 .srv-picker-row label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- Beta: servers in a box on the main rail ------------------------------ */
-.srv-dock, .rail-spacer-dock { display: none; }
-.server-dock-on .rail-spacer-dock { display: block; }
-.server-dock-on #rail-servers, .server-dock-on .srv-rail { display: none; }
-.server-dock-on .srv-dock { position: relative; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px; border: 1px solid var(--color-border); border-radius: 18px; background: var(--color-bg-secondary); transition: border-color 180ms ease; }
+/* ---- Servers in a box on the main rail ------------------------------------ */
+.srv-dock { position: relative; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px; border: 1px solid var(--color-border); border-radius: 18px; background: var(--color-bg-secondary); transition: border-color 180ms ease; }
 .srv-dock.is-open { border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border)); }
 .srv-dock-list { display: flex; flex-direction: column; gap: 6px; }
 .srv-dock-list:empty { display: none; }
@@ -9427,9 +9323,9 @@ div.srv-msg-media { cursor: default; }
 .srv-dock.is-opening .srv-dock-row { animation: srv-dock-row 240ms ease-out backwards; animation-delay: calc(var(--i) * 22ms + 40ms); }
 @keyframes srv-dock-row { from { opacity: 0; transform: translateX(-10px); } }
 @media (max-height: 700px) {
-    .server-dock-on .srv-dock { gap: 4px; padding: 5px; border-radius: 15px; }
+    .srv-dock { gap: 4px; padding: 5px; border-radius: 15px; }
     .srv-dock-list { gap: 5px; }
-    .server-dock-on .app-rail { gap: 6px; }
+    .app-rail { gap: 6px; }
     .srv-dock-btn { width: 30px; height: 30px; }
     .srv-dock-btn .srv-dock-icon { border-radius: 9px; font-size: 11px; }
     .srv-dock-more { width: 30px; height: 18px; line-height: 18px; }
@@ -9512,16 +9408,18 @@ div.srv-msg-media { cursor: default; }
     gap: 16px;
 }
 
-/* "… yazıyor" in server channels: its line is always there, so messages do not jump. */
+/* "… yazıyor" in server channels: lies over the space below the last message, so
+   nothing moves and the composer stays as tall as in direct messages. */
 .srv-typing {
-    min-height: 18px;
-    padding: 0 4px 4px;
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 12px);
+    padding: 0 4px;
     font-size: 12px;
-}
-
-.srv-typing.hidden {
-    display: flex !important;
-    visibility: hidden;
+    line-height: 18px;
+    pointer-events: none;
+    border-radius: 6px;
+    background: var(--color-bg-secondary);
 }
 
 /* Running game (activity.js) */
@@ -9631,3 +9529,19 @@ div.srv-msg-media { cursor: default; }
     border-radius: 6px;
     object-fit: cover;
 }
+
+/* ---------- Server invites: friends in the dialog, card in messages ---------- */
+.srv-invite-friends { display: flex; flex-direction: column; gap: 2px; max-height: 232px; margin-top: 8px; overflow-y: auto; }
+.srv-invite-friend { display: flex; align-items: center; gap: 10px; padding: 6px 4px; }
+.srv-invite-friend img { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; object-fit: cover; }
+.srv-invite-friend > span, .srv-invite-card-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.srv-invite-friend strong, .srv-invite-friend small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-invite-friend strong { font-size: 14px; }
+.srv-invite-friend small, .srv-invite-card-text small { color: var(--color-text-tertiary); font-size: 12px; }
+.srv-invite-friend .btn { flex-shrink: 0; }
+.srv-invite-card { display: flex; align-items: center; gap: 12px; width: min(360px, 100%); margin-top: 6px; padding: 12px; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+.srv-invite-card-text strong { overflow-wrap: anywhere; font-size: 14px; }
+.srv-invite-card .btn { flex-shrink: 0; }
+
+.verified-tick { flex: none; width: 1.1em; height: 1.1em; margin-left: 4px; color: #1d9bf0; vertical-align: -0.2em; }
+.chat-item-header .verified-tick { align-self: center; margin-right: auto; }

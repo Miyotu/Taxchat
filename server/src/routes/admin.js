@@ -63,7 +63,7 @@ router.post('/users/role', adminController.requireAdmin, requireRecentReauth, pa
 router.get('/suspicious', adminController.requireAdmin, adminController.getSuspiciousActivity);
 router.get('/ip-history', adminController.requireAdmin, adminController.getIpHistory);
 router.get('/ip-history/export', adminController.requireAdmin, adminController.exportIpHistory);
-router.post('/device-block', adminController.requireAdmin, adminController.blockUserDevice);
+router.post('/device-block', adminController.requireAdmin, panel.guardTarget, adminController.blockUserDevice);
 router.post('/users/ban', adminController.requireAdmin, panel.guardTarget, adminController.banUser);
 router.post('/users/unban', adminController.requireAdmin, panel.guardTarget, adminController.unbanUser);
 router.post('/users/restrict', adminController.requireAdmin, panel.guardTarget, adminController.restrictUser);
@@ -98,7 +98,7 @@ router.post('/expressions/image', adminController.requireAdmin, upload.single('i
 
 // Warnings
 router.get('/warnings', adminController.getWarnings);
-router.post('/warnings', adminController.requireAdmin, adminController.createWarning);
+router.post('/warnings', adminController.requireAdmin, panel.guardTarget, adminController.createWarning);
 router.post('/warnings/:warningId/dismiss', adminController.requireAdmin, adminController.dismissWarning);
 
 // System notifications
@@ -127,6 +127,7 @@ panelRoutes.post('/people/:userId/mute', panel.mute);
 panelRoutes.post('/people/:userId/ban', panel.ban);
 panelRoutes.post('/people/:userId/unban', panel.unban);
 panelRoutes.post('/people/:userId/password-reset', panel.sendPasswordReset);
+panelRoutes.post('/people/:userId/verification-mail', panel.sendVerificationMail);
 panelRoutes.post('/people/:userId/contact', panel.contact);
 panelRoutes.post('/people/:userId/unlock', panel.unlock);
 panelRoutes.post('/people/:userId/disable-2fa', requireRecentReauth, panel.disableTwoFactor);

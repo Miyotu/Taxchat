@@ -625,11 +625,14 @@ class RemoteAudio {
 // --- Microphone -----------------------------------------------------------------
 // Two ways out of the microphone:
 //   noise suppression on:  microphone -> RNNoise (noise-worklet.js) -> sent track
+//     "strong" mode:       microphone -> DeepFilterNet -> noise-worklet.js (level only) -> sent track
 //   noise suppression off: the microphone's own track is sent as is
 // Switching only swaps the sent track. If the worklet cannot run, the browser's weaker
 // noise suppression takes over, so nobody is ever muted by a broken audio graph.
 // (An old volume gate muted people with a quiet microphone. RNNoise is no such gate.)
-const NOISE_WORKLET_URL = new URL('noise-worklet.js?v=20261223.1', document.currentScript.src).href;
+const NOISE_WORKLET_URL = new URL('noise-worklet.js?v=20261224.5', document.currentScript.src).href;
+// About 22 MB, so it is loaded only for people who chose "strong" in the settings.
+const STRONG_SUPPRESSOR_URL = new URL('vendor/deepfilternet/deepfilternet.js', document.currentScript.src).href;
 const SUPPRESSOR_START_MS = 4000;
 const SUPPRESSOR_SILENT_TICKS = 12; // 3 s without a sign of life
 
@@ -647,6 +650,8 @@ class Microphone {
         this.source = null;
         this.suppressor = null; // { node, destination, level, beats }
         this.suppressorFailed = false;
+        this.strong = null; // { context, worklet, ready }, see prepareStrong()
+        this.strongFailed = false;
         this.samples = new Float32Array(1024);
         this.heardSignal = false;
         this.timer = null;
@@ -659,6 +664,14 @@ class Microphone {
 
     get wantsSuppressor() {
         return this.options.noiseSuppression !== false && !this.suppressorFailed;
+    }
+
+    get wantsStrong() {
+        return this.options.noiseMode === 'strong' && this.wantsSuppressor && !this.strongFailed;
+    }
+
+    get usesStrong() {
+        return this.wantsStrong && !!this.strong?.ready && this.strong.context === this.context;
     }
 
     constraints() {
@@ -715,6 +728,7 @@ class Microphone {
         this.raw = raw;
         this.processing = processing;
         this.selectTrack();
+        this.prepareStrong();
         if (previous) {
             previous.onended = null;
             previous.stop();
@@ -731,20 +745,21 @@ class Microphone {
 
     /** Changes device or processing while in a call. */
     async change(options) {
-        const onlyNoise = Object.keys(options).every((key) => key === 'noiseSuppression');
+        const onlyNoise = Object.keys(options).every((key) => key === 'noiseSuppression' || key === 'noiseMode');
         if (onlyNoise && !this.raw) {
             Object.assign(this.options, options); // still opening: open() picks it up
             return;
         }
         if (onlyNoise && !this.suppressorFailed) {
             // Same microphone, other track: no gap and nothing to reconnect.
-            this.options.noiseSuppression = !!options.noiseSuppression;
+            Object.assign(this.options, options);
             const generation = this.generation;
             if (this.wantsSuppressor && !this.suppressor) await this.startSuppressor();
             if (generation !== this.generation || !this.raw) return;
             if (!this.suppressorFailed) {
                 this.connectSuppressor();
                 this.selectTrack();
+                this.prepareStrong();
                 await this.onTrack?.(this.track);
                 return;
             }
@@ -764,7 +779,7 @@ class Microphone {
     selectTrack() {
         const enabled = this.track ? this.track.enabled : true;
         const suppressing = this.wantsSuppressor && !!this.suppressor;
-        this.suppressor?.node.port.postMessage({ enabled: suppressing });
+        this.suppressor?.node.port.postMessage({ enabled: suppressing && !this.usesStrong, direct: this.usesStrong });
         this.track = suppressing ? this.suppressor.destination.stream.getAudioTracks()[0] : this.raw;
         this.track.enabled = enabled;
     }
@@ -816,13 +831,68 @@ class Microphone {
 
     connectSuppressor() {
         if (!this.suppressor || !this.source) return;
+        const { node } = this.suppressor;
+        const strong = this.usesStrong;
         this.suppressor.missed = 0;
-        this.source.connect(this.suppressor.node);
+        // Only one way in, otherwise the voice is sent twice.
+        for (const other of [node, this.strong?.worklet?.node]) {
+            try { if (other) this.source.disconnect(other); } catch (_) {} // was not connected
+        }
+        this.source.connect(strong ? this.strong.worklet.node : node);
+        node.port.postMessage({ enabled: this.wantsSuppressor && !strong, direct: strong });
+    }
+
+    // Loads DeepFilterNet in the background; until it is ready RNNoise does the work.
+    // It stays loaded until the microphone closes, so switching back and forth is free.
+    async prepareStrong() {
+        const { context, suppressor } = this;
+        if (!this.wantsStrong || !suppressor || !context || this.strong?.context === context) return;
+        const strong = this.strong = { context, worklet: null, ready: false };
+        const current = () => this.strong === strong && this.context === context && this.suppressor === suppressor;
+        try {
+            const { createDeepFilterNetAudioWorklet } = await import(STRONG_SUPPRESSOR_URL);
+            if (!current()) return;
+            const worklet = await createDeepFilterNetAudioWorklet(context, {
+                pauseGateLookaheadFrames: 1, // 20 ms less delay
+                onOverload: () => current() && this.dropStrong('slow')
+            });
+            if (!current()) {
+                worklet.dispose();
+                return;
+            }
+            strong.worklet = worklet;
+            await worklet.ready;
+            if (!current()) return;
+            worklet.node.port.addEventListener('message', ({ data }) => {
+                if (data.type === 'error' && current()) this.dropStrong(data.message);
+            });
+            worklet.node.onprocessorerror = () => current() && this.dropStrong('processor error');
+            worklet.node.connect(suppressor.node);
+            strong.ready = true;
+            this.connectSuppressor();
+        } catch (error) {
+            if (current()) this.dropStrong(error);
+        }
+    }
+
+    // Too slow or broken: RNNoise goes on, without a gap.
+    dropStrong(reason) {
+        console.warn('🎤 Strong noise suppression stopped:', reason);
+        this.strongFailed = true;
+        this.connectSuppressor();
+        this.disposeStrong();
+        this.onProblem?.(reason === 'slow' ? 'strong-slow' : 'strong-failed');
+    }
+
+    disposeStrong() {
+        this.strong?.worklet?.dispose();
+        this.strong = null;
     }
 
     disposeSuppressor() {
         const suppressor = this.suppressor;
         this.suppressor = null;
+        this.disposeStrong();
         if (!suppressor) return;
         suppressor.node.port.onmessage = null;
         suppressor.node.onprocessorerror = null;
@@ -945,6 +1015,7 @@ async function loadAudioPreferences() {
             deviceId: await read('voiceInputDeviceId', ''),
             echoCancellation: !!(await read('voiceEchoCancellation', true)),
             noiseSuppression: !!(await read('voiceNoiseSuppression', true)),
+            noiseMode: (await read('voiceNoiseMode', 'standard')) === 'strong' ? 'strong' : 'standard',
             autoGainControl: !!(await read('voiceAutoGain', true))
         },
         speakerId: await read('voiceOutputDeviceId', ''),
@@ -972,6 +1043,8 @@ async function saveVoicePreference(key, value) {
 }
 
 function microphoneProblemText(kind, label) {
+    if (kind === 'strong-slow') return 'Bilgisayarın Güçlü gürültü engellemeye yetişemedi, bu görüşmede Standart kullanılıyor.';
+    if (kind === 'strong-failed') return 'Güçlü gürültü engelleme açılamadı, bu görüşmede Standart kullanılıyor.';
     const name = label ? ` (${label})` : '';
     return kind === 'ended'
         ? `Mikrofon bağlantısı kesildi${name}. Varsayılan mikrofona geçildi.`

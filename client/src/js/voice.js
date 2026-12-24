@@ -120,6 +120,9 @@ class VoiceChannelManager {
             noiseSuppression: true,
             autoGain: true
         };
+        this.videoQuality = window.VideoOptions.load();
+        this.cameraId = ''; // until the app closes, as in calls
+        this.outputVolume = 1;
         this.channelInfo = null;
         this.currentConversationId = null;
         this.voiceStats = new Map();
@@ -183,7 +186,7 @@ class VoiceChannelManager {
     ensureMesh() {
         if (this.mesh) return this.mesh;
         this.remoteAudio = new window.RemoteAudio((userId) => this.mesh?.audioLevel(userId));
-        this.remoteAudio.set({ sinkId: this.voiceSettings.speakerId, muted: this.isDeafened });
+        this.remoteAudio.set({ sinkId: this.voiceSettings.speakerId, muted: this.isDeafened, volume: this.outputVolume });
         this.participants.forEach((person, id) => this.remoteAudio.setSilenced(id, !!person.serverMuted));
         this.mesh = new window.PeerMesh({
             selfId: () => this.getCurrentUserId(),
@@ -195,6 +198,7 @@ class VoiceChannelManager {
             onState: (userId, state) => this.applyPeerState(userId, state),
             onConnection: () => {
                 this.applySenderBitrate(this.currentBitrate);
+                this.applyVideoQuality();
                 this.updateScreenShareView();
                 this.notifyState();
             }
@@ -419,6 +423,11 @@ class VoiceChannelManager {
         }
     }
 
+    /** 'standard' or 'strong', chosen in the settings and already stored there. */
+    setNoiseMode(noiseMode) {
+        this.microphone?.change({ noiseMode }).catch((error) => console.warn('Noise mode change failed:', error));
+    }
+
     toggleDeafen() {
         this.isDeafened = !this.isDeafened;
         
@@ -552,18 +561,13 @@ class VoiceChannelManager {
                 this.cameraTrack.stop();
                 this.cameraTrack = null;
             } else {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }
-                });
-                const track = stream.getVideoTracks()[0];
+                const track = await this.openCamera();
                 if (this.currentChannel !== channel) {
                     track.stop(); // left while the camera was opening
                     return;
                 }
                 this.cameraTrack = track;
-                track.onended = () => {
-                    if (this.cameraTrack === track) this.toggleVideo();
-                };
+                this.watchCamera(track);
             }
             await this.publishVideoState();
         } catch (error) {
@@ -574,12 +578,98 @@ class VoiceChannelManager {
         }
     }
 
+    watchCamera(track) {
+        track.onended = () => {
+            if (this.cameraTrack === track) this.toggleVideo();
+        };
+    }
+
+    async openCamera() {
+        const { width, height, frameRate } = this.videoQuality.camera;
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                ...(this.cameraId ? { deviceId: { exact: this.cameraId } } : {}),
+                width: { ideal: width },
+                height: { ideal: height },
+                frameRate: { ideal: frameRate, max: frameRate }
+            }
+        });
+        return stream.getVideoTracks()[0];
+    }
+
+    // --- Settings menu (voice-menu.js) ---
+
+    async setInputDevice(deviceId) {
+        await this.microphone?.change({ deviceId }); // throws when it cannot be opened: then nothing is stored
+        await window.electronAPI.store.set('voiceInputDeviceId', deviceId || '');
+    }
+
+    async setOutputDevice(deviceId) {
+        this.voiceSettings.speakerId = deviceId || '';
+        this.remoteAudio?.set({ sinkId: this.voiceSettings.speakerId });
+        await window.electronAPI.store.set('voiceOutputDeviceId', this.voiceSettings.speakerId);
+    }
+
+    setOutputVolume(volume) {
+        this.outputVolume = volume;
+        this.remoteAudio?.set({ volume });
+    }
+
+    async setEchoCancellation(enabled) {
+        this.voiceSettings.echoCancellation = !!enabled;
+        window.CallAudio.saveVoicePreference('voiceEchoCancellation', !!enabled);
+        await this.microphone?.change({ echoCancellation: !!enabled });
+    }
+
+    async setCameraDevice(deviceId) {
+        const before = this.cameraId;
+        this.cameraId = deviceId || '';
+        if (!this.cameraTrack || this.cameraBusy) return;
+        this.cameraBusy = true;
+        const old = this.cameraTrack;
+        try {
+            const track = await this.openCamera();
+            if (this.cameraTrack !== old) {
+                track.stop(); // turned off meanwhile
+                return;
+            }
+            this.cameraTrack = track;
+            this.watchCamera(track);
+            old.onended = null;
+            old.stop();
+            await this.syncTracks();
+            this.applyVideoQuality();
+            this.notifyState();
+        } catch (error) {
+            this.cameraId = before;
+            throw error;
+        } finally {
+            this.cameraBusy = false;
+        }
+    }
+
+    async setVideoQuality(quality) {
+        this.videoQuality = quality;
+        window.VideoOptions.save(quality);
+        await Promise.all([
+            window.VideoOptions.limitTrack(this.cameraTrack, quality.camera, false),
+            window.VideoOptions.limitTrack(this.screenStream?.getVideoTracks()[0], quality.stream, true)
+        ]);
+        await this.applyVideoQuality();
+    }
+
+    async applyVideoQuality() {
+        const others = [...this.participants.keys()].filter((id) => id !== Number(this.getCurrentUserId())).length;
+        await window.VideoOptions.applyToSenders(this.mesh, this.videoQuality, others);
+    }
+
     async publishVideoState() {
         const cameraChanged = this.isVideoOn !== !!this.cameraTrack;
         const screenChanged = this.isStreaming !== !!this.screenStream;
         this.isVideoOn = !!this.cameraTrack;
         this.isStreaming = !!this.screenStream;
         await this.syncTracks();
+        this.applyVideoQuality();
         this.mesh?.setState(this.mediaState());
         if (cameraChanged) window.socketManager.toggleVoiceVideo(this.isVideoOn);
         if (screenChanged) window.socketManager.toggleVoiceStream(this.isStreaming);
@@ -858,6 +948,7 @@ class VoiceChannelManager {
     async startScreenShare() {
         if (!this.currentChannel || this.screenBusy) return;
         this.screenBusy = true;
+        this.videoQuality = window.VideoOptions.load(); // may have been changed in a call
         const channel = this.currentChannel;
         try {
             const source = await this.getDisplayStream();
@@ -872,6 +963,7 @@ class VoiceChannelManager {
             track.onended = () => {
                 if (this.screenStream === stream) this.stopScreenShare();
             };
+            await window.VideoOptions.limitTrack(track, this.videoQuality.stream, true);
             await this.publishVideoState();
             window.VoiceSounds?.play('share');
             await this.shareAudio.start({ sourceId: source.sourceId, track: stream.getAudioTracks()[0] || null }, source.withAudio);
@@ -904,7 +996,7 @@ class VoiceChannelManager {
 
     async getDisplayStream() {
         if (window.ShareAudio.inBrowser) {
-            const stream = await window.ShareAudio.captureInBrowser();
+            const stream = await window.ShareAudio.captureInBrowser(this.videoQuality.stream);
             return stream && { stream, withAudio: true };
         }
 
@@ -912,15 +1004,7 @@ class VoiceChannelManager {
         if (!picked) return null;
         const { sourceId, withAudio } = picked;
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-                mandatory: {
-                    chromeMediaSource: 'desktop',
-                    chromeMediaSourceId: sourceId
-                }
-            }
-        });
+        const stream = await window.VideoOptions.captureDesktop(sourceId, this.videoQuality.stream);
         return { stream, sourceId, withAudio };
     }
 
@@ -968,6 +1052,7 @@ class VoiceChannelManager {
                 });
 
                 document.body.appendChild(modal);
+                window.VideoOptions.missingScreensNote().then((note) => note && modal.querySelector('.voice-screen-picker-grid').before(note));
             });
         } catch (error) {
             console.error('Screen picker error:', error);

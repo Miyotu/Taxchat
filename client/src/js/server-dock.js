@@ -1,8 +1,6 @@
-// Beta: servers live in a box in the middle of the main rail instead of their
-// own column. The box shows five; hovering it opens a menu with all of them.
-// Turned on under Settings > Sunucular ("serverDockBeta" in the app store).
+// Servers live in a box in the middle of the main rail. The box shows five;
+// hovering it opens a menu with all of them.
 const SERVER_DOCK_SIZE = 5;
-let serverDockEnabled = false;
 let serverDockTimer = null;
 
 const serverDock = document.getElementById('server-dock');
@@ -34,7 +32,7 @@ function setDockHtml(element, html) {
 }
 
 function renderServerDock() {
-    if (!serverDock || !serverDockEnabled) return;
+    if (!serverDock) return;
     const docked = dockedServers();
     const rest = communityServers.filter((server) => !docked.includes(server));
     setDockHtml(serverDockList, docked.map((server) => `
@@ -85,14 +83,6 @@ function queueServerDock(open, delay) {
     serverDockTimer = setTimeout(() => setServerDockOpen(open), delay);
 }
 
-function applyServerDock(enabled) {
-    serverDockEnabled = !!enabled;
-    document.documentElement.classList.toggle('server-dock-on', serverDockEnabled);
-    applyPanelWidths();
-    setServerDockOpen(false);
-    renderServerDock();
-}
-
 async function openDockedServer(serverId) {
     setServerDockOpen(false);
     const alreadyOpen = Number(activeCommunityServer?.id) === Number(serverId);
@@ -134,9 +124,6 @@ document.addEventListener('pointerdown', (event) => {
     if (serverDock && !serverDock.contains(event.target)) setServerDockOpen(false);
 });
 window.addEventListener('resize', () => setServerDockOpen(false));
-window.addEventListener('message', (event) => {
-    if (event.data?.type === 'aethrowire:server-dock') applyServerDock(event.data.enabled);
-});
 
 window.renderServerDock = renderServerDock;
-window.electronAPI?.store?.get('serverDockBeta').then(applyServerDock).catch(() => {});
+renderServerDock();
